@@ -22,6 +22,7 @@ import kbos
 from kbos.paths import ROOT, SETTINGS_EXAMPLE
 SRC = Path(kbos.__file__).resolve().parents[1]   # wherever the package lives
 EXPECTED = {"recall", "remember", "ask", "search_knowledge", "wiki_page", "dispatch", "monitor", "questions", "answer",
+            "graph_list", "graph_explain", "graph_path", "graph_ask",
             "report", "today", "handoff", "brain_state", "projects", "jobs"}
 
 
@@ -78,6 +79,16 @@ async def test_sleep_tool_runs_without_llm(services):
     async with Client(build_server(services)) as c:
         r = await c.call_tool("sleep", {})
     assert not r.is_error and _text(r).startswith("Sleep done")
+
+
+async def test_tool_calls_light_the_brain(services):
+    """Every MCP call is a `tool` event: read tools as researcher (parietal), write tools as tools (motor)."""
+    async with Client(build_server(services)) as c:
+        await c.call_tool("recall", {"query": "coffee"})
+        await c.call_tool("remember", {"text": "I prefer green tea", "kind": "preference"})
+    got = [(r["message"], json.loads(r["data"])["role"])
+           for r in services.db.conn.execute("SELECT message, data FROM events WHERE type='tool' ORDER BY id")]
+    assert got == [("mcp:recall", "researcher"), ("mcp:remember", "tools")]
 
 
 def test_evidence_flags_injection():

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "kbos/graph.schema.json",
+  "title": "Project graph (graph.json, written by kbos graphify)",
+  "type": "object",
+  "required": ["schema", "name", "root", "nodes", "edges"],
+  "properties": {
+    "schema": {"const": "kbos.graph/1"},
+    "name": {"type": "string"},
+    "root": {"type": "string", "description": "the folder that was scanned"},
+    "built_at": {"type": "string"},
+    "stats": {"type": "object"},
+    "communities": {
+      "type": "array",
+      "items": {"type": "object", "required": ["id", "size", "label"],
+                "properties": {"id": {"type": "integer"}, "size": {"type": "integer"}, "label": {"type": "string"},
+                               "hubs": {"type": "array", "items": {"type": "string"}}, "folder": {"type": "string"}}}
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "label"],
+        "properties": {
+          "id": {"type": "string", "description": "rel/path for files, rel/path/ for folders, rel/path::Qual.name for symbols, table:x, pkg:x, cmd:x, concept:x, wiki:x"},
+          "kind": {"enum": ["folder", "file", "module", "class", "function", "method", "table", "view", "script", "command",
+                            "package", "doc", "section", "image", "media", "concept", "wiki_page"]},
+          "label": {"type": "string"},
+          "file": {"type": "string", "description": "path relative to root, '' when none"},
+          "line": {"type": "integer", "minimum": 0},
+          "lang": {"type": "string"},
+          "summary": {"type": "string"},
+          "community": {"type": "integer", "description": "-1 = in no community of 3+"},
+          "degree": {"type": "integer", "description": "links, not counting contains"}
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["src", "dst", "type", "provenance", "confidence"],
+        "properties": {
+          "src": {"type": "string"},
+          "dst": {"type": "string"},
+          "type": {"enum": ["contains", "defines", "imports", "calls", "inherits", "defines_table", "references_table",
+                            "reads_table", "writes_table", "runs", "links_to", "mentions", "documents",
+                            "explains", "implements", "related_to", "depicts"]},
+          "provenance": {"enum": ["EXTRACTED", "INFERRED"]},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "1.0 for EXTRACTED"},
+          "evidence": {"type": "string", "description": "file:line where it was seen, or 'model (file): reason'"}
+        }
+      }
+    }
+  }
+}

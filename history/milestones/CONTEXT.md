@@ -30,5 +30,6 @@ to report status, scan these files; don't keep a separate table.
 | `M14-claude-bridge` | MCP server for Claude Code / Desktop / any MCP client |
 | `M15-telegram-storage` | Telegram file storage + encrypted backups |
 | `M16-public-icm` | public-ready structure, docs, setup, connect any LLM |
+| `M17-graphify` | project folder → queryable knowledge graph (`kbos graphify`, `kbos graph`, MCP `graph_*`) |
 
 The first full path (import → ask → cited answer → remember → `kbos today`) has worked since M3.

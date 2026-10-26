@@ -36,15 +36,20 @@ def brain(request: Request, _: Caller = Depends(caller)) -> dict:
         "runs_active": one("SELECT COUNT(*) FROM runs WHERE status IN ('queued','running')"),
         "runs_waiting": one("SELECT COUNT(*) FROM runs WHERE status IN ('awaiting_input','blocked')"),
         "tasks_running": one("SELECT COUNT(*) FROM tasks WHERE status='running'"),
-        "tasks_done": one("SELECT COUNT(*) FROM tasks WHERE status='done'"),
+        # worker tasks + background jobs (import, wiki, sync) that ran to the end: the coordination the cerebellum does
+        "tasks_done": one("SELECT COUNT(*) FROM tasks WHERE status='done'")
+                      + one("SELECT COUNT(DISTINCT json_extract(data,'$.job_id')) FROM events WHERE type='job' AND json_extract(data,'$.status')='done'"),
         "artifacts": one("SELECT COUNT(*) FROM artifacts WHERE kind IN ('report','html')"),
         "calendar_today": one("SELECT COUNT(*) FROM calendar_events WHERE substr(start,1,10)=?", datetime.now().date().isoformat()),
         "tokens_24h": one("SELECT COALESCE(SUM(tokens_used),0) FROM runs WHERE updated_at >= ?", since)
                       + one("SELECT COALESCE(SUM(tokens_in+tokens_out),0) FROM messages WHERE created_at >= ?", since),
         "eval_pass_rate": _last_eval(c),
         "eval_results": one("SELECT COUNT(*) FROM eval_results"),
-        "manifests": one("SELECT COUNT(*) FROM artifacts WHERE kind='manifest'"),
-        "sources_gathered": one("SELECT COUNT(*) FROM events WHERE type='source'"),
+        # run manifests + the bounded context each chat/wiki answer was given (its ledger rides on the usage event)
+        "manifests": one("SELECT COUNT(*) FROM artifacts WHERE kind='manifest'")
+                     + one("SELECT COUNT(*) FROM events WHERE type='usage' AND json_extract(data,'$.context') IS NOT NULL"),
+        "sources_gathered": one("SELECT COUNT(*) FROM events WHERE type='source'")
+                            + one("SELECT COALESCE(SUM(json_extract(data,'$.context.evidence_sent')),0) FROM events WHERE type='usage'"),
         "verifications": one("SELECT COUNT(*) FROM artifacts WHERE kind='verification'"),
         "tool_calls": one("SELECT COUNT(*) FROM events WHERE type='tool'"),
         "messages": one("SELECT COUNT(*) FROM messages"),

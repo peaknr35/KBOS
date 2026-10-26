@@ -23,6 +23,7 @@ other screen opens as a glass drawer over the dimmed brain. Nav = the icon rail 
 | `src/components/` | Markdown (+ clickable `[S#]` citations), SourceCards, Timeline/StageBar, ExportMenu (Google Docs), ModelPicker, ui (toast, modal, menu) |
 | `src/screens/` | one file per screen (`Wiki.tsx`: pages, compile, lint, log · `Jobs.tsx`: background jobs live + history + milestone log · `Knowledge.tsx`: Projects view ranked by last change · `Files.tsx`: Telegram storage list/upload/download/backup) |
 | `src/components/JobsPill.tsx` | top-centre pill on every screen while a background job runs → `/jobs` |
+| `src/graphview/main.ts` | NOT part of the dashboard: the offline `graph.html` viewer for `kbos graphify`, built by `npm run build:graphview` into `app/src/kbos/graphify/viewer.js` (commit the built file) |
 | `src/styles.css` | design tokens (dark/light) + all component styles; responsive at 900px |
 
 ## Invariants

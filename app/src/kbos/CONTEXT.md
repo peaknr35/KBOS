@@ -10,6 +10,7 @@ The Python package: API, CLI, worker, and the services they share. Every entry p
 | `storage/` | SQLite connection, migrations | nothing |
 | `providers/` | Model adapters (OpenAI-compatible, Anthropic, stub) | config |
 | `knowledge/` | Ingest, search, evidence packets, grounded answers | storage, providers, tools/web_search |
+| `graphify/` | `kbos graphify <folder>`: a project folder → typed, provenance-labelled graph (graph.json, GRAPH_REPORT.md, graph.html) + explain/path/ask | knowledge (readers), providers (only `--infer`) |
 | `wiki/` | LLM-maintained wiki: compile sources into linked markdown pages, index, log, lint | knowledge, providers |
 | `neuro/` | Sleep consolidation (synapses, tags, insights, claims) + neuromodulators | memory, storage, providers |
 | `memory/` | Selective memory, recall, briefing (also a standalone library) | storage, knowledge.search (terms only) |

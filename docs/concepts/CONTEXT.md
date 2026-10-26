@@ -9,6 +9,7 @@ Plain-language explanations for people; each links to the code folder whose `CON
 | [trust-and-claims.md](trust-and-claims.md) | trust levels, claims, releases and rollback, true delete | `app/src/kbos/memory/claims.py` |
 | [brain.md](brain.md) | sleep, synapses, insights, neuromodulators, the living-brain dashboard | `app/src/kbos/neuro/`, `app/web/src/brain/` |
 | [wiki.md](wiki.md) | the LLM-maintained wiki of your projects | `app/src/kbos/wiki/` |
+| [graph.md](graph.md) | project graphs: map a folder, explain / path / ask, EXTRACTED vs INFERRED | `app/src/kbos/graphify/` |
 | [research.md](research.md) | director + crew research runs, approvals, tools and plugins | `app/src/kbos/runtime/`, `app/src/kbos/tools/` |
 
 Read one page for the idea, then the code folder's `CONTEXT.md` if you are changing it.

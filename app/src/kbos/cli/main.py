@@ -1,6 +1,6 @@
 """`kbos` command line. Each subcommand is a thin call into the same services the API uses.
 
-Main commands: install · doctor · ingest · ask · wiki · brainstorm · dispatch · monitor · remember · recall · today · eval
+Main commands: install · doctor · ingest · ask · wiki · graphify · graph · brainstorm · dispatch · monitor · remember · recall · today · eval
 Plumbing:      up (start everything) · serve · worker · forget · correct · runs · answer · cancel · retry · mcp
 """
 
@@ -159,6 +159,55 @@ def cmd_ask(a):
                 for c in ev.get("citations", []):
                     print(f"  [{c['id']}] {c['title']} — {c['location']}", file=sys.stderr)
     asyncio.run(go())
+
+
+def cmd_graphify(a):
+    from ..config import get_settings
+    from ..graphify import build
+    svc = _svc() if a.infer else None
+    last = [0.0]
+
+    def progress(done, total, current):
+        import time
+        if time.time() - last[0] > 2:
+            last[0] = time.time()
+            print(f"  {done}/{total}  {current}", file=sys.stderr)
+    r = build(a.folder, get_settings(), name=a.name, project_copy=not a.no_project_copy, exclude=a.exclude,
+              infer=a.infer, max_cost=a.max_cost, svc=svc, progress=progress)
+    print(f"Graph {r['name']}: {r['nodes']:,} nodes, {r['edges']:,} edges ({r['extracted'] / max(r['edges'], 1):.0%} extracted), "
+          f"{r['communities']} communities · {r['files']} files, {r['parsed']} parsed, {r['cached']} unchanged · {r['seconds']:.1f}s")
+    print(f"  {r['out']}")
+    if r["copy"]:
+        print(f"  {r['copy']}")
+    if not a.quiet:
+        print()
+        print(r["report"])
+
+
+def cmd_graph(a):
+    from ..config import get_settings
+    from ..graphify import find_graph, list_graphs
+    from ..graphify import query as q
+    if a.action == "list":
+        for n, info in list_graphs(get_settings()).items():
+            print(f"{n:40} {info['nodes']:>6} nodes {info['edges']:>7} edges  {info['built_at']}  {info['root']}")
+        return
+    g = q.load(find_graph(get_settings(), a.graph))
+    try:
+        if a.action == "explain":
+            r = q.explain(g, " ".join(a.terms))
+            text = q.explain_text(r)
+        elif a.action == "path":
+            if len(a.terms) != 2:
+                sys.exit('path needs two names: kbos graph path "A" "B"')
+            r = q.path(g, a.terms[0], a.terms[1])
+            text = q.path_text(r)
+        else:
+            r = q.ask(g, " ".join(a.terms), max_nodes=a.max_nodes)
+            text = q.ask_text(r)
+    except LookupError as e:
+        sys.exit(str(e))
+    print(json.dumps(r, indent=1, ensure_ascii=False) if a.json else text)
 
 
 def cmd_wiki(a):
@@ -579,6 +628,24 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--skip", action="append", metavar="FOLDER",
                    help="build: leave out sources under this folder (repeat; * = any characters in one folder name)")
     s.add_argument("--provider"); s.set_defaults(fn=cmd_wiki)
+
+    s = sub.add_parser("graphify", help="map a project folder into a queryable knowledge graph (graph.json, GRAPH_REPORT.md, graph.html)")
+    s.add_argument("folder", nargs="?", default=".")
+    s.add_argument("--name", help="graph name (default: the folder's name)")
+    s.add_argument("--exclude", action="append", metavar="FOLDER", help="also skip folders with this name (repeat)")
+    s.add_argument("--no-project-copy", action="store_true", help="don't write <folder>/graphify-out/ (data/graphs/ only)")
+    s.add_argument("--infer", action="store_true", help="add a model layer: concepts and links between files, labelled INFERRED")
+    s.add_argument("--max-cost", type=float, default=1.0, help="--infer: stop at this many dollars (default 1.00)")
+    s.add_argument("--quiet", action="store_true", help="don't print the report")
+    s.set_defaults(fn=cmd_graphify)
+
+    s = sub.add_parser("graph", help="query a project graph: explain <name> | path <a> <b> | ask <question> | list")
+    s.add_argument("action", choices=["explain", "path", "ask", "list"])
+    s.add_argument("terms", nargs="*")
+    s.add_argument("--graph", help="graph name, folder, or graph.json (default: the folder you're in, else the last built)")
+    s.add_argument("--max-nodes", type=int, default=40, help="ask: size of the returned subgraph")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_graph)
 
     s = sub.add_parser("maintenance", help="apply retention policy (factory/config/policies/retention.yaml)")
     s.set_defaults(fn=cmd_maintenance)

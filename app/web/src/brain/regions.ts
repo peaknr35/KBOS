@@ -59,7 +59,7 @@ export const TOKEN_OUT_COLOR = "#f0abfc"; // tokens the model generated
 /** What one lit neuron stands for in each region (1 neuron = 1 of these). */
 export const UNITS: Record<RegionId, string> = {
   temporal: "wiki pages & docs", hippocampus: "memories", occipital: "inputs", prefrontal: "runs", parietal: "sources gathered",
-  broca: "answers & reports", cingulate: "checks", motor: "tool actions", cerebellum: "tasks done", thalamus: "context manifests",
+  broca: "answers & reports", cingulate: "checks", motor: "tool actions", cerebellum: "tasks & jobs done", thalamus: "context packets",
   brainstem: "model calls (24h)", basal_ganglia: "judge decisions",
 };
 
@@ -75,7 +75,7 @@ export function regionCounts(s: {
   };
 }
 
-const ROLE_REGION: Record<string, RegionId> = { director: "prefrontal", researcher: "parietal", writer: "broca", verifier: "cingulate", judge: "basal_ganglia" };
+const ROLE_REGION: Record<string, RegionId> = { director: "prefrontal", researcher: "parietal", writer: "broca", verifier: "cingulate", judge: "basal_ganglia", tools: "motor" };
 
 const fire = (region: RegionId, amount = 0.35): BrainAction => ({ kind: "fire", region, amount });
 const sig = (from: RegionId, to: RegionId, count = 3, color?: string): BrainAction => ({ kind: "signal", from, to, count, color });
@@ -94,9 +94,12 @@ export function eventToActions(e: RunEvent): BrainAction[] {
       return [sig("hippocampus", "prefrontal", 3), fire("prefrontal", 0.4)];
     case "claims":
       return [sig("hippocampus", "cingulate", 3), fire("cingulate", 0.4), fire("hippocampus", 0.3)];
-    case "job":
-      if (e.data?.kind === "wiki") return [sig("temporal", "broca", 2), fire("broca", 0.3), fire("temporal", 0.25)];
-      return [sig("occipital", "thalamus", 2), sig("thalamus", "temporal", 3), fire("occipital", 0.3), fire("temporal", 0.3)];
+    case "job": {
+      // the cerebellum keeps time: job slots, heartbeats, taking turns
+      const st = e.data?.status, beat = st === "progress" ? fire("cerebellum", 0.15) : fire("cerebellum", 0.6);
+      if (e.data?.kind === "wiki") return [sig("cerebellum", "broca", 1), sig("temporal", "broca", 2), fire("broca", 0.3), fire("temporal", 0.25), beat];
+      return [sig("cerebellum", "occipital", 1), sig("occipital", "thalamus", 2), sig("thalamus", "temporal", 3), fire("occipital", 0.3), fire("temporal", 0.3), beat];
+    }
     case "wiki":
       return [sig("temporal", "broca", 4), sig("broca", "temporal", 6), fire("temporal", 0.7), fire("broca", 0.4)];
     case "ingest":
@@ -107,10 +110,22 @@ export function eventToActions(e: RunEvent): BrainAction[] {
       return [fire(home, 0.25), fire("thalamus", 0.1)];
     case "usage":
       if (role === "judge") return [sig("thalamus", "basal_ganglia", 2, TOKEN_IN_COLOR), fire("basal_ganglia", 0.7)];
-      return [{ kind: "tokens", region: home, tokensIn: e.data?.tokens_in ?? e.data?.tokens ?? 0, tokensOut: e.data?.tokens_out ?? 0 }, fire("brainstem", 0.35)];
+      {
+        const out: BrainAction[] = [{ kind: "tokens", region: home, tokensIn: e.data?.tokens_in ?? e.data?.tokens ?? 0, tokensOut: e.data?.tokens_out ?? 0 }, fire("brainstem", 0.35)];
+        const ctx = e.data?.context; // the bounded context packet this answer was given
+        if (ctx) out.push(sig("thalamus", home, 4), fire("thalamus", 0.5));
+        if (ctx?.evidence_sent) out.push(sig("parietal", "thalamus", Math.min(8, ctx.evidence_sent)), fire("parietal", Math.min(0.8, 0.2 + ctx.evidence_sent * 0.05)));
+        return out;
+      }
     case "context":
       return [fire("thalamus", 0.4), sig(home, "thalamus", 2)];
     case "tool": {
+      if (msg.startsWith("mcp:")) { // an outside AI (Claude Code, Cursor…) using KBOS over MCP
+        const t = msg.slice(4);
+        if (role !== "researcher") return [sig("thalamus", "motor", 5), fire("motor", 0.6)];
+        const to: RegionId = /recall|today|handoff|questions/.test(t) ? "hippocampus" : /search|ask|wiki|answer/.test(t) ? "temporal" : "parietal";
+        return [sig("occipital", "parietal", 3), sig("parietal", to, 4), fire("parietal", 0.55), fire(to, 0.35)];
+      }
       if (msg.startsWith("kb_search")) return [sig(home, "temporal", 5), fire("temporal", 0.55)];
       if (msg.startsWith("web_search") || msg.startsWith("fetch_url")) return [sig(home, "occipital", 5), fire("occipital", 0.5), fire("parietal", 0.4)];
       if (msg.startsWith("recall_memory")) return [sig(home, "hippocampus", 4), fire("hippocampus", 0.5)];
@@ -140,8 +155,8 @@ export function chatStatusToActions(message: string): BrainAction[] {
   const m = message.toLowerCase();
   if (m.startsWith("judge")) return [sig("thalamus", "basal_ganglia", 3), fire("basal_ganglia", 0.6)];
   if (m.startsWith("recalling")) return [sig("occipital", "thalamus", 4), sig("thalamus", "hippocampus", 5), fire("hippocampus", 0.6)];
-  if (m.startsWith("searching your notes")) return [sig("thalamus", "temporal", 6), fire("temporal", 0.7)];
-  if (m.startsWith("found")) return [sig("temporal", "thalamus", 4), fire("temporal", 0.3)];
+  if (m.startsWith("searching your notes")) return [sig("parietal", "temporal", 6), fire("temporal", 0.7), fire("parietal", 0.5)];
+  if (m.startsWith("found")) return [sig("temporal", "parietal", 4), sig("parietal", "thalamus", 4), fire("parietal", 0.4), fire("thalamus", 0.4)];
   if (m.includes("searching the web")) return [sig("thalamus", "occipital", 5), fire("occipital", 0.6), fire("parietal", 0.4)];
   if (m.startsWith("writing answer")) return [sig("thalamus", "broca", 6), sig("brainstem", "broca", 3), fire("broca", 0.6), fire("brainstem", 0.4)];
   return [fire("thalamus", 0.2)];

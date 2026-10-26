@@ -4,7 +4,7 @@ KBOS (Knowledgebase Operation System) turns your folders into a private assistan
 files with sources**, **remembers what matters about you**, **researches big questions with a small AI team**, and
 **plugs into the AI tools you already use**. It runs on your computer; your data stays in one SQLite file.
 
-<!-- screenshot: docs/assets/dashboard.png (the living-brain dashboard) -->
+![KBOS dashboard: the live brain, the activity panel and the ask box](docs/assets/dashboard.png)
 
 - **Ask** your notes, PDFs, Word docs, Notion and code. Every answer cites `[S1]`, `[S2]`… (click to open the passage),
   falls back to the web when your files don't cover it, and says "I don't know" instead of inventing.
@@ -19,6 +19,15 @@ files with sources**, **remembers what matters about you**, **researches big que
 - **Any model**: Claude, GPT, Gemini, Kimi, Grok with your own key, or fully local with Ollama. Compare them side by side.
 - **Connect anything**: MCP for Claude Code, Claude Desktop, Cursor, Windsurf, VS Code, Codex; an OpenAI-compatible
   `/v1` endpoint for any chat app; REST, a TypeScript client and an Obsidian plugin.
+
+## What it looks like
+Screenshots from a demo library of made-up notes (a bakery and a dental clinic).
+
+| Ask: an answer with its sources | Knowledge: your projects, newest first |
+|---|---|
+| ![A cited answer: the five sources KBOS used, then the answer with citation 1](docs/assets/ask.png) | ![Knowledge screen: 9 documents in 3 projects, ranked by last change](docs/assets/knowledge.png) |
+| **Memory: what it keeps, with trust** | **Today: insights and open threads** |
+| ![Memory screen: notes and a preference, each with trust level, confidence and tags](docs/assets/memory.png) | ![Today screen: a new insight linking two memories, claims to review, calendar and open threads](docs/assets/today.png) |
 
 ## Quick start
 ```bash

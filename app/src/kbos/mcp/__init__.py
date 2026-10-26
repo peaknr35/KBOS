@@ -11,7 +11,9 @@ Write tools say exactly what they did. Text that came from memory, notes, the we
 
 from __future__ import annotations
 
+import functools
 import hmac
+import inspect
 import json
 from types import SimpleNamespace
 
@@ -20,6 +22,7 @@ from mcp.types import ToolAnnotations
 
 from ..config import secret
 from ..knowledge.evidence import INJECTION
+from ..storage import activity
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
@@ -47,10 +50,35 @@ def _memory_line(m: dict) -> str:
     return f"{'*' if m.get('pinned') else ' '} {m['id']} [{m['kind']}] {m['content']} ({m['created_at'][:10]}, {m['status']})"
 
 
+def _traced(svc, server: MCPServer):
+    """server.tool, but each call is logged as a `tool` event so the live brain shows outside AIs using KBOS."""
+    def tool(annotations=None, **kw):
+        register = server.tool(annotations=annotations, **kw)
+
+        def deco(fn):
+            data = {"via": "mcp", "tool": fn.__name__, "role": "researcher" if annotations is READ else "tools"}
+
+            def trace():
+                activity(svc.db.conn, "tool", f"mcp:{fn.__name__}", data)
+            if inspect.iscoroutinefunction(fn):
+                @functools.wraps(fn)
+                async def wrapped(*a, **k):
+                    trace()
+                    return await fn(*a, **k)
+            else:
+                @functools.wraps(fn)
+                def wrapped(*a, **k):
+                    trace()
+                    return fn(*a, **k)
+            return register(wrapped)
+        return deco
+    return tool
+
+
 def build_server(svc) -> MCPServer:
     from .. import __version__
     server = MCPServer("kbos", title="KBOS", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING")
-    tool = server.tool
+    tool = _traced(svc, server)
 
     # ---------------- memory ----------------
 
@@ -212,6 +240,46 @@ def build_server(svc) -> MCPServer:
         keep = ("name", "status", "done", "total", "unit", "current", "detail", "updated_at")
         return _j([{k: j.get(k) for k in keep} for j in current_jobs(svc.db.conn, hours)]) or "[]"
 
+    # ---------------- project graphs (kbos graphify <folder>) ----------------
+
+    def _graph(graph: str):
+        from ..graphify import find_graph
+        from ..graphify.query import load
+        return load(find_graph(svc.settings, graph or None))
+
+    def _graph_call(fn) -> str:
+        try:
+            return fn()
+        except (FileNotFoundError, LookupError) as e:
+            return str(e)
+
+    @tool(annotations=READ)
+    def graph_list() -> str:
+        """Project graphs built with `kbos graphify <folder>`: name, folder, size, when built."""
+        from ..graphify import list_graphs
+        return _j(list_graphs(svc.settings)) or "{}"
+
+    @tool(annotations=READ)
+    def graph_explain(name: str, graph: str = "") -> str:
+        """One thing in a project graph (file, class, function, table, doc…) and everything linked to it, grouped
+        by edge type, each edge EXTRACTED or INFERRED with the file:line it came from. graph: name or folder
+        (default: the most recently built)."""
+        from ..graphify import query as q
+        return _graph_call(lambda: evidence("kbos-graph", q.explain_text(q.explain(_graph(graph), name))))
+
+    @tool(annotations=READ)
+    def graph_path(a: str, b: str, graph: str = "") -> str:
+        """The shortest chain of links between two things in a project graph (prefers EXTRACTED links)."""
+        from ..graphify import query as q
+        return _graph_call(lambda: evidence("kbos-graph", q.path_text(q.path(_graph(graph), a, b))))
+
+    @tool(annotations=READ)
+    def graph_ask(question: str, graph: str = "", max_nodes: int = 40) -> str:
+        """The part of a project graph a plain-language question is about: matched nodes and the cited edges
+        between them. Read the evidence lines; answer from them."""
+        from ..graphify import query as q
+        return _graph_call(lambda: evidence("kbos-graph", q.ask_text(q.ask(_graph(graph), question, max_nodes))))
+
     _optional_tools(server, svc)
     return server
 
@@ -221,8 +289,9 @@ def _optional_tools(server: MCPServer, svc) -> None:
     import importlib.util
     if importlib.util.find_spec("kbos.memory.claims") is None:
         return
+    tool = _traced(svc, server)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def claims(status: str = "", limit: int = 30) -> str:
         """Claims: statements >= 2 independent memories agree on, with their sources. status: '' | approved |
         needs_review | contradicted."""
@@ -232,7 +301,7 @@ def _optional_tools(server: MCPServer, svc) -> None:
                for c in list_claims(svc.db.conn, status=status or None, limit=limit)]
         return evidence("kbos-claims", "\n".join(out))
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def insights(limit: int = 20) -> str:
         """Insights KBOS noticed in your memories (e.g. contradictions between two memories), newest first."""
         found = svc.db.conn.execute("SELECT kind, title, body, status, created_at FROM insights ORDER BY created_at DESC LIMIT ?",
@@ -242,7 +311,7 @@ def _optional_tools(server: MCPServer, svc) -> None:
     if importlib.util.find_spec("kbos.neuro.sleep") is None:
         return
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     async def sleep(use_llm: bool = False) -> str:
         """Run one sleep pass now: link related memories (synapses), auto-tag, find insights, rebuild claims and publish a
         release if the approved set changed. Memory content is never edited. use_llm adds a cheap-model synthesis (costs money)."""

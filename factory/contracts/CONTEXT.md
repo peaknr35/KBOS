@@ -12,6 +12,7 @@ against these (`runtime/schemas.py`); the dashboard's TypeScript types mirror th
 | `verification.schema.json` | verifier (stage 04) | scheduler (repair/blocked), dashboard |
 | `memory-proposal.schema.json` | `memory.Decision` | chat `done` event, Memory screen |
 | `event.schema.json` | `runtime/events.py` | SSE, Workers/Research screens, `kbos monitor` |
+| `graph.schema.json` | `graphify/model.py` (`graph.json`) | `graphify/query.py`, `graph.html` viewer, MCP `graph_*`, anyone reading graph.json |
 | `context-manifest.schema.json` | `context/compiler.py` | stored as an artifact per model call (debug, compare) |
 
 ## Rules

@@ -21,6 +21,7 @@
 | `test_judge.py` | `judge/`: Jev questions + heuristic fallback |
 | `test_tools.py` | `tools/`: calendar, sandbox, HTML sanitizing, SSRF guard, Docs, Notion, WhatsApp |
 | `test_actions.py` | `tools/actions.py` + plugins: http, sheets, sqlite, approvals |
+| `test_graphify.py` | `graphify/`: typed edges + provenance on a mixed fixture, skips, cache, explain/path/ask, `--infer`, MCP tools |
 | `test_wiki.py` | `wiki/`: compile, lint, log |
 | `test_mcp.py` | `mcp/`: tool list, fast start |
 | `test_icm_structure.py` | the repo itself: every folder has a contract (`ops/scripts/check_icm.py`) |

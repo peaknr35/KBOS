@@ -18,6 +18,7 @@
 | `security.md` | modes (personal/public), privacy levels, secrets, sandbox, threat model |
 | `decisions/` | ADRs `NNNN-title.md`; one decision each, never rewritten (supersede instead) |
 | `references/` | original design doc, ICM design transcript, paper index, links to vendor docs |
+| `assets/` | README screenshots, taken from a demo library of made-up notes |
 
 ## Rules
 - One home per fact. If a rule is enforced in code, the doc links to the module; it does not restate constants.

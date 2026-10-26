@@ -16,6 +16,10 @@ KBOS research workers can use Claude Code as their engine (see the last section)
 | `search_knowledge` | Full-text search over imported notes, PDFs, Notion and the wiki | no |
 | `wiki_page` | One wiki page, or the index | no |
 | `projects` | Your projects, most recently changed first | no |
+| `graph_list` | Project graphs built with `kbos graphify` | no |
+| `graph_explain` | One thing in a project graph and all its links, each with provenance and file:line | no |
+| `graph_path` | The shortest chain of links between two things in a project graph | no |
+| `graph_ask` | The subgraph a plain-language question is about, as cited edges | no |
 | `dispatch` | Start a background research run | **yes** |
 | `monitor` | A run's status, tasks and latest events (or recent runs) | no |
 | `questions` | Worker questions and approvals waiting for you | no |

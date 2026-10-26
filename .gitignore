@@ -39,3 +39,6 @@ KB OS/
 # machine-specific Claude Code preview config (template: .claude/launch.example.json)
 .claude/launch.json
 .claude/settings.local.json
+
+# kbos graphify output next to a scanned project (the real copy lives in data/graphs/)
+graphify-out/
