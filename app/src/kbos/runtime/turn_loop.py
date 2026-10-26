@@ -97,6 +97,9 @@ async def run_turn_loop(ctx: TaskCtx, task_text: str, output_shape: str, memory_
         if "final" in action:
             final = action["final"]
             break
+        if "tool" not in action and "ask" not in action and set(action) - {"thought"}:
+            final = {k: v for k, v in action.items() if k != "thought"}  # some models reply with the result itself, unwrapped
+            break
         if action.get("ask"):
             state["pending"] = {"kind": "question", "question": str(action["ask"])}
             ctx.save_checkpoint(state)

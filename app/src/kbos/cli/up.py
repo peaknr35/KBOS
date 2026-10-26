@@ -22,19 +22,28 @@ def _port_in_use(host: str, port: int) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
-def stop_running_kbos() -> int:
-    """Stop other KBOS server/worker processes (stale code is the #1 'it still doesn't work' cause). Returns count."""
+def stop_running_kbos(port: int | None = None) -> int:
+    """Stop other KBOS server/worker processes (stale code is the #1 'it still doesn't work' cause). Returns count.
+
+    Matches `python -m kbos up|serve|worker` and the `kbos.exe up` launcher form (never `kbos mcp` / `kbos wiki build`),
+    plus whatever holds our port. A server started with a different `--port` is another KBOS and is left alone."""
     keep = {os.getpid(), os.getppid()}  # this process and its launcher (the venv python.exe on Windows)
+    other_port = (lambda cmd: "--port" in cmd and f"--port {port}" not in cmd) if port else (lambda cmd: False)
     if os.name == "nt":
         script = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-                  "Where-Object { $_.CommandLine -match '-m kbos (serve|worker|up)' } | "
-                  "ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }")
+                  "Where-Object { $_.CommandLine -match 'kbos(\\.exe\")? (serve|worker|up)\\b' } | "
+                  "ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }")
+        if port:
+            script += (f"; Get-NetTCPConnection -State Listen -LocalPort {port} -ErrorAction SilentlyContinue | "
+                       "ForEach-Object { \"$($_.OwningProcess) 0 port\" }")
         out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True).stdout
-        procs = [tuple(int(x) for x in line.split()) for line in out.splitlines() if line.strip()]
+        procs = [(int(a), int(b)) for a, b, cmd in (ln.split(" ", 2) for ln in out.splitlines() if ln.count(" ") >= 2)
+                 if not other_port(cmd)]
     else:
-        out = subprocess.run(["pgrep", "-f", "-m kbos (serve|worker|up)"], capture_output=True, text=True).stdout
-        procs = [(int(p), 0) for p in out.split()]
-    victims = [pid for pid, parent in procs if pid not in keep and parent not in keep]
+        out = subprocess.run(["pgrep", "-af", "kbos (serve|worker|up)"], capture_output=True, text=True).stdout
+        procs = [(int(pid), 0) for pid, _, cmd in (ln.partition(" ") for ln in out.splitlines() if ln.strip())
+                 if not other_port(cmd)]
+    victims = list(dict.fromkeys(pid for pid, parent in procs if pid not in keep and parent not in keep))
     for pid in victims:
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(pid), "/F", "/T"], capture_output=True)
@@ -82,14 +91,14 @@ def run_up(restart: bool = False, open_browser: bool = True, port: int | None = 
     if _port_in_use(probe, port):
         if not restart:
             sys.exit(f"KBOS (or something else) is already using port {port}. Close it, or run `kbos up --restart`.")
-        n = stop_running_kbos()
+        n = stop_running_kbos(port)
         print(f"  · stopped {n} old KBOS process(es)")
         for _ in range(20):
             if not _port_in_use(probe, port):
                 break
             time.sleep(0.25)
     elif restart:
-        stop_running_kbos()  # also stop stray workers from an older setup
+        stop_running_kbos(port)  # also stop stray workers from an older setup
 
     url = f"http://{'localhost' if probe == '127.0.0.1' else probe}:{port}"
     token = secret(s.server.api_token_env)

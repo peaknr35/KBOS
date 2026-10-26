@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from ..storage import rows
 from .auth import Caller, caller, personal_only
+from .snapshot import snapshot
 from .sse import sse, stream
 
 router = APIRouter(prefix="/api", dependencies=[Depends(personal_only)])
@@ -18,7 +19,12 @@ router = APIRouter(prefix="/api", dependencies=[Depends(personal_only)])
 
 @router.get("/brain")
 def brain(request: Request, _: Caller = Depends(caller)) -> dict:
-    c = request.app.state.services.db.conn
+    return snapshot(request.app, "brain", brain_stats).get(request.app.state.services)
+
+
+def brain_stats(svc) -> dict:
+    """How big each region is. Whole-table counts: slow on a big library, so /api/brain serves it via snapshot."""
+    c = svc.db.conn
     one = lambda q, *p: c.execute(q, p).fetchone()[0]  # noqa: E731
     since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
     mem_kinds = {r[0]: r[1] for r in c.execute("SELECT kind, COUNT(*) FROM memories WHERE status='active' GROUP BY kind")}
@@ -54,7 +60,7 @@ def brain(request: Request, _: Caller = Depends(caller)) -> dict:
         "tool_calls": one("SELECT COUNT(*) FROM events WHERE type='tool'"),
         "messages": one("SELECT COUNT(*) FROM messages"),
         "judge_calls": one("SELECT COUNT(*) FROM events WHERE type='usage' AND json_extract(data,'$.role')='judge'"),
-        "judge_active": request.app.state.services.judge.available,
+        "judge_active": svc.judge.available,
         **_metabolism(c, since),
         **_learning(c),
         "last_event_id": one("SELECT COALESCE(MAX(id),0) FROM events"),

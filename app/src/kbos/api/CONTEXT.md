@@ -9,6 +9,7 @@ Validate requests (Pydantic), authenticate (`auth.py`), call services, stream ev
 | `app.py` | `create_app()`; trusted-host check in personal mode (`[server] allowed_hosts`; the WhatsApp webhook is exempt); provider-error mapping; `/mcp` (Claude bridge, personal mode, `kbos.mcp`); mounts `app/web/dist` with SPA fallback |
 | `auth.py` | `caller` dependency (personal bearer token / public BYOK headers), `personal_only`, startup refusal |
 | `sse.py` | `sse()` formatter, `stream()` response |
+| `snapshot.py` | `Snapshot`: `/api/brain` + `/api/knowledge` counts stay exact while fast; once slow (big library, busy disk) the last one is served at once and refreshed in the background (`data/cache/<name>.json`) |
 | `routes_system.py` | `/healthz`, `/readyz`, `/api/config` |
 | `routes_chat.py` | `POST /api/chat` (SSE), `/api/conversations` |
 | `routes_knowledge.py` | `/api/knowledge` list, search, notes, upload, ingest-path, delete |

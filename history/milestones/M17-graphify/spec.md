@@ -1,7 +1,7 @@
 ---
 id: M17
 title: Project graphs (graphify)
-status: building
+status: review
 updated: 2026-10-26
 ---
 # M17 — Project graphs (graphify)

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from .auth import Caller, caller, personal_only
+from .snapshot import snapshot
 
 router = APIRouter(prefix="/api/knowledge", dependencies=[Depends(personal_only)])
 MAX_UPLOAD = 50 * 1024 * 1024
@@ -28,8 +29,16 @@ class PathIn(BaseModel):
 
 @router.get("")
 def overview(request: Request, _: Caller = Depends(caller)):
-    k = request.app.state.services.knowledge
-    return {"stats": k.stats(), "documents": k.documents()}
+    return _overview(request).get(request.app.state.services)
+
+
+def _overview(request: Request):
+    return overview_snapshot(request.app)
+
+
+def overview_snapshot(app):
+    """The stats count every document and passage: served via snapshot once that gets slow (api/snapshot.py)."""
+    return snapshot(app, "knowledge", lambda svc: {"stats": svc.knowledge.stats(), "documents": svc.knowledge.documents()})
 
 
 @router.get("/projects")
@@ -46,12 +55,14 @@ def search(q: str, request: Request, _: Caller = Depends(caller), limit: int = 8
 
 @router.post("/notes")
 def add_note(body: NoteIn, request: Request, _: Caller = Depends(caller)):
+    _overview(request).invalidate()
     return request.app.state.services.knowledge.ingest_text(body.title, body.text, source=body.source, source_id=body.source_id)
 
 
 @router.post("/upload")
 async def upload(request: Request, files: list[UploadFile] = File(...), _: Caller = Depends(caller)):
     svc = request.app.state.services
+    _overview(request).invalidate()
     dest = svc.settings.data_dir / "sources"
     dest.mkdir(parents=True, exist_ok=True)
     results = []
@@ -82,6 +93,7 @@ def _free_path(path: Path, data: bytes) -> Path:
 @router.post("/ingest-path")
 def ingest_path(body: PathIn, request: Request, _: Caller = Depends(caller)):
     """Index a folder already on the server (e.g. a mounted Obsidian vault)."""
+    _overview(request).invalidate()
     try:
         return request.app.state.services.knowledge.ingest_path(body.path, collection=body.collection)
     except FileNotFoundError:
@@ -91,4 +103,5 @@ def ingest_path(body: PathIn, request: Request, _: Caller = Depends(caller)):
 @router.delete("/documents/{doc_id}")
 def delete(doc_id: str, request: Request, _: Caller = Depends(caller)):
     request.app.state.services.knowledge.delete_document(doc_id)
+    _overview(request).invalidate()
     return {"ok": True}

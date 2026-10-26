@@ -1,8 +1,8 @@
 ---
 id: M16
 title: Public-ready ICM structure
-status: building
-updated: 2026-10-25
+status: review
+updated: 2026-10-26
 ---
 # M16 — Public-ready ICM structure
 

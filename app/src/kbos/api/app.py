@@ -68,6 +68,12 @@ def create_app(services: Services | None = None, embed_worker: bool | None = Non
         if not services.settings.public:              # big libraries: build the search map now, not on the first question
             from ..knowledge.search import warm
             threading.Thread(target=lambda: _quietly(warm, services.settings.db_path), daemon=True).start()
+        if embed and not services.settings.public:     # big library on a slow disk: count while nobody waits
+            from .routes_brain import brain_stats
+            from .routes_knowledge import overview_snapshot
+            from .snapshot import snapshot
+            snapshot(_app, "brain", brain_stats).warm(services)
+            overview_snapshot(_app).warm(services)
         task = None
         if embed and not services.settings.public:
             from ..runtime.worker import worker_main

@@ -111,6 +111,16 @@ async def test_disallowed_tool_is_refused_not_run(services, scripted):
     assert not any(e["type"] == "tool" and "run_code" in e["message"] for e in services.events.since(run["id"]))
 
 
+async def test_unwrapped_result_counts_as_final(services, scripted):
+    """Some models (Gemini) reply with the spec itself instead of {"final": ...}: keep it, don't refuse tool 'None'."""
+    run = scheduler.create_run(services, "goal")
+    scripted.replies[:] = [json.dumps({"title": "Memory policies", "objective": "o", "questions": ["q one", "q two", "q three"]})]
+    await drain(services)
+    msgs = [e["message"] for e in services.events.since(run["id"])]
+    assert not any("unknown tool" in m for m in msgs)
+    assert "q three" in scheduler.get_run(services, run["id"])["spec"]
+
+
 async def test_tool_requiring_approval_pauses_then_runs(services, scripted, tmp_path, monkeypatch):
     from kbos.runtime import personas
     agents = tmp_path / "agents"

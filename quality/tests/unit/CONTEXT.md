@@ -24,6 +24,7 @@
 | `test_graphify.py` | `graphify/`: typed edges + provenance on a mixed fixture, skips, cache, explain/path/ask, `--infer`, MCP tools |
 | `test_wiki.py` | `wiki/`: compile, lint, log |
 | `test_mcp.py` | `mcp/`: tool list, fast start |
+| `test_snapshot.py` | `api/snapshot.py`: exact while fast, background refresh once slow, survives a restart |
 | `test_icm_structure.py` | the repo itself: every folder has a contract (`ops/scripts/check_icm.py`) |
 
 Fixtures come from `../conftest.py`. Run one: `.venv/Scripts/python -m pytest -q quality/tests/unit/test_memory.py`
