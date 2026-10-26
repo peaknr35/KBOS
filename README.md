@@ -1,0 +1,77 @@
+# KBOS: a second brain you run yourself
+
+KBOS (Knowledgebase Operation System) turns your folders into a private assistant that **answers from your own
+files with sources**, **remembers what matters about you**, **researches big questions with a small AI team**, and
+**plugs into the AI tools you already use**. It runs on your computer; your data stays in one SQLite file.
+
+<!-- screenshot: docs/assets/dashboard.png (the living-brain dashboard) -->
+
+- **Ask** your notes, PDFs, Word docs, Notion and code. Every answer cites `[S1]`, `[S2]`… (click to open the passage),
+  falls back to the web when your files don't cover it, and says "I don't know" instead of inventing.
+- **Smart import** for whole drives: all your documents, code capped per project, other people's repos kept apart as
+  reference, secrets and junk skipped. Every file labelled with its project. Nightly sync.
+- **Memory with provenance**: preferences, facts, decisions and commitments, each with its source and a trust level.
+  Corrections keep history; independent sources become **claims** you approve and can roll back. `kbos today` briefs your day.
+- **A brain that learns**: while idle, sleep links related memories, spots duplicates and themes, and surfaces insights.
+- **LLM wiki**: KBOS compiles your sources into linked Markdown pages per project (Karpathy's "LLM wiki" idea).
+- **Research crew**: a director turns a goal into a plan you approve; up to four workers research in parallel; a writer
+  reports; a verifier checks every citation. Anything that changes the outside world waits for your OK.
+- **Any model**: Claude, GPT, Gemini, Kimi, Grok with your own key, or fully local with Ollama. Compare them side by side.
+- **Connect anything**: MCP for Claude Code, Claude Desktop, Cursor, Windsurf, VS Code, Codex; an OpenAI-compatible
+  `/v1` endpoint for any chat app; REST, a TypeScript client and an Obsidian plugin.
+
+## Quick start
+```bash
+git clone <this repo> kbos && cd kbos
+```
+Then double-click **`START.bat`** (Windows) or run **`./start.sh`** (macOS/Linux). It installs everything and opens
+**http://127.0.0.1:8787**. Then:
+```bash
+kbos install                    # guided: API key (hidden), default model, folders to sync
+kbos sync --plan && kbos sync   # preview, then import your folders
+kbos doctor                     # check every part, with fixes
+```
+Needs Python 3.11+ and Node.js 20+ (for the dashboard). Details and Docker: [docs/setup.md](docs/setup.md).
+
+## Connect your AI tools
+| Tool | One step |
+|---|---|
+| Claude Code | `claude mcp add kbos --scope user -- "<KBOS>/.venv/Scripts/kbos.exe" mcp` |
+| Claude Desktop, Cursor, Windsurf, VS Code, Codex, Gemini CLI | add the MCP server `kbos.exe mcp` to the tool's config |
+| Any OpenAI-style app or SDK | base URL `http://127.0.0.1:8787/v1`, API key = your `KBOS_API_TOKEN` |
+
+Step-by-step pages: [docs/connect/](docs/connect/CONTEXT.md).
+
+## Documentation
+| Start with | |
+|---|---|
+| [docs/START-HERE.md](docs/START-HERE.md) | what KBOS is and the 5-minute path |
+| [docs/concepts/](docs/concepts/CONTEXT.md) | knowledge, memory, trust and claims, the brain, the wiki, research |
+| [docs/operations/](docs/operations/CONTEXT.md) | sync, backups, troubleshooting |
+| [CLAUDE.md](CLAUDE.md) | the map for developers and coding agents |
+
+## How the repo is organised
+Every folder explains itself in a `CONTEXT.md` (the [ICM](https://arxiv.org/abs/2603.16021) method), so a person or
+an AI agent can open any folder and know what it owns, what it reads and writes, and how to test it.
+
+| Folder | Holds |
+|---|---|
+| `app/` | the product: Python backend (`src/kbos`), React dashboard (`web`), TS client + Obsidian plugin, plugins, sandbox |
+| `factory/` | the rules every run reads: settings template, agent personas, policies, research workflow, schemas, templates, playbooks |
+| `docs/` | setup, connect, concepts, operations, architecture, decisions |
+| `quality/` | tests and evals |
+| `ops/` | Docker / Cloud Run, maintenance scripts |
+| `history/` | milestone specs: how KBOS was built, and its status |
+
+Your data (`data/`, the wiki folder, `.env`, `settings.toml`) is gitignored and never leaves your machine unless you
+choose a cloud model or Telegram backups.
+
+## Privacy and modes
+- **Personal** (default): everything is stored locally; remote access needs `KBOS_API_TOKEN`.
+- **Public** (`KBOS_SERVER__MODE=public`): a shareable demo where users bring their own key and nothing is stored.
+- **Privacy level** `local` | `hybrid` | `cloud`. Self-hosting the database doesn't make cloud model calls private;
+  `local` plus Ollama does. Details: [docs/security.md](docs/security.md).
+
+## Contributing and license
+See [CONTRIBUTING.md](CONTRIBUTING.md). Tests: `.venv/Scripts/python -m pytest -q` (no keys, no network).
+MIT licensed: see [LICENSE](LICENSE).

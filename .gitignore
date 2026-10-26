@@ -1,0 +1,41 @@
+# secrets and private data
+.env
+.env.*
+!.env.example
+config/settings.toml
+factory/config/settings.toml
+data/
+secrets/
+
+# reference + archive material (large, not ours)
+_archive/
+# third-party code, vendor docs, papers, personal exports: local only, never published
+/references-private/
+/references/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+.ruff_cache/
+
+# node
+node_modules/
+app/web/dist/
+app/packages/*/dist/
+app/packages/obsidian-plugin/main.js
+
+# os
+.DS_Store
+Thumbs.db
+
+# your LLM-maintained wiki (private, like data/)
+KB OS/
+
+# personal data exports (Claude memory, Perplexity) — private, never commit
+
+# machine-specific Claude Code preview config (template: .claude/launch.example.json)
+.claude/launch.json
+.claude/settings.local.json

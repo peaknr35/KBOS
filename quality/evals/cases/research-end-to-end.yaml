@@ -1,0 +1,9 @@
+id: research-end-to-end
+area: research
+description: A goal goes through all four stages and ends in a report whose citations all resolve.
+setup:
+  documents:
+    - title: Quantum notes
+      text: "# Quantum computing 2026\n\nLogical qubits with error correction are the main milestone. Superconducting and trapped-ion platforms lead."
+input: { type: research, message: "Summarize the current state of quantum computing", budget_tokens: 60000 }
+expect: { stages: [planning, researching, writing, verifying], cites: true, max_tokens: 60000 }

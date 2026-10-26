@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "kbos/context-manifest.schema.json",
+  "title": "Context manifest: exactly what one model call saw",
+  "type": "object",
+  "required": [
+    "run_id",
+    "task_id",
+    "role",
+    "workflow_version",
+    "instruction_files",
+    "allowed_tools",
+    "context_budget_tokens"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string"
+    },
+    "task_id": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "persona": {
+      "type": "string"
+    },
+    "workflow_version": {
+      "type": "string"
+    },
+    "provider": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "instruction_files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "instruction_hashes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "input_artifact_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "memory_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "allowed_tools": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "context_budget_tokens": {
+      "type": "integer"
+    },
+    "retrieval_profile": {
+      "type": "string"
+    },
+    "prompt_chars": {
+      "type": "integer"
+    }
+  }
+}

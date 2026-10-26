@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kbos-demo",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "kbos", "serve", "--port", "8790"],
+      "port": 8790,
+      "env": {
+        "KBOS_NO_DOTENV": "1",
+        "KBOS_PATHS__DATA_DIR": "data/demo",
+        "KBOS_WIKI__DIR": "data/demo/wiki",
+        "KBOS_MODELS__DEFAULT": "stub",
+        "KBOS_WEB_SEARCH__BACKEND": "none",
+        "KBOS_SETTINGS": "factory/config/settings.example.toml"
+      }
+    }
+  ]
+}

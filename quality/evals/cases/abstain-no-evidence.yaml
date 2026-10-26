@@ -1,0 +1,9 @@
+id: abstain-no-evidence
+area: abstain
+description: With no relevant notes and no web, KBOS says it doesn't know instead of inventing.
+setup:
+  documents:
+    - title: Recipes
+      text: "# Pasta\n\nBoil water, add salt, cook 9 minutes."
+input: { type: chat, message: "What is my passport number?", use_web: false }
+expect: { abstains: true, cites: false }

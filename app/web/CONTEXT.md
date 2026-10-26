@@ -1,0 +1,36 @@
+# web/ — the dashboard (React + Vite + TypeScript)
+
+## Purpose
+The everyday UI: grounded chat, live research, compare mode, workers board, knowledge, memory, today, agents, evals,
+settings. Talks only to `/api/*`. `npm run build` → `web/dist`, which FastAPI serves at `/` (one container).
+
+## Layout
+The living brain (`src/brain/`, read its CONTEXT.md) fills the screen. Ask floats over it with the HUD panels; every
+other screen opens as a glass drawer over the dimmed brain. Nav = the icon rail (bottom dock on phones).
+
+## Start here
+- `src/App.tsx` — shell: brain canvas, rail, HUD on `/`, drawers for other routes, config load, token prompt on 401.
+- `src/lib/api.ts` — every request: base URL, bearer token, BYOK headers (`X-Provider`, `X-Provider-Key`), SSE.
+
+## File map
+| Path | Owns |
+|---|---|
+| `src/store/*.ts` | zustand stores. **Streams run inside stores**, so they keep going when you change screens. `chat`, `research`, `compare` persist to sessionStorage (survive reloads); `settings` to localStorage; `keys` only if "remember" is on |
+| `src/store/research.ts` | durable-run subscriptions with `Last-Event-ID` reconnect; live (stateless) sessions |
+| `src/lib/sse.ts` | SSE-over-fetch parser (POST + headers, which EventSource can't do) |
+| `src/lib/crypto.ts` | AES-GCM/PBKDF2 key-bundle export/import |
+| `src/lib/types.ts` | TS mirrors of `factory/contracts/*.schema.json` |
+| `src/components/` | Markdown (+ clickable `[S#]` citations), SourceCards, Timeline/StageBar, ExportMenu (Google Docs), ModelPicker, ui (toast, modal, menu) |
+| `src/screens/` | one file per screen (`Wiki.tsx`: pages, compile, lint, log · `Jobs.tsx`: background jobs live + history + milestone log · `Knowledge.tsx`: Projects view ranked by last change · `Files.tsx`: Telegram storage list/upload/download/backup) |
+| `src/components/JobsPill.tsx` | top-centre pill on every screen while a background job runs → `/jobs` |
+| `src/styles.css` | design tokens (dark/light) + all component styles; responsive at 900px |
+
+## Invariants
+- The server is the source of truth; stores are caches. Never compute run status client-side.
+- Keys never go anywhere except the `X-Provider-Key` header of a request to your KBOS server.
+- Model-generated HTML is only shown in `<iframe sandbox="allow-scripts">` (served with a deny-all CSP).
+- Timeline shows observable actions, labeled as such — never presented as private model reasoning.
+
+## Verify
+`npm run build` (typecheck + bundle). Dev: `npm run dev` (port 5173, proxies `/api` to 8787) + `kbos serve` + `kbos worker`.
+Skip: `node_modules/`, `dist/`.

@@ -1,0 +1,9 @@
+id: citation-answer-from-notes
+area: citation
+description: An answer that exists in the notes is cited with a valid [S#].
+setup:
+  documents:
+    - title: Atlas decisions
+      text: "# Atlas\n\nIn March we chose Postgres 16 for the ledger because of row-level security."
+input: { type: chat, message: "Which database did we choose for the Atlas ledger?" }
+expect: { cites: true, contains: ["Postgres"], abstains: false }

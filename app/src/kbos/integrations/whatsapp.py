@@ -1,0 +1,109 @@
+"""WhatsApp (Meta Cloud API) → KBOS. Message your own business number from your phone:
+
+  any question            → grounded answer with sources
+  /remember <text>        → saved memory
+  /today                  → morning briefing
+  /research <goal>        → queues a durable research run (watch it in the dashboard)
+
+Security: every POST is verified with X-Hub-Signature-256 (HMAC-SHA256 of the raw body with the app secret) BEFORE parsing;
+only numbers in `whatsapp_allowed_numbers` get answers; each message id is processed once (idempotency table).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+
+import httpx
+
+from ..config import secret
+from ..storage import now
+
+log = logging.getLogger("kbos.whatsapp")
+
+
+def verify_signature(app_secret: str, raw_body: bytes, header: str | None) -> bool:
+    if not app_secret or not header or not header.startswith("sha256="):
+        return False
+    expected = hmac.new(app_secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header.removeprefix("sha256="))
+
+
+def extract_messages(payload: dict) -> list[dict]:
+    out = []
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            for m in (change.get("value") or {}).get("messages", []) or []:
+                if m.get("type") == "text":
+                    out.append({"id": m["id"], "from": m["from"], "text": m["text"]["body"]})
+    return out
+
+
+async def send_text(svc, to: str, text: str) -> None:
+    i = svc.settings.integrations
+    url = f"https://graph.facebook.com/{i.whatsapp_graph_version}/{secret(i.whatsapp_phone_number_id_env)}/messages"
+    async with httpx.AsyncClient(transport=svc.transport, timeout=20) as c:
+        r = await c.post(url, headers={"Authorization": f"Bearer {secret(i.whatsapp_token_env)}"},
+                         json={"messaging_product": "whatsapp", "to": to, "type": "text", "text": {"body": text[:4096]}})
+    if r.status_code >= 400:
+        log.warning("whatsapp send failed: %s", r.text[:200])
+
+
+def _claim(svc, msg_id: str) -> bool:
+    """True the first time we see this message id (Meta retries webhooks)."""
+    cur = svc.db.conn.execute("INSERT OR IGNORE INTO idempotency VALUES (?,?,?)", (f"wa:{msg_id}", "{}", now()))
+    return cur.rowcount == 1
+
+
+async def handle_message(svc, msg: dict) -> str | None:
+    allowed = svc.settings.integrations.whatsapp_allowed_numbers
+    if allowed and msg["from"] not in allowed:
+        log.info("ignored message from unlisted number")
+        return None
+    if not _claim(svc, msg["id"]):
+        return None
+    text = msg["text"].strip()
+    if text.startswith("/remember "):
+        d = svc.memory.remember(text[10:], source=("whatsapp", msg["id"]))
+        reply = f"Saved ({d.kind})." if d.action == "accept" else f"{d.action}: {d.reason}"
+    elif text.startswith("/today"):
+        from ..memory.briefing import render_briefing
+        reply = render_briefing(svc.memory.today())
+    elif text.startswith("/research "):
+        from ..runtime.scheduler import create_run
+        run = create_run(svc, text[10:].strip())
+        reply = f"Research queued ({run['id']}). I'll need your OK on the spec in the dashboard." if svc.settings.runtime.require_spec_approval \
+            else f"Research queued ({run['id']})."
+    else:
+        from ..knowledge.answer import answer_stream
+        done = {}
+        async for ev in answer_stream(svc, text, channel="whatsapp"):
+            if ev["type"] in ("done", "error"):
+                done = ev
+        if done.get("type") == "error":
+            reply = f"Sorry — {done['message']}"
+        else:
+            cites = "\n".join(f"[{c['id']}] {c['title']}" for c in done.get("citations", []))
+            reply = done.get("answer", "") + (f"\n\nSources:\n{cites}" if cites else "")
+    await send_text(svc, msg["from"], reply)
+    return reply
+
+
+async def handle_webhook(svc, raw_body: bytes, signature: str | None) -> int:
+    i = svc.settings.integrations
+    if not i.whatsapp_enabled or svc.settings.public:
+        return 404
+    if not verify_signature(secret(i.whatsapp_app_secret_env), raw_body, signature):
+        return 401
+    try:
+        payload = json.loads(raw_body)
+    except json.JSONDecodeError:
+        return 400
+    for msg in extract_messages(payload):
+        try:
+            await handle_message(svc, msg)
+        except Exception:  # noqa: BLE001 - always 200 to Meta, or it retries forever
+            log.exception("whatsapp message failed")
+    return 200

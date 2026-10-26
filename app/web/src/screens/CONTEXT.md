@@ -1,0 +1,20 @@
+# app/web/src/screens/ — one file per screen
+
+| File | What you do there |
+|---|---|
+| `Ask.tsx` | grounded chat with clickable `[S#]` citations (home, floats over the brain) |
+| `Research.tsx` | start and watch a research run, approve the spec, read the report |
+| `Compare.tsx` | the same question to several models side by side |
+| `Workers.tsx` | live worker board, crew roles |
+| `Knowledge.tsx` | sources, collections, Projects view ranked by last change, import |
+| `Files.tsx` | Telegram storage: list, upload, download, backup |
+| `Memory.tsx` | memories: search, correct, forget |
+| `MemoryLayers.tsx` | trust, claims, releases, insights, sleep now |
+| `Wiki.tsx` | wiki pages, compile, lint, log |
+| `Today.tsx` | daily brief, handoff, claims to review |
+| `Jobs.tsx` | background jobs live + history |
+| `Agents.tsx` | personas and their tools |
+| `Evals.tsx` | eval runs, fixed / regressed vs the last run |
+| `Settings.tsx` | server URL, token, models, BYOK keys, crew, plugins |
+
+Every request goes through `../lib/api.ts`. New screen: add the file, a route in `../App.tsx`, and a row here.

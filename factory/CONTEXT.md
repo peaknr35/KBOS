@@ -1,0 +1,26 @@
+# factory/ — the rules every run reads (configure once)
+
+## Purpose
+Stable inputs, separate from the product (`data/`): settings, agent personas, safety policies, the research
+pipeline's stage contracts, JSON schemas, copyable templates, and the playbooks coding agents follow.
+Edit these to change *how* KBOS behaves; never write run output here.
+
+## What's here
+| Folder | Holds | Read when |
+|---|---|---|
+| `config/` | `settings.example.toml` (copy → `settings.toml`, yours, gitignored), `agents/*.yaml` personas, `policies/*.yaml` tool safety, `wiki/SCHEMA.md` | changing models, personas, tool rules, wiki style |
+| `workflows/deep-research/` | the 4-stage research pipeline: one `CONTEXT.md` contract per stage + evidence rules | changing how research runs |
+| `contracts/` | JSON Schemas for spec, evidence, report, verification, context manifest | changing a stage's output shape |
+| `templates/` | copy, don't start blank: folder CONTEXT, stage, persona, eval case, milestone spec | creating any new folder or file of those kinds |
+| `playbooks/` | how coding agents restructure, add a feature, recover a stuck run | before doing one of those jobs |
+
+## Inputs → outputs
+Read by `app/src/kbos` through `kbos.paths` (one line per location). Nothing writes here at runtime except you.
+
+## Invariants
+- No secrets: keys live in `.env`. `config/settings.toml` is personal and gitignored.
+- A stage contract and its schema change together, in the same commit.
+
+## Verify
+`.venv/Scripts/python -m pytest -q quality/tests/integration/test_runtime.py`
+Skip: everything else in the repo while editing a persona or policy.

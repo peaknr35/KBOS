@@ -1,0 +1,15 @@
+.git
+.venv
+**/node_modules
+**/__pycache__
+app/web/dist
+data
+_archive
+references
+packages
+tests
+.env
+.env.*
+config/settings.toml
+*.egg-info
+.claude

@@ -1,0 +1,26 @@
+# Data model — one SQLite file (`data/kbos.sqlite`)
+
+Schema source of truth: `app/src/kbos/storage/migrations/*.sql`. This page says who owns what.
+
+| Table | Category | Written only by | Notes |
+|---|---|---|---|
+| `conversations`, `messages` | conversation archive | `knowledge/answer.py` | personal mode only; `citations` JSON on assistant messages |
+| `documents`, `chunks`, `chunks_fts` | knowledge | `knowledge/__init__.py` | `chunks_fts.rowid = chunks.id`; content hash makes re-ingest idempotent; `documents.collection` = `main` | `reference` | `wiki` (migration 0002); `documents.project` = project folder label (0004; wiki pages have `source='wiki'`, `source_id`=page slug) |
+| `embeddings` | knowledge | (reserved) | optional vectors; add when evals show keyword search misses |
+| `remote_files` | Telegram storage | `storage_remote/store.py` | migration 0009; one row per stored file (`kind` file/run/db_backup), `chunks` JSON = message id, Telegram file_id, nonce per 19 MiB chunk; `local_state` evicted/local for run archives |
+| `ingest_state` | knowledge | connectors | incremental watermarks (Notion) |
+| `memories`, `memories_fts`, `memory_sources` | personal memory | `memory/__init__.py` | status: active · proposed · conflict · superseded · forgotten · closed; `supersedes` = lineage |
+| `skills`, `skill_versions` | skills | `memory.save_skill` | only `approved=1` versions are recalled |
+| `runs` | run records | `runtime/scheduler.py` | status + stage + budget/tokens/cost + repairs |
+| `tasks` | run records | `runtime/scheduler.py` | lease_owner/lease_expires_at/heartbeat_at; question/answer for awaiting_input |
+| `events` | run records | `runtime/events.py` | integer id = SSE id for replay |
+| `approvals` | run records | `runtime/scheduler.py` | spec approval, accept-report decisions |
+| `artifacts` | run records | `runtime/artifacts.py` | index of files under `data/runs/<run>/` (spec, evidence, report, verification, manifest, html) |
+| `checkpoints` | run records | `runtime/ctx.py` | turn-loop state per task; enables crash resume |
+| `idempotency` | tools | `tools/calendar.py`, integrations | external writes happen once |
+| `calendar_events` | tools | `tools/calendar.py` | local calendar (+ mirror of Google-created events) |
+| `eval_runs`, `eval_results` | evals | `evals/runner.py` | quality, tokens, latency, cost per case |
+
+## Retention
+`factory/config/policies/retention.yaml`, applied by `kbos maintenance`. Backups: copy `data/` while the app is stopped, or
+`sqlite3 data/kbos.sqlite ".backup data/backup.sqlite"` while running.

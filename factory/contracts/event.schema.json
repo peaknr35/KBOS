@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "kbos/event.schema.json",
+  "title": "Run event (events table / SSE)",
+  "type": "object",
+  "required": [
+    "id",
+    "run_id",
+    "type",
+    "message"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "task_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "type": {
+      "enum": [
+        "stage",
+        "status",
+        "step",
+        "tool",
+        "source",
+        "question",
+        "artifact",
+        "error",
+        "done",
+        "usage"
+      ]
+    },
+    "stage": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "message": {
+      "type": "string"
+    },
+    "data": {
+      "type": "object"
+    },
+    "created_at": {
+      "type": "string"
+    }
+  }
+}

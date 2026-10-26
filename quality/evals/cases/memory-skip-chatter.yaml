@@ -1,0 +1,9 @@
+id: memory-skip-chatter
+area: memory
+description: Questions and small talk are not saved; durable preferences are.
+input:
+  type: memory
+  steps:
+    - { observe: "Hey! How are you today? Can you check the weather?" }
+    - { observe: "I really prefer metric units in every answer." }
+expect: { actions: [accept] }

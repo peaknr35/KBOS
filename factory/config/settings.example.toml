@@ -1,0 +1,196 @@
+# KBOS settings. `kbos install` copies this to config/settings.toml (gitignored) — edit that copy.
+# Secrets never go here: each provider names the ENV VAR that holds its key (set it in .env).
+# Any value can be overridden with an env var: KBOS_<SECTION>__<KEY>, e.g. KBOS_SERVER__MODE=public
+
+[server]
+mode = "personal"            # personal = keys in .env, everything stored | public = BYOK headers, nothing stored
+host = "127.0.0.1"           # compose sets 0.0.0.0 inside the container
+port = 8787
+api_token_env = "KBOS_API_TOKEN"   # required unless host is 127.0.0.1 and the var is empty
+cors_origins = ["http://localhost:5173"]
+allowed_hosts = []           # localhost always works; add a tunnel domain you open the dashboard on, e.g. ["kbos.example.com"]
+
+[privacy]
+# What leaves your machine: docs/security.md. One line each way:
+#   local  = nothing leaves (Ollama only, no web search, no judge)
+#   hybrid = your question + the passages and memories it needs go to your chosen model and to the judge (TypeSafe)
+#   cloud  = as hybrid, and cloud models may be the default for background work too
+level = "hybrid"             # local | hybrid | cloud
+
+[paths]
+data_dir = "data"            # kbos.sqlite, sources/, runs/, artifacts/
+
+[models]
+default = "anthropic"        # provider used when a request doesn't pick one
+# Semantic memory (optional): blends meaning-based matches into search + recall. "<provider>/<model>" from [providers].
+# Free + local: run Ollama, `ollama pull nomic-embed-text`, then embedding = "ollama/nomic-embed-text".
+# Hosted: "openai/text-embedding-3-small" (≈$0.02 per million tokens). Then run `kbos embed` once (shows the cost first).
+embedding = ""
+embedding_dim = 256
+
+# Model ids change often — check each vendor's model list and edit here. No code change needed.
+[providers.anthropic]
+kind = "anthropic"
+base_url = "https://api.anthropic.com"
+api_key_env = "ANTHROPIC_API_KEY"
+model = "claude-sonnet-5-5"
+models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+# [input, output] USD per million tokens (from https://platform.claude.com/docs/en/about-claude/pricing). Add for other providers if you want cost tracking.
+prices = { "claude-opus-5-5" = [4.0, 20.0], "claude-sonnet-5-5" = [2.0, 10.0], "claude-haiku-5-5" = [0.10, 0.50] }
+
+[providers.openai]
+kind = "openai_compat"
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+model = "gpt-5.5"
+models = ["gpt-5.5"]
+
+[providers.kimi]
+kind = "openai_compat"
+base_url = "https://api.moonshot.ai/v1"
+api_key_env = "MOONSHOT_API_KEY"
+model = "kimi-k2.6"
+models = ["kimi-k2.6"]
+
+[providers.gemini]
+kind = "openai_compat"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+api_key_env = "GEMINI_API_KEY"
+model = "gemini-3-flash-preview"
+models = ["gemini-3-flash-preview"]
+
+[providers.grok]
+kind = "openai_compat"
+base_url = "https://api.x.ai/v1"
+api_key_env = "XAI_API_KEY"
+model = "grok-4.5"
+models = ["grok-4.5"]
+
+[providers.ollama]
+kind = "openai_compat"
+base_url = "http://localhost:11434/v1"   # compose: http://ollama:11434/v1
+api_key_env = ""                         # local, no key
+model = "llama3.2"
+models = ["llama3.2", "llama3.1"]
+local = true
+
+[providers.stub]
+kind = "stub"                # offline deterministic provider for tests/demos
+model = "stub-1"
+models = ["stub-1"]
+local = true
+
+[judge]
+# Jev (TypeSafe) = KBOS's fast decision subagent: calibrated yes/no, choice and score answers, ~$0.04 per million tokens.
+# Active only when TYPESAFE_API_KEY is set in .env, privacy isn't "local", and mode is personal. Otherwise KBOS uses
+# its built-in heuristics. Questions + thresholds live in ONE file: app/src/kbos/judge/questions.py
+enabled = true
+model = "jev-latest"
+api_key_env = "TYPESAFE_API_KEY"
+memory_gate = true        # what's worth remembering (and as what), contradictions
+evidence_filter = true    # drop irrelevant / prompt-injection passages before the LLM sees them
+citation_check = true     # verifier: does each cited passage support its claim?
+intent_routing = true     # does a request need the web, or a full research run?
+
+[runtime]
+max_parallel_tasks = 4        # crew workers that may run at the same time
+max_workers = 4               # largest crew the director may plan for one run
+max_repairs = 1
+max_steps = 8
+lease_seconds = 60
+default_budget_tokens = 60000
+require_spec_approval = true
+executor = "native"              # "claude-code" = researcher tasks run headless `claude -p` (needs Claude Code installed + logged in)
+
+[claude_code]
+# Used only when [runtime] executor = "claude-code". Tools: WebSearch, WebFetch, Read/Write/Edit inside data/runs/<run-id>/.
+# Never Bash: KBOS runs on your machine, not in a container. Claude Code bills its own login, not the keys in .env.
+command = "claude"
+model = ""                       # "" = Claude Code's default
+timeout_seconds = 900
+max_budget_usd = 0.0             # 0 = no per-task cap
+
+[memory]
+auto_accept = true                # KBOS saves what its policy judges worth keeping; false = you approve each one
+recall_budget_tokens = 600
+
+[knowledge]
+chunk_chars = 1200
+evidence_budget_tokens = 2500
+min_coverage = 0.5                # best passage must contain this share of the question's key terms,
+                                  # otherwise KBOS falls back to web search (if allowed) or abstains
+top_k = 6                         # passages per evidence packet
+obsidian_vault = ""               # path to your vault; `kbos ingest obsidian` uses it
+# Smart import (`kbos sync` / `kbos ingest`): your docs always; code capped per project; other people's repos → reference.
+import_workers = 0                # processes that read files in parallel during big imports (0 = auto, up to 4)
+code_budget_per_project = 300     # max code files imported per project (best first: entry points, configs, shallow)
+github_owners = []                # your GitHub user/orgs, e.g. ["your-name"]; clones owned by others = reference docs only
+project_containers = []           # extra folders that HOLD projects, e.g. ["D:/Work"]; each subfolder = one project label
+sync_exclude = []                 # folder names never entered, e.g. ["Steam", "node_modules_backup"]
+
+# Folders `kbos sync` re-imports (new/changed files only, no model cost). `kbos sync --plan` shows what would happen.
+# [[knowledge.sync]]
+# path = "C:/Users/you/Documents"
+# [[knowledge.sync]]
+# path = "D:/old-projects"
+# collection = "reference"        # omit = auto (_archive/ and references/ folders → reference, the rest → main)
+
+[web_search]
+backend = "searxng"               # searxng | tavily | brave | none
+searxng_url = "http://localhost:8888"   # compose: http://searxng:8080
+tavily_key_env = "TAVILY_API_KEY"
+brave_key_env = "BRAVE_API_KEY"
+
+[sandbox]
+url = "http://localhost:8790"     # compose: http://sandbox:8790
+timeout_seconds = 20
+
+[calendar]
+ics_feeds = []                    # read-only iCal URLs to show in Today
+google_enabled = false
+
+[integrations]
+notion_token_env = "NOTION_TOKEN"
+notion_version = "2022-06-28"
+whatsapp_enabled = false
+whatsapp_graph_version = "v23.0"
+whatsapp_token_env = "WHATSAPP_TOKEN"
+whatsapp_phone_number_id_env = "WHATSAPP_PHONE_NUMBER_ID"
+whatsapp_app_secret_env = "WHATSAPP_APP_SECRET"
+whatsapp_verify_token_env = "WHATSAPP_VERIFY_TOKEN"
+whatsapp_allowed_numbers = []     # only these senders get answers (E.164 without +)
+google_client_id_env = "GOOGLE_CLIENT_ID"
+google_client_secret_env = "GOOGLE_CLIENT_SECRET"
+google_refresh_token_env = "GOOGLE_REFRESH_TOKEN"
+
+[wiki]
+# The LLM Wiki: KBOS reads a source once and compiles it into interlinked markdown pages (source summaries, entities,
+# concepts, projects) that it keeps current. Raw sources are never modified. Compiling costs model tokens, so it only
+# happens when you ask (dashboard "Compile into wiki", or `kbos wiki compile`). A cheaper model works well here.
+dir = "KB OS"                    # vault folder for the pages (open it in Obsidian too if you like)
+provider = ""                    # "" = models.default
+model = ""                       # e.g. "claude-haiku-5-5"; "" = the provider's default model
+source_budget_tokens = 6000
+max_pages_per_ingest = 8
+max_tokens = 16000
+
+[sleep]
+# Sleep consolidation: when KBOS has been idle for idle_minutes (at most every interval_minutes, and only when memories
+# changed) it replays memories, wires related ones into synapses, auto-tags them, writes insights (themes, duplicates,
+# stale threads, conflicts) and rebuilds claims. It never edits or deletes a memory. `kbos sleep` runs it now.
+enabled = true
+idle_minutes = 10
+interval_minutes = 60
+use_llm = true          # up to 3 cited insights per cycle from a cheap model (uses [wiki] provider/model unless set here)
+provider = ""
+model = ""
+
+# ---- crew (M12): a run's director plans up to max_workers workers (researcher / coder / analyst) that run in parallel
+# where they don't depend on each other; an editor (writer) merges them, the verifier checks citations.
+# Give each role its own model, e.g. a strong director and cheap researchers:
+# [roles.director]
+# provider = "anthropic"
+# model = "claude-opus-5-5"
+# [roles.researcher]
+# provider = "anthropic"
+# model = "claude-haiku-5-5"

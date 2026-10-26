@@ -1,0 +1,93 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { create } from "zustand";
+import { X } from "lucide-react";
+
+// ---------- toasts ----------
+interface Toast { id: number; text: ReactNode; kind?: "ok" | "bad" | "info" }
+const useToasts = create<{ items: Toast[]; push: (t: Omit<Toast, "id">) => void; drop: (id: number) => void }>((set) => ({
+  items: [],
+  push: (t) => {
+    const id = Date.now() + Math.random();
+    set((s) => ({ items: [...s.items, { ...t, id }] }));
+    setTimeout(() => set((s) => ({ items: s.items.filter((x) => x.id !== id) })), 4500);
+  },
+  drop: (id) => set((s) => ({ items: s.items.filter((x) => x.id !== id) })),
+}));
+export const toast = (text: ReactNode, kind: Toast["kind"] = "info") => useToasts.getState().push({ text, kind });
+
+export function Toasts() {
+  const { items, drop } = useToasts();
+  return (
+    <div className="toasts">
+      {items.map((t) => (
+        <div key={t.id} className="toast">
+          <span className={`dot ${t.kind === "ok" ? "dot-ok" : t.kind === "bad" ? "dot-bad" : ""}`} style={{ marginTop: 7 }} />
+          <div style={{ flex: 1 }}>{t.text}</div>
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={() => drop(t.id)} aria-label="Dismiss"><X size={14} /></button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------- modal ----------
+export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" style={wide ? { width: "min(1200px, 100%)" } : undefined} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div style={{ flex: 1, minWidth: 0 }} className="ellipsis">{title}</div>
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ---------- dropdown menu ----------
+export function Menu({ trigger, children }: { trigger: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+  return (
+    <div className="menu" ref={ref}>
+      <span onClick={() => setOpen(!open)}>{trigger}</span>
+      {open && <div className="menu-pop" onClick={() => setOpen(false)}>{children}</div>}
+    </div>
+  );
+}
+
+export function StatusDot({ status }: { status: string }) {
+  const cls = status === "running" || status === "streaming" ? "dot-run"
+    : status === "done" ? "dot-ok"
+    : status === "awaiting_input" || status === "blocked" ? "dot-warn"
+    : status === "failed" || status === "error" ? "dot-bad" : "";
+  return <span className={`dot ${cls}`} />;
+}
+
+export function StatusBadge({ status }: { status: string }) {
+  const cls = status === "done" ? "badge-ok" : status === "failed" || status === "error" ? "badge-bad"
+    : status === "awaiting_input" || status === "blocked" ? "badge-warn" : status === "running" ? "badge-accent" : "";
+  const label = status === "awaiting_input" ? "needs you" : status.replace("_", " ");
+  return <span className={`badge ${cls}`}><StatusDot status={status} />{label}</span>;
+}
+
+export function Empty({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      {icon}
+      <h3>{title}</h3>
+      <div>{children}</div>
+    </div>
+  );
+}

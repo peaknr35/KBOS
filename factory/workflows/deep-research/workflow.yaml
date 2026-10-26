@@ -1,0 +1,25 @@
+name: deep-research
+version: deep-research-v1
+stages:
+  - id: 01-scope
+    role: director
+    stage: planning
+    output: { kind: spec, schema: factory/contracts/spec.schema.json }
+    approval: spec            # only when settings.runtime.require_spec_approval
+  - id: 02-retrieve
+    role: researcher
+    stage: researching
+    fan_out: questions        # one task per research question in the spec (max 4)
+    output: { kind: evidence, schema: factory/contracts/evidence.schema.json }
+  - id: 03-write
+    role: writer
+    stage: writing
+    depends_on: [02-retrieve]
+    output: { kind: report, schema: factory/contracts/report.schema.json }
+  - id: 04-verify
+    role: verifier
+    stage: verifying
+    depends_on: [03-write]
+    output: { kind: verification, schema: factory/contracts/verification.schema.json }
+references:
+  - factory/workflows/deep-research/references/evidence-rules.md

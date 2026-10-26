@@ -1,0 +1,61 @@
+# docker compose up --build        -> dashboard at http://localhost:8787
+# docker compose --profile local up -> also runs Ollama for private local models (Llama 3)
+# Keys: .env  ·  Settings: factory/config/settings.toml (created by `kbos install`, or copied from the example)
+
+x-kbos: &kbos
+  build: { context: ., dockerfile: ops/deploy/Dockerfile }
+  image: kbos:latest
+  env_file:
+    - path: .env          # your keys; optional so a fresh clone starts (stub/ollama work without keys)
+      required: false
+  environment:
+    KBOS_SERVER__HOST: 0.0.0.0
+    KBOS_WEB_SEARCH__SEARXNG_URL: http://searxng:8080
+    KBOS_SANDBOX__URL: http://sandbox:8790
+    KBOS_PROVIDERS__OLLAMA__BASE_URL: http://ollama:11434/v1
+  volumes:
+    - ./data:/app/data          # the private product: kbos.sqlite, sources, runs
+    - ./factory/config:/app/factory/config      # settings + personas (edit on the host)
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *kbos
+    ports: ["127.0.0.1:8787:8787"]   # localhost only; put a reverse proxy + KBOS_API_TOKEN in front for remote access
+    networks: [default, sandboxnet]
+
+  worker:
+    <<: *kbos
+    command: ["kbos", "worker"]
+    networks: [default, sandboxnet]
+    healthcheck: { disable: true }
+
+  searxng:                           # private metasearch for web fallback; no API key needed
+    image: searxng/searxng:2026.10.19-81371861f
+    volumes: ["./ops/deploy/searxng/settings.yml:/etc/searxng/settings.yml:ro"]
+    restart: unless-stopped
+
+  sandbox:                           # code execution: no internet, non-root, resource-limited
+    build: { context: ./app/sandbox }
+    networks: [sandboxnet]
+    read_only: true
+    tmpfs: ["/tmp:size=64m", "/work:size=64m,uid=10001"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.10
+    profiles: ["local"]
+    volumes: ["ollama:/root/.ollama"]
+    restart: unless-stopped
+
+networks:
+  sandboxnet:
+    internal: true                   # no route to the internet
+
+volumes:
+  ollama:

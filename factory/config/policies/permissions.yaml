@@ -1,0 +1,21 @@
+# Tool permissions enforced by app/src/kbos/tools/__init__.py (ToolRegistry.check).
+# A persona's allowed_tools is the first gate; this file is the second; privacy level is the third.
+#   requires_approval: the worker pauses (awaiting_input) until you approve this call in the dashboard/CLI
+#   network: tool sends data off the machine -> disabled when privacy.level = local
+tools:
+  kb_search:        { requires_approval: false, network: false }
+  recall_memory:    { requires_approval: false, network: false }
+  web_search:       { requires_approval: false, network: true }
+  fetch_url:        { requires_approval: false, network: true }
+  calendar_list:    { requires_approval: false, network: false }
+  calendar_create:  { requires_approval: true,  network: false }   # writes to your calendar
+  run_code:         { requires_approval: false, network: false }   # isolated sandbox container
+  html_artifact:    { requires_approval: false, network: false }
+  gdocs_export:     { requires_approval: true,  network: true }
+  # action tools (M12) — approval is decided per call in code: http_request needs it for anything but GET/HEAD,
+  # sqlite_query for anything but a read. Files stay inside data/runs/<run-id>/files/.
+  http_request:     { requires_approval: false, network: true }
+  sheet_read:       { requires_approval: false, network: false }
+  sheet_write:      { requires_approval: false, network: false }
+  sqlite_query:     { requires_approval: false, network: false }
+  # app/plugins/ tools take approval from their manifest ("side_effect": true)

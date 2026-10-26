@@ -1,0 +1,12 @@
+{
+  "name": "hubspot",
+  "version": "1.0.0",
+  "description": "Search contacts and list deals in HubSpot CRM; create a contact (needs your approval).",
+  "env": ["HUBSPOT_TOKEN"],
+  "tools": [
+    {"name": "search_contacts", "description": "find contacts by name, email or company", "args": {"query": "text"}},
+    {"name": "list_deals", "description": "recent deals with stage and amount", "args": {"limit": "optional, default 10"}},
+    {"name": "create_contact", "description": "add a contact", "args": {"email": "address", "firstname": "optional", "lastname": "optional",
+     "company": "optional"}, "side_effect": true}
+  ]
+}

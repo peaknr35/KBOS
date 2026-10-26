@@ -1,0 +1,30 @@
+# storage_remote/ — Telegram storage (M15)
+
+## Purpose
+Keep files off-machine for free: split into 19 MiB chunks, encrypt each with AES-256-GCM, post them to the owner's
+private Telegram channel via the Bot API, index them in SQLite (`remote_files`, migration `0009`), and get them back
+byte-identical. On top of that, as visible Jobs: archive finished runs, nightly DB snapshot (keep 30), evict local
+copies of archived runs older than 7 days (restored transparently when an artifact of the run is opened).
+Setup + caveats: `docs/operations/telegram-storage.md`.
+
+## File map
+| File | Owns |
+|---|---|
+| `crypto.py` | Master key (`KBOS_STORAGE_KEY`, base64 32 bytes), `encrypt_chunk`/`decrypt_chunk` (blob = `KBOS1`+nonce+ct, AAD = file id + chunk index) |
+| `telegram.py` | `TelegramClient`: sendDocument, getFile+download, deleteMessage, pin + pinned document; throttle (3 s between sends) + retry/backoff (429 `retry_after`, 5xx, network) |
+| `store.py` | `RemoteStore`: upload file/bytes, restore (sha256 checked, atomic write), list/status/forget, `pin_manifest`/`recover_db` (disaster recovery from .env alone); `missing()`/`enabled()` |
+| `archive.py` | Jobs: `archive_runs`, `backup_db` (SQLite backup API), `evict_runs`, `ensure_run_local`, `restore_file`, `sync_pass` |
+| `scheduler.py` | `storage_loop`: one `sync_pass` every 10 min, started by `kbos up` (api/app.py lifespan) |
+
+Entry points: CLI `kbos store init|status|upload|restore|backup|sync|recover`, API `api/routes_files.py` (`/api/files`),
+dashboard `app/web/src/screens/Files.tsx`. Restore-on-open hook: `runtime/artifacts.py` `ArtifactStore.read`.
+
+## Invariants
+- Off (no network, no Jobs) until `.env` has `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, `KBOS_STORAGE_KEY`.
+- Secrets only via `config.secret()`. Never print or log the token or the key; errors never include Bot API URLs.
+  `kbos store init` generates a *new* key and never shows an existing one.
+- Plaintext never leaves the machine; captions carry only `kbos <file id> <i>/<n>`.
+- A run folder is evicted only when its newest archive is at least as new as every file in it.
+
+## Verify
+`.venv/Scripts/python -m pytest -q quality/tests/unit/test_storage_remote.py` (Bot API mocked with httpx.MockTransport)

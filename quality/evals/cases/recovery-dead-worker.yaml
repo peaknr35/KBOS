@@ -1,0 +1,11 @@
+id: recovery-dead-worker
+area: recovery
+description: A run whose worker died mid-task is picked up by another worker and finishes.
+setup:
+  documents:
+    - title: Notes
+      text: "# Notes\n\nSQLite FTS5 supports bm25 ranking."
+judge: false   # tests recovery; with the offline writer's placeholder text the real judge would (rightly) block the report
+input: { type: recovery, message: "How does SQLite rank full text search results?" }
+# the dead worker's task is reclaimed and finished; whether the whole run is accepted is research quality, not recovery
+expect: { equals: { reclaimed: done } }

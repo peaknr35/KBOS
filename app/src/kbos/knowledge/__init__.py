@@ -1,0 +1,546 @@
+"""Knowledge base: import documents, keep them searchable, build evidence packets. See knowledge/CONTEXT.md."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from functools import lru_cache
+import os
+import time
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ..config import Settings
+from ..logging_setup import redact
+from ..storage import Database, activity, new_id, now, rows, tx
+from .chunking import Piece, read_docx, read_markdown, read_pdf, split_markdown, clean_markdown
+from .evidence import EvidenceItem, EvidencePacket, build_packet
+from .search import Hit, key_terms, search
+
+MD_EXT = {".md", ".markdown", ".txt", ".rst"}
+# Code & config are indexed too, so you can ask about your own projects ("how does X work in KBOS?").
+CODE_EXT = {".py", ".ts", ".tsx", ".js", ".jsx", ".css", ".html", ".sql", ".yaml", ".yml", ".toml", ".ps1", ".sh",
+            ".bat", ".go", ".rs", ".java", ".cs", ".rb", ".php", ".ipynb"}
+# Never indexed: version control, dependencies, build output, caches, KBOS's own private data folder.
+SKIP_DIRS = {".obsidian", ".git", ".history", ".trash", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", "dist", "build",
+             ".next", ".cache", ".idea", ".vscode", "site-packages", "bower_components", ".tox", ".gradle", ".terraform",
+             "$recycle.bin", "appdata", "system volume information",
+             # app data that lives in Documents but is not your work
+             "sharex", "my games", "zoom", "windowspowershell", "powershell", "custom office templates", "my music", "my videos"}
+# Never indexed: secrets and huge machine-generated files.
+SKIP_FILES = {".env", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock", "settings.local.json"}
+# Never indexed: files whose NAME says they hold credentials (redaction inside text is the second line of defence).
+SECRET_NAME = re.compile(r"(secret|credential|passw(or)?d|(auth|access|api|bearer|refresh|github|gh|hf|openai|slack|discord)[-_ ]?token|api[-_ ]?keys?|private[-_ ]?key|id_rsa|id_ed25519|"
+                         r"\.pem$|\.key$|\.p12$|\.pfx$|\.npmrc$|\.pypirc$|\.netrc$|\.git-credentials$|wallet|seed[-_ ]?phrase)", re.I)
+MAX_TEXT_BYTES = 400_000
+
+
+def parse_file(path: str, size: int, source: str | None = None) -> tuple[str, str, list[Piece], dict]:
+    """Read one file into passages: (source kind, title, pieces, metadata). No database, no settings, so big imports
+    can run it in worker processes (`Knowledge._ingest_parallel`)."""
+    f = Path(path)
+    suffix = f.suffix.lower()
+    if suffix == ".pdf":
+        title, pieces = read_pdf(f, size)
+        return "pdf", title, pieces, {}
+    if suffix == ".docx":
+        title, pieces = read_docx(f, size)
+        return "docx", title, pieces, {}
+    if suffix in CODE_EXT:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        pieces = [Piece(f"{f.name} · part {i + 1}", p.text) for i, p in enumerate(split_markdown(text, size))]
+        return "code", f.name, pieces, {"language": suffix.lstrip(".")}
+    title, pieces, meta = read_markdown(f, size)
+    return source or "markdown", title, pieces, meta
+
+
+def _quiet_worker() -> None:
+    """Parse workers: pypdf's font warnings would flood the sync log."""
+    import logging
+    logging.getLogger("pypdf").setLevel(logging.ERROR)
+# Folders that hold material you keep for ideas and upgrades rather than your own work → "reference" collection.
+REFERENCE_DIRS = {"_archive", "archive", "references", "references-private", "reference", "refernces only", "references only", "examples-external"}
+# Questions that ask for ideas/upgrades pull reference material in alongside your own files.
+REFERENCE_INTENT = re.compile(r"\b(upgrade|improve|feature|idea|inspir|example|reference|how (do|did|would) (others|other)|"
+                              r"best practice|alternative|compare|what could|add .* like|similar)", re.I)
+
+
+# Folders that HOLD projects rather than being one: a file's project is the first folder below the deepest container.
+CONTAINER_NAMES = {"my files", "my stuff", "projects", "repos", "code", "dev", "workspace", "workspaces", "source"}
+HOME_CONTAINERS = ("", "Desktop", "Documents", "Downloads", "OneDrive", "Projects", "source/repos")
+# Questions about what you've been doing lately get the project catalog (ranked by last change) as evidence.
+ACTIVITY_INTENT = re.compile(r"\b(latest|newest|most recent|recent(ly)?|current(ly)?|lately|last (week|month|few)|"
+                             r"work(ing|ed)? on|been (doing|building|working)|my projects|which projects?|"
+                             r"(list|all) (of )?my (projects|work)|what am i)\b", re.I)
+
+
+@lru_cache(maxsize=64)
+def _containers(extra: tuple[str, ...]) -> frozenset[str]:
+    """Container folders as lowercase part-tuples (computed once, not per file — imports call project_for a lot)."""
+    home = Path.home()
+    paths = [home / c if c else home for c in HOME_CONTAINERS] + [Path(c) for c in extra]
+    return frozenset(tuple(x.lower() for x in p.parts) for p in paths)
+
+
+def project_for(path: Path, extra_containers: tuple[str, ...] = ()) -> str:
+    """The project a file belongs to: the first folder below the deepest container (a drive root, your home folder,
+    Desktop/Documents/Downloads/OneDrive, or a folder named like "My files"). Loose files get the container's name."""
+    p = Path(path)
+    containers = _containers(tuple(extra_containers))
+    parts = p.parts
+    low = tuple(x.lower() for x in parts)
+    deepest = 0  # index in parts of the deepest container (0 = drive root)
+    for i in range(1, len(parts) - 1):
+        if low[: i + 1] in containers:
+            deepest = i
+    # a folder NAMED like a container ("My files", "Projects", "source"…) only counts right below a real container —
+    # deeper inside a project, `src/` or `source/` is part of that project
+    if deepest + 2 < len(parts) and parts[deepest + 1].lower() in CONTAINER_NAMES:
+        deepest += 1
+    if deepest + 1 < len(parts) - 1:
+        return parts[deepest + 1]
+    base = parts[deepest].rstrip("\\/:") if deepest else parts[0].rstrip("\\/:") + " drive"
+    return f"{base} (loose files)"
+
+
+def fts_title(title: str, project: str) -> str:
+    """The searchable title carries the project label, so "my plant pilot notes" finds files by their folder."""
+    return f"{title} · {project}" if project else title
+
+
+def collection_for(path: Path, root: Path | None = None) -> str:
+    rel = path.relative_to(root) if root else path
+    parts = [x.lower() for x in (root.parts if root else ()) + rel.parts[:-1]]
+    return "reference" if any(x in REFERENCE_DIRS for x in parts) else "main"
+
+
+def indexable(f: Path, root: Path | None = None) -> bool:
+    """f: the file; root: the folder being imported (skip rules apply to the path below it)."""
+    rel = f.relative_to(root) if root else f
+    name, ext = f.name.lower(), f.suffix.lower()
+    if name in SKIP_FILES or name.startswith(".env") or SECRET_NAME.search(name) or ext not in MD_EXT | CODE_EXT | {".pdf", ".docx"}:
+        return False
+    if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in rel.parts[:-1]):
+        return False
+    try:
+        return ext in (".pdf", ".docx") or f.stat().st_size <= MAX_TEXT_BYTES
+    except OSError:
+        return False
+
+
+class Knowledge:
+    def __init__(self, db: Database, settings: Settings):
+        self.db, self.settings = db, settings
+
+    # ---------- ingest ----------
+    def _walk(self, p: Path, exclude: set[str]) -> list[Path]:
+        """Files under p worth indexing. Skipped folders are pruned, never entered (a drive root stays fast)."""
+        # KBOS's own DB/uploads and its wiki (indexed separately as collection "wiki"): never re-index them as notes
+        private = {str(self.settings.data_dir.resolve()).lower(), str(self.settings.wiki_dir.resolve()).lower()}
+        out: list[Path] = []
+        for dirpath, dirs, names in os.walk(p, onerror=lambda e: None):
+            dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS and d.lower() not in exclude and not d.endswith(".egg-info")
+                       and str(Path(dirpath, d).resolve()).lower() not in private]
+            out += [f for f in (Path(dirpath, n) for n in names) if indexable(f, p)]
+        return out
+
+    def ingest_path(self, target: str | Path, collection: str | None = None, exclude: list[str] | None = None,
+                    progress=None, full: bool = False) -> dict:
+        """collection=None: auto (files under _archive/ or references/ folders → "reference", the rest → "main").
+        exclude: folder names to skip anywhere below target (e.g. "SteamLibrary"). Files whose modified time hasn't
+        changed since the last import are skipped without being opened."""
+        p = Path(target).expanduser()
+        if not p.exists():
+            raise FileNotFoundError(p)
+        plan = None
+        if p.is_file():
+            planned: list[tuple[Path, str | None]] = [(p, None)]
+        else:
+            plan = self.plan(p, exclude, full=full, progress=(lambda d, n: progress(0, 0, f"planning: {d:,} folders, {n:,} files scanned"))
+                             if progress else None)          # what is worth importing (planner.py): docs, budgeted code, no junk
+            planned = plan.files
+        self.last_plan = plan                                # prune() uses it: files the plan no longer includes go
+        stats = {"files": 0, "added": 0, "updated": 0, "unchanged": 0, "chunks": 0, "errors": [],
+                 "plan": plan.summary() if plan else {"import": 1}}
+        source = "obsidian" if (p / ".obsidian").exists() or str(p) == self.settings.knowledge.obsidian_vault else None
+        conn = self.db.conn
+        batch = {"started": time.time(), "n": 0}
+
+        def tick() -> None:                                  # batched: one commit per ~200 files instead of per file
+            if batch["n"] >= 200 or time.time() - batch["started"] > 3:
+                conn.execute("COMMIT")
+                conn.execute("BEGIN")
+                batch.update(started=time.time(), n=0)
+            batch["n"] += 1
+
+        workers = self.import_workers(len(planned))
+        conn.execute("BEGIN")
+        try:
+            if workers > 1:
+                self._ingest_parallel(planned, collection, source, stats, progress, tick, workers)
+            else:
+                for i, (f, forced) in enumerate(planned):
+                    if progress:
+                        progress(i, len(planned), str(f))
+                    tick()
+                    self._ingest_one(f, collection or forced, source, stats)
+        finally:
+            if conn.in_transaction:
+                conn.execute("COMMIT")
+        return stats
+
+    def import_workers(self, n_files: int) -> int:
+        """Parse workers for an import: [knowledge] import_workers (0 = auto, up to 4); small imports stay in-process."""
+        if n_files < 50:
+            return 1
+        want = self.settings.knowledge.import_workers
+        return max(1, want if want > 0 else min(4, (os.cpu_count() or 2) - 1))
+
+    def _ingest_parallel(self, planned, collection, source, stats, progress, tick, workers: int) -> None:
+        """Worker processes read and chunk files (PDF parsing is the slow part); this process does every database write,
+        in the same way and with the same results as the serial loop. A crashed worker pool falls back to serial."""
+        from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+        from concurrent.futures.process import BrokenProcessPool
+        size = self.settings.knowledge.chunk_chars
+        pending: dict = {}                                    # future → (file, collection)
+
+        def store(fut) -> None:
+            f, coll = pending.pop(fut)
+            try:
+                parsed = fut.result()
+            except BrokenProcessPool:
+                raise
+            except Exception as exc:  # noqa: BLE001 - one bad file must not stop the batch
+                stats["errors"].append(f"{f.name}: {exc}")
+                return
+            tick()
+            try:
+                res = self._upsert_parsed(f, coll, parsed)
+                stats[res["result"]] += 1
+                stats["chunks"] += res["chunks"]
+            except Exception as exc:  # noqa: BLE001
+                stats["errors"].append(f"{f.name}: {exc}")
+
+        pool = ProcessPoolExecutor(max_workers=workers, initializer=_quiet_worker)
+        rest = iter(enumerate(planned))
+        try:
+            for i, (f, forced) in rest:
+                if progress:
+                    progress(i, len(planned), str(f))
+                coll = self._needs_import(f, collection or forced, stats)
+                if coll is None:
+                    continue
+                pending[pool.submit(parse_file, str(f), size, source)] = (f, coll)
+                while len(pending) >= workers * 3:            # bounded: never more than a few parsed files in memory
+                    for fut in wait(pending, return_when=FIRST_COMPLETED)[0]:
+                        store(fut)
+            while pending:
+                for fut in wait(pending, return_when=FIRST_COMPLETED)[0]:
+                    store(fut)
+        except BrokenProcessPool:
+            leftovers = list(pending.values())
+            pending.clear()
+            for f, coll in leftovers:                         # finish what was in flight, then the rest, in-process
+                tick()
+                self._ingest_one(f, coll, source, stats, counted=True)
+            for i, (f, forced) in rest:
+                if progress:
+                    progress(i, len(planned), str(f))
+                tick()
+                self._ingest_one(f, collection or forced, source, stats)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+    def plan(self, root: Path, exclude: list[str] | None = None, progress=None, full: bool = False):
+        """full=True ignores the saved folder listings (data/plan-cache/) and lists every folder again."""
+        from .planner import plan
+        extra = tuple(self.settings.knowledge.project_containers)
+        key = hashlib.sha1(f"{os.path.normcase(os.path.abspath(root))}|{sorted(exclude or [])}".encode()).hexdigest()[:16]
+        path = self.settings.plan_cache_dir / f"{key}.json"
+        cache: dict = {}
+        if not full and path.exists():
+            try:
+                cache = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                cache = {}
+        out = plan(Path(root), self.settings, set(exclude or []), project_for=lambda f: project_for(f, extra),
+                   progress=progress, cache=cache)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(cache, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            pass                                             # no cache only makes the next plan slower
+        return out
+
+    def _needs_import(self, f: Path, collection: str | None, stats: dict) -> str | None:
+        """The collection to import a planned file into, or None when its modified time (and collection) are unchanged."""
+        try:
+            coll = collection or collection_for(f.resolve(), None)
+            mtime = datetime.fromtimestamp(f.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+            known = self.db.conn.execute("SELECT ts, collection FROM documents WHERE source_id=? LIMIT 1",
+                                         (str(f.resolve()),)).fetchone()
+        except Exception as exc:  # noqa: BLE001 - one bad file must not stop the batch
+            stats["files"] += 1
+            stats["errors"].append(f"{f.name}: {exc}")
+            return None
+        stats["files"] += 1
+        if known and known["ts"] == mtime and known["collection"] == coll:
+            stats["unchanged"] += 1
+            return None
+        return coll
+
+    def _ingest_one(self, f: Path, collection: str | None, source: str | None, stats: dict, counted: bool = False) -> None:
+        """Import one planned file. An unchanged modified time (and collection) skips it without opening it."""
+        try:
+            coll = collection if counted else self._needs_import(f, collection, stats)
+            if coll is None:
+                return
+            res = self.ingest_file(f, source=source, collection=coll)
+            stats[res["result"]] += 1
+            stats["chunks"] += res["chunks"]
+        except Exception as exc:  # noqa: BLE001 - one bad file must not stop the batch
+            stats["errors"].append(f"{f.name}: {exc}")
+
+    def ingest_file(self, f: Path, source: str | None = None, collection: str = "main") -> dict:
+        return self._upsert_parsed(f, collection, parse_file(str(f), self.settings.knowledge.chunk_chars, source))
+
+    def _upsert_parsed(self, f: Path, collection: str, parsed: tuple) -> dict:
+        src, title, pieces, meta = parsed
+        ts = datetime.fromtimestamp(f.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+        return self._upsert(src, str(f.resolve()), title, str(f.resolve()), ts, pieces, meta, collection,
+                            project_for(f.resolve(), tuple(self.settings.knowledge.project_containers)))
+
+    def ingest_text(self, title: str, text: str, source: str = "note", source_id: str | None = None,
+                    location: str = "", ts: str | None = None, metadata: dict | None = None, collection: str = "main",
+                    project: str = "") -> dict:
+        body, meta = clean_markdown(text)
+        pieces = split_markdown(body, self.settings.knowledge.chunk_chars)
+        return self._upsert(source, source_id or title, title, location, ts or now(), pieces, {**meta, **(metadata or {})}, collection,
+                            project)
+
+    def _upsert(self, source: str, source_id: str, title: str, location: str, ts: str,
+                pieces: list[Piece], meta: dict, collection: str = "main", project: str = "") -> dict:
+        pieces = [Piece(p.heading, redact(p.text)) for p in pieces if p.text.strip()]  # mask secrets before storing
+        digest = hashlib.sha256("\n".join(p.text for p in pieces).encode()).hexdigest()
+        conn = self.db.conn
+        existing = conn.execute("SELECT id, content_hash, collection, project FROM documents WHERE source=? AND source_id=?",
+                                (source, source_id)).fetchone()
+        if existing and existing["content_hash"] == digest:
+            if existing["collection"] != collection:  # re-import may move a file between main and reference
+                conn.execute("UPDATE documents SET collection=? WHERE id=?", (collection, existing["id"]))
+            if project and existing["project"] != project:
+                self._set_project(existing["id"], title, project)
+            return {"result": "unchanged", "chunks": 0, "document_id": existing["id"]}
+        with tx(conn):
+            if existing:
+                doc_id = existing["id"]
+                old = [r[0] for r in conn.execute("SELECT id FROM chunks WHERE document_id=?", (doc_id,))]
+                conn.executemany("DELETE FROM chunks_fts WHERE rowid=?", [(i,) for i in old])
+                conn.execute("DELETE FROM chunks WHERE document_id=?", (doc_id,))
+                conn.execute("UPDATE documents SET title=?, location=?, content_hash=?, ts=?, metadata=?, ingested_at=?, collection=?, project=? "
+                             "WHERE id=?", (title, location, digest, ts, json.dumps(meta), now(), collection, project, doc_id))
+            else:
+                doc_id = new_id("doc")
+                conn.execute("""INSERT INTO documents (id, source, source_id, title, location, content_hash, ts, metadata, ingested_at,
+                                collection, project) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                             (doc_id, source, source_id, title, location, digest, ts, json.dumps(meta), now(), collection, project))
+            for i, p in enumerate(pieces):
+                cur = conn.execute("INSERT INTO chunks (document_id, ord, heading, text) VALUES (?,?,?,?)", (doc_id, i, p.heading, p.text))
+                conn.execute("INSERT INTO chunks_fts (rowid, title, heading, text) VALUES (?,?,?,?)",
+                             (cur.lastrowid, fts_title(title, project), p.heading, p.text))
+        activity(conn, "ingest", f"{'Updated' if existing else 'Learned'} {title[:100]} ({len(pieces)} passages)",
+                 {"source": source, "document_id": doc_id, "chunks": len(pieces)})
+        return {"result": "updated" if existing else "added", "chunks": len(pieces), "document_id": doc_id}
+
+    def _set_project(self, doc_id: str, title: str, project: str) -> None:
+        conn = self.db.conn
+        with tx(conn):
+            conn.execute("UPDATE documents SET project=? WHERE id=?", (project, doc_id))
+            # by rowid one at a time: an FTS5 "rowid IN (subquery)" update scans the whole index
+            ids = [r[0] for r in conn.execute("SELECT id FROM chunks WHERE document_id=?", (doc_id,))]
+            conn.executemany("UPDATE chunks_fts SET title=? WHERE rowid=?", [(fts_title(title, project), i) for i in ids])
+
+    def prune(self, root: str | Path, exclude: list[str] | None = None, keep: set[str] | None = None) -> int:
+        """Forget imported files under root that were deleted, sit in a skipped/excluded folder, or (with `keep`, the
+        resolved lowercase paths of an import plan) that the plan no longer includes — e.g. code over budget, junk,
+        duplicates, or code inside someone else's repo."""
+        base = Path(root).resolve()
+        r = str(base).lower()
+        skip = SKIP_DIRS | {e.lower() for e in exclude or []}
+        gone = []
+        for d in self.db.conn.execute("SELECT id, location FROM documents WHERE source NOT IN ('wiki','note','notion','web','whatsapp')"):
+            loc = d["location"] or ""
+            if not loc.lower().startswith(r) or "://" in loc:
+                continue
+            parts = {x.lower() for x in Path(loc).parts[len(base.parts):-1]}   # only folders below the synced root
+            if parts & skip or (keep is not None and os.path.normcase(os.path.abspath(loc)) not in keep) or not os.path.exists(loc):
+                gone.append(d["id"])
+        self.db.conn.execute("BEGIN")
+        try:
+            for doc_id in gone:
+                self.delete_document(doc_id)
+        finally:
+            self.db.conn.execute("COMMIT")
+        return len(gone)
+
+    def relabel(self, only_missing: bool = False, progress=None) -> dict:
+        """(Re)compute the project label of every imported file (e.g. after adding a container in settings)."""
+        extra = tuple(self.settings.knowledge.project_containers)
+        q = "SELECT id, title, location, project FROM documents WHERE source NOT IN ('wiki','note','notion','web','whatsapp')"
+        changed = total = 0
+        docs = self.db.conn.execute(q + (" AND project = ''" if only_missing else "")).fetchall()
+        for n, d in enumerate(docs):
+            if progress:
+                progress(n, len(docs), d["title"])
+            loc = d["location"]
+            if not loc or "://" in loc:
+                continue
+            total += 1
+            project = project_for(Path(loc), extra)
+            if project != d["project"]:
+                self._set_project(d["id"], d["title"], project)
+                changed += 1
+        return {"documents": total, "relabelled": changed}
+
+    def projects(self, limit: int = 100, collection: str | None = "main") -> list[dict]:
+        """Projects ranked by their most recently modified file: the "what have I been working on" catalog."""
+        where, params = "project != '' AND source != 'wiki'", []
+        if collection:
+            where += " AND collection = ?"
+            params.append(collection)
+        out = []
+        for r in self.db.conn.execute(
+                f"""SELECT project, COUNT(*) AS files, MAX(ts) AS last_change, MIN(ts) AS first_seen, MAX(ingested_at) AS last_import,
+                           SUM(source='code') AS code_files, GROUP_CONCAT(DISTINCT collection) AS collections
+                    FROM documents WHERE {where} GROUP BY project ORDER BY last_change DESC LIMIT ?""", (*params, limit)):
+            recent = self.db.conn.execute(
+                f"SELECT id, title, location, ts FROM documents WHERE {where} AND project = ? ORDER BY ts DESC LIMIT 3",
+                (*params, r["project"])).fetchall()
+            out.append({**dict(r), "recent": [dict(x) for x in recent]})
+        return out
+
+    def activity_item(self, limit: int = 15) -> EvidenceItem | None:
+        """A labelled evidence passage listing your projects by last change, for "latest / working on" questions."""
+        projects = self.projects(limit)
+        if not projects:
+            return None
+        today = datetime.now().date().isoformat()
+        lines = [f"Today is {today}. Your projects (own work, reference material excluded), most recently changed first."
+                 " Dates are each project's newest file modification time:"]
+        for i, p in enumerate(projects, 1):
+            newest = p["recent"][0] if p["recent"] else None
+            lines.append(f"{i}. {p['project']} — last change {p['last_change'][:10]}"
+                         + (f" ({newest['title']})" if newest else "") + f"; {p['files']} files")
+            for x in p["recent"][1:3]:
+                lines.append(f"   also changed {x['ts'][:10]}: {x['title']}")
+        return EvidenceItem(id="S0", kind="catalog", title="Your projects by recent activity (KBOS project catalog)",
+                            location="kbos://projects", date=today, passage="\n".join(lines), pinned=True, project="")
+
+    # ---------- read ----------
+    embedder = None   # set by Services when [models] embedding is configured (semantic search, M11)
+
+    def search(self, query: str, limit: int = 8, source: str | None = None, collection: str | None = None) -> list[Hit]:
+        semantic = None
+        if self.embedder is not None and self.embedder.available:
+            from ..providers.embeddings import nearest
+            semantic = nearest(self.db.conn, self.embedder, query, k=limit * 4) or None
+        return search(self.db.conn, query, limit, source, collection, semantic=semantic)
+
+    def named_documents(self, query: str, limit: int = 2) -> list[dict]:
+        """Documents the question names by title ("what is <title> about?"). Matched on key words, so punctuation,
+        case and small typos in the rest of the question don't matter. Best match first."""
+        q = set(key_terms(query))
+        if len(q) < 2:
+            return []
+        found, seen_content = [], set()
+        for d in self.db.conn.execute("SELECT id, title, content_hash FROM documents ORDER BY ingested_at"):
+            if d["content_hash"] in seen_content:   # identical copy of a file already considered (e.g. a duplicate PDF)
+                continue
+            seen_content.add(d["content_hash"])
+            t = set(key_terms(d["title"]))
+            if len(t) < 2:                      # one-word titles ("README", "app.py") are too generic to detect
+                continue
+            overlap = len(t & q)
+            if overlap >= min(3, len(t)) and overlap / len(t) >= 0.7:
+                found.append((overlap / len(t), overlap, d["id"], d["title"]))
+        found.sort(reverse=True)
+        return [{"id": i, "title": title, "match": round(share, 2)} for share, _, i, title in found[:limit]]
+
+    def opening_hits(self, doc_id: str, n: int = 3) -> list[Hit]:
+        """A document's first passages (title page, abstract, introduction)."""
+        rs = self.db.conn.execute(
+            """SELECT c.id, c.document_id, c.heading, c.text, d.title, d.location, d.source, d.ts, d.collection
+               FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.document_id=? ORDER BY c.ord LIMIT ?""",
+            (doc_id, n)).fetchall()
+        return [Hit(r[0], r[1], r[4], r[2], r[3], r[5], r[6], r[7], score=1.0, coverage=1.0, collection=r[8]) for r in rs]
+
+    def evidence(self, query: str, budget_tokens: int | None = None) -> EvidencePacket:
+        k = self.settings.knowledge
+        named = self.named_documents(query)
+        pinned: list[Hit] = []
+        for d in named:
+            pinned += self.opening_hits(d["id"])
+        seen = {h.chunk_id for h in pinned}
+        limit = max(k.top_k * 2, 8)
+        # Your own projects/notes first. Reference material (kept for ideas/upgrades) joins only when you ask for
+        # upgrades/ideas, or when your own files don't cover the question — and is labelled as reference.
+        main = [h for h in self.search(query, limit=limit, collection="main") if h.chunk_id not in seen]
+        wants_reference = bool(REFERENCE_INTENT.search(query))
+        main_covers = bool(main) and main[0].coverage >= k.min_coverage
+        ref: list[Hit] = []
+        if wants_reference or not main_covers:
+            ref = [h for h in self.search(query, limit=limit, collection="reference") if h.chunk_id not in seen]
+        # Compiled wiki pages (synthesis across sources) lead when they cover the question; raw passages back them up.
+        wiki = [h for h in self.search(query, limit=4, collection="wiki") if h.coverage >= k.min_coverage][:2]
+        if wants_reference and ref:
+            # reserve room: your best passages first, then up to 3 reference passages, then the rest
+            keep = max(2, k.top_k - 3 - len(wiki))
+            ordered = pinned + wiki + main[:keep] + ref[:3] + main[keep:] + ref[3:]
+        else:
+            ordered = pinned + wiki + main + ref
+        slots = k.top_k + len(pinned)
+        packet = build_packet(ordered, budget_tokens or k.evidence_budget_tokens, slots, k.min_coverage,
+                              pinned_docs={d["id"] for d in named}, pinned_chunks=seen)
+        if not packet.strong and ref and ref[0].coverage >= k.min_coverage:
+            packet.strong = True  # reference material answers it (still labelled as reference)
+        if ACTIVITY_INTENT.search(query) and (cat := self.activity_item()):
+            packet.items = [cat] + packet.items[: max(0, slots - 1)]
+            for i, it in enumerate(packet.items, 1):
+                it.id = f"S{i}"
+            packet.strong = True
+        packet.named = [d["title"] for d in named]
+        packet.used_reference = any(i.collection == "reference" for i in packet.items)
+        if not packet.strong and wiki:
+            packet.strong = True  # a wiki page covers it
+        return packet
+
+    def documents(self, limit: int = 200) -> list[dict]:
+        return rows(self.db.conn.execute(
+            """SELECT d.id, d.source, d.title, d.location, d.ts, d.ingested_at, d.collection, d.project, COUNT(c.id) AS chunks
+               FROM documents d LEFT JOIN chunks c ON c.document_id = d.id
+               GROUP BY d.id ORDER BY d.ingested_at DESC LIMIT ?""", (limit,)).fetchall())
+
+    def delete_document(self, doc_id: str) -> None:
+        conn = self.db.conn
+        with tx(conn):
+            ids = [r[0] for r in conn.execute("SELECT id FROM chunks WHERE document_id=?", (doc_id,))]
+            conn.executemany("DELETE FROM chunks_fts WHERE rowid=?", [(i,) for i in ids])
+            conn.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+
+    def stats(self) -> dict:
+        c = self.db.conn
+        by_source = {r[0]: r[1] for r in c.execute("SELECT source, COUNT(*) FROM documents GROUP BY source")}
+        by_collection = {r[0]: r[1] for r in c.execute("SELECT collection, COUNT(*) FROM documents GROUP BY collection")}
+        return {
+            "documents": sum(by_source.values()),
+            "chunks": c.execute("SELECT COUNT(*) FROM chunks").fetchone()[0],
+            "by_source": by_source,
+            "by_collection": by_collection,
+            "last_ingest": c.execute("SELECT MAX(ingested_at) FROM documents").fetchone()[0],
+        }
+
+
+__all__ = ["Knowledge", "EvidencePacket", "Hit"]

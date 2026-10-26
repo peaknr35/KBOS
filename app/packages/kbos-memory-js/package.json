@@ -1,0 +1,20 @@
+{
+  "name": "kbos-memory",
+  "version": "0.1.0",
+  "description": "TypeScript/JavaScript client + CLI for the KBOS memory API (remember, recall, correct, forget, today)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": { "kbos-memory": "dist/cli.js" },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "tsc"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "20.16.10",
+    "typescript": "5.6.2"
+  }
+}

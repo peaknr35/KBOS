@@ -1,0 +1,12 @@
+{
+  "name": "gmail",
+  "version": "1.0.0",
+  "description": "Search and read Gmail; save a draft (needs your approval). It NEVER sends email.",
+  "env": ["GMAIL_ADDRESS", "GMAIL_APP_PASSWORD"],
+  "tools": [
+    {"name": "search", "description": "search mail with Gmail search syntax", "args": {"query": "e.g. from:client newer_than:7d", "limit": "optional, default 10"}},
+    {"name": "read", "description": "read one message (id from search)", "args": {"id": "message id"}},
+    {"name": "draft", "description": "save a draft reply or new email in Drafts (never sent)", "args": {"to": "address", "subject": "text",
+     "body": "plain text"}, "side_effect": true}
+  ]
+}

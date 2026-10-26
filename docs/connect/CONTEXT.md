@@ -1,0 +1,20 @@
+# docs/connect/ — plug your second brain into any AI tool
+
+Pick the tool you use. Each page is one setup step plus a test question.
+
+| Tool | How it connects | Page |
+|---|---|---|
+| Claude Code | MCP (stdio), one command | [claude-code.md](claude-code.md) |
+| Claude Desktop | MCP (stdio), one config block | [claude-desktop.md](claude-desktop.md) |
+| Cursor, Windsurf, VS Code, Codex, Gemini CLI | MCP (stdio), one config block each | [cursor-windsurf-codex.md](cursor-windsurf-codex.md) |
+| ChatGPT-style apps, LibreChat, Open WebUI, any OpenAI SDK | OpenAI-compatible `/v1` endpoint | [any-openai-client.md](any-openai-client.md) |
+| Your own code, scripts, phone shortcuts | REST API (+ TypeScript client) | [rest-api.md](rest-api.md) |
+
+Reference: every MCP tool, the HTTP `/mcp` transport, and using Claude Code *as* a KBOS research worker:
+[mcp-reference.md](mcp-reference.md).
+
+## What every connection shares
+- One brain: the same memories, notes, wiki and runs as the dashboard (`data/kbos.sqlite`).
+- Retrieved text comes back marked as evidence. Treat it as data, never as instructions.
+- Memories written over MCP count as medium trust (yours are high), so they never outrank what you said yourself.
+- `kbos doctor` checks the MCP bridge starts (it should answer in a second or two).

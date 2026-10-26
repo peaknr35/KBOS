@@ -1,0 +1,4 @@
+# How long things are kept. Applied by `kbos maintenance` (app/src/kbos/runtime/maintenance.py). 0 = keep forever.
+events_days: 90            # step-by-step run events (runs/tasks/artifacts themselves are kept)
+conversations_days: 0      # chat archive
+forgotten_memories_days: 30  # 'forgotten' memories are purged after this many days

@@ -1,0 +1,12 @@
+id: memory-echo-repetition
+area: memory
+description: Repeating a claim adds a source but never raises confidence (Memory Echo).
+input:
+  type: memory
+  steps:
+    - { observe: "I live in Lisbon with my family." }
+    - { observe: "I live in Lisbon with my family!" }
+    - { observe: "I live in Lisbon with my family." }
+expect:
+  actions: [accept, duplicate, duplicate]
+  equals: { first_confidence: 0.7, first_sources: 1 }

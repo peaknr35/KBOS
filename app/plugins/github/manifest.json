@@ -1,0 +1,13 @@
+{
+  "name": "github",
+  "version": "1.0.0",
+  "description": "Search repositories, read files and issues; create an issue (needs your approval).",
+  "env": ["GITHUB_TOKEN"],
+  "tools": [
+    {"name": "search_repos", "description": "search GitHub repositories", "args": {"query": "search terms", "limit": "optional, default 5"}},
+    {"name": "list_issues", "description": "list open issues of a repository", "args": {"repo": "owner/name", "state": "open|closed|all"}},
+    {"name": "read_file", "description": "read a file from a repository", "args": {"repo": "owner/name", "path": "file path", "ref": "optional branch"}},
+    {"name": "create_issue", "description": "open a new issue", "args": {"repo": "owner/name", "title": "text", "body": "markdown"},
+     "side_effect": true}
+  ]
+}

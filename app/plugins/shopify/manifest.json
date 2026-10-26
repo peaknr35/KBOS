@@ -1,0 +1,12 @@
+{
+  "name": "shopify",
+  "version": "1.0.0",
+  "description": "Read recent orders, products and customers from a Shopify store (read-only).",
+  "env": ["SHOPIFY_STORE", "SHOPIFY_TOKEN"],
+  "optional_env": ["SHOPIFY_API_VERSION"],
+  "tools": [
+    {"name": "recent_orders", "description": "latest orders with totals and status", "args": {"limit": "optional, default 10"}},
+    {"name": "products", "description": "products with price and stock", "args": {"limit": "optional, default 20"}},
+    {"name": "customers", "description": "recent customers with order count and spend", "args": {"limit": "optional, default 10"}}
+  ]
+}

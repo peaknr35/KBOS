@@ -1,0 +1,205 @@
+"""Tool registry. Three gates before any tool runs (enforced in `ToolRegistry.check`, not in prompts):
+1. the persona's `allowed_tools`, 2. `factory/config/policies/permissions.yaml`, 3. the privacy level (network tools).
+
+A tool is `async fn(svc, args, ctx) -> dict` returning:
+  summary  — one line for the dashboard ("Found 4 passages in your notes")
+  content  — what the model sees as the observation
+  evidence — optional list of {kind, title, location, date, passage} (numbered S# by the turn loop)
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable
+
+import yaml
+
+from ..paths import POLICIES_DIR
+
+ToolFn = Callable[[Any, dict, Any], Awaitable[dict]]
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    args: dict[str, str]                 # arg name -> short description (shown to the model)
+    fn: ToolFn
+    requires_approval: bool = False
+    network: bool = False
+    personal_data: bool = False          # reads/writes the owner's stored data → unavailable in public mode
+    approval_if: Callable[[dict], bool] | None = None   # per-call approval (e.g. HTTP POST yes, GET no)
+
+
+@dataclass
+class ToolRegistry:
+    tools: dict[str, Tool] = field(default_factory=dict)
+    privacy_level: str = "hybrid"
+    public: bool = False
+
+    def add(self, tool: Tool) -> None:
+        self.tools[tool.name] = tool
+
+    def refresh_plugins(self) -> None:
+        """Hot-reload app/plugins/ (changed or newly enabled plugins appear without a restart)."""
+        from .plugins import plugin_tools
+        for name in [n for n, t in self.tools.items() if getattr(t, "plugin", False)]:
+            del self.tools[name]
+        for t in plugin_tools():
+            t.plugin = True
+            self.tools[t.name] = t
+
+    def _allows(self, name: str, allowed: list[str]) -> bool:
+        # "plugins" in a persona's allowed_tools = every enabled plugin tool
+        return name in allowed or ("plugins" in allowed and getattr(self.tools.get(name), "plugin", False))
+
+    def needs_approval(self, name: str, args: dict) -> bool:
+        t = self.tools[name]
+        return t.requires_approval or bool(t.approval_if and t.approval_if(args))
+
+    def check(self, name: str, allowed: list[str]) -> tuple[bool, str]:
+        if name not in self.tools:
+            return False, f"unknown tool '{name}'"
+        if not self._allows(name, allowed):
+            return False, f"tool '{name}' is not allowed for this agent"
+        if self.tools[name].network and self.privacy_level == "local":
+            return False, f"tool '{name}' needs the network and privacy level is 'local'"
+        if self.tools[name].personal_data and self.public:
+            return False, f"tool '{name}' uses stored personal data, which public mode doesn't have"
+        return True, ""
+
+    def usable(self, t: Tool) -> bool:
+        return not (t.network and self.privacy_level == "local") and not (t.personal_data and self.public)
+
+    def describe(self, allowed: list[str]) -> str:
+        if "plugins" in allowed:
+            self.refresh_plugins()
+            allowed = [a for a in allowed if a != "plugins"] + [n for n, t in self.tools.items() if getattr(t, "plugin", False)]
+        lines = []
+        for name in allowed:
+            t = self.tools.get(name)
+            if t and self.usable(t):
+                args = ", ".join(f"{k}: {v}" for k, v in t.args.items())
+                gate = " [needs the user's approval]" if t.requires_approval else " [writes need approval]" if t.approval_if else ""
+                lines.append(f"- {t.name}({args}) — {t.description}{gate}")
+        return "\n".join(lines) or "(no tools — reply with a final answer)"
+
+
+def _load_permissions() -> dict:
+    path = POLICIES_DIR / "permissions.yaml"
+    if path.exists():
+        return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("tools", {})
+    return {}
+
+
+# ---------------- built-in tools ----------------
+
+async def _kb_search(svc, args, ctx) -> dict:
+    hits = svc.knowledge.search(str(args.get("query", "")), limit=int(args.get("limit", 5)))
+    ev = [{"kind": "reference" if h.collection == "reference" else "note", "title": h.title, "location": h.location,
+           "date": h.ts, "collection": h.collection,
+           "passage": ("[REFERENCE MATERIAL, not the user's project] " if h.collection == "reference" else "")
+           + (f"{h.heading}: " if h.heading else "") + h.text[:1200]} for h in hits]
+    return {"summary": f"Found {len(ev)} passages in your notes", "evidence": ev,
+            "content": "" if ev else "No matching passages in the knowledge base."}
+
+
+async def _web_search(svc, args, ctx) -> dict:
+    from .web_search import web_search
+    res = await web_search(svc.settings, str(args.get("query", "")), n=int(args.get("limit", 5)), transport=svc.transport)
+    ev = [{"kind": "web", "title": r["title"], "location": r["url"], "date": r.get("date", ""), "passage": r["snippet"]}
+          for r in res if r.get("snippet")]
+    return {"summary": f"Web: {len(ev)} results", "evidence": ev, "content": "" if ev else "No web results."}
+
+
+async def _fetch_url(svc, args, ctx) -> dict:
+    from .web_search import fetch_page
+    page = await fetch_page(svc.settings, str(args.get("url", "")), transport=svc.transport)
+    return {"summary": f"Read {page['title'][:60]}", "evidence": [
+        {"kind": "web", "title": page["title"], "location": page["url"], "date": "", "passage": page["text"][:2500]}], "content": ""}
+
+
+async def _recall_memory(svc, args, ctx) -> dict:
+    p = svc.memory.recall(str(args.get("query", "")), profile="answer")
+    return {"summary": f"Recalled {len(p.ids)} memories", "content": p.text or "(nothing relevant remembered)"}
+
+
+async def _calendar_list(svc, args, ctx) -> dict:
+    from .calendar import list_events
+    evs = await list_events(svc, args.get("date"))
+    lines = [f"{e['start']} – {e['end']}  {e['title']}" + (f" @ {e['location']}" if e.get("location") else "") for e in evs]
+    return {"summary": f"{len(evs)} calendar events", "content": "\n".join(lines) or "No events."}
+
+
+async def _calendar_create(svc, args, ctx) -> dict:
+    from .calendar import create_event
+    ev = await create_event(svc, title=args["title"], start=args["start"], end=args.get("end"),
+                            location=args.get("location", ""), notes=args.get("notes", ""))
+    return {"summary": f"Created event: {ev['title']} ({ev['start']})", "content": json.dumps(ev)}
+
+
+async def _run_code(svc, args, ctx) -> dict:
+    from .sandbox import run_code
+    res = await run_code(svc, str(args.get("code", "")), int(args.get("timeout", 10)))
+    return {"summary": f"Ran code (exit {res['exit_code']})",
+            "content": f"exit_code={res['exit_code']}\nstdout:\n{res['stdout']}\nstderr:\n{res['stderr']}"}
+
+
+async def _html_artifact(svc, args, ctx) -> dict:
+    from .html_artifact import save_html_artifact
+    art = save_html_artifact(svc, ctx, str(args.get("title", "Untitled")), str(args.get("html", "")))
+    return {"summary": f"Created HTML artifact: {art['title']}", "content": f"Saved as artifact {art['id']}.", "artifact": art}
+
+
+def _actions(name: str):
+    async def call(svc, args, ctx):
+        from . import actions
+        return await getattr(actions, name)(svc, args, ctx)
+    return call
+
+
+def _actions_check(name: str):
+    def check(args: dict) -> bool:
+        from . import actions
+        return getattr(actions, name)(args)
+    return check
+
+
+def build_registry(svc) -> ToolRegistry:
+    perms = _load_permissions()
+    reg = ToolRegistry(privacy_level=svc.settings.privacy.level, public=svc.settings.public)
+    specs = [
+        Tool("kb_search", "search the user's notes, PDFs and Notion pages", {"query": "keywords"}, _kb_search, personal_data=True),
+        Tool("recall_memory", "recall what is known about the user", {"query": "topic"}, _recall_memory, personal_data=True),
+        Tool("web_search", "search the web", {"query": "search terms"}, _web_search, network=True),
+        Tool("fetch_url", "read a web page found via web_search", {"url": "https URL"}, _fetch_url, network=True),
+        Tool("calendar_list", "list calendar events for a day", {"date": "YYYY-MM-DD (default today)"}, _calendar_list,
+             personal_data=True),
+        Tool("calendar_create", "create a calendar event", {"title": "text", "start": "ISO datetime", "end": "ISO datetime",
+                                                             "location": "optional"}, _calendar_create, personal_data=True),
+        Tool("run_code", "run Python in an isolated sandbox (no internet)", {"code": "python source"}, _run_code),
+        Tool("html_artifact", "save ONE self-contained HTML page (presentation/demo)", {"title": "text", "html": "full HTML document"},
+             _html_artifact),
+        # action tools (tools/actions.py): files live in this run's workspace data/runs/<id>/files/
+        Tool("http_request", "call an HTTP API (public hosts only)", {"method": "GET|POST|PUT|PATCH|DELETE", "url": "https URL",
+             "headers": "optional object", "json": "optional JSON body"}, _actions("http_request"), network=True,
+             approval_if=_actions_check("http_needs_approval")),
+        Tool("sheet_read", "read a CSV or Excel file from the run workspace", {"path": "file name", "sheet": "optional",
+             "max_rows": "optional"}, _actions("sheet_read")),
+        Tool("sheet_write", "write rows to a CSV or Excel (.xlsx) file in the run workspace", {"path": "file name",
+             "rows": "list of lists", "append": "optional bool", "sheet": "optional"}, _actions("sheet_write")),
+        Tool("sqlite_query", "query a SQLite database in the run workspace (default work.sqlite)", {"sql": "one statement",
+             "params": "optional list", "db": "optional file name"}, _actions("sqlite_query"),
+             approval_if=_actions_check("sqlite_needs_approval")),
+    ]
+    for t in specs:
+        p = perms.get(t.name, {})
+        t.requires_approval = bool(p.get("requires_approval", t.requires_approval))
+        t.network = bool(p.get("network", t.network))
+        reg.add(t)
+    try:
+        reg.refresh_plugins()
+    except Exception:  # noqa: BLE001 - plugins are optional; a broken one is reported by `kbos plugins`
+        pass
+    return reg

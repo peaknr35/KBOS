@@ -1,0 +1,109 @@
+"""Provider interface. Every model backend returns the same Completion / stream chunks."""
+
+from __future__ import annotations
+
+import time
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import AsyncIterator
+
+import httpx
+
+from ..config import ProviderCfg
+
+
+@dataclass
+class Completion:
+    text: str
+    provider: str
+    model: str
+    tokens_in: int = 0
+    tokens_out: int = 0
+    latency_ms: int = 0
+    cost_usd: float = 0.0
+
+
+@dataclass
+class Chunk:
+    """A streamed piece: `delta` text, or the final `completion` (exactly once, last)."""
+
+    delta: str = ""
+    completion: Completion | None = None
+
+
+@dataclass
+class ChatRequest:
+    messages: list[dict]                 # [{"role": "user"|"assistant", "content": str}]
+    system: str = ""
+    model: str = ""
+    max_tokens: int = 1500
+    temperature: float = 0.2
+    json_mode: bool = False
+    extra: dict = field(default_factory=dict)
+
+
+class ProviderError(Exception):
+    def __init__(self, provider: str, message: str, status: int | None = None):
+        super().__init__(f"{provider}: {message}")
+        self.provider, self.status = provider, status
+
+
+class Provider(ABC):
+    def __init__(self, name: str, cfg: ProviderCfg, api_key: str = "", transport: httpx.AsyncBaseTransport | None = None):
+        self.name, self.cfg, self.api_key = name, cfg, api_key
+        self._transport = transport
+
+    def client(self, timeout: float = 120.0) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=self._transport, timeout=timeout)
+
+    def model_for(self, req: ChatRequest) -> str:
+        return req.model or self.cfg.model
+
+    def cost(self, model: str, tokens_in: int, tokens_out: int) -> float:
+        price = self.cfg.prices.get(model)
+        if not price:
+            return 0.0
+        return round(tokens_in / 1e6 * price[0] + tokens_out / 1e6 * price[1], 6)
+
+    # Public API: network failures always surface as ProviderError (never a raw httpx exception).
+    async def complete(self, req: ChatRequest) -> Completion:
+        try:
+            return await self._complete(req)
+        except httpx.HTTPError as exc:
+            raise self._unreachable(exc) from exc
+
+    async def stream(self, req: ChatRequest) -> AsyncIterator[Chunk]:
+        try:
+            async for ch in self._stream(req):
+                yield ch
+        except httpx.HTTPError as exc:
+            raise self._unreachable(exc) from exc
+
+    def _unreachable(self, exc: Exception) -> ProviderError:
+        where = self.cfg.base_url or self.name
+        hint = " — is Ollama running?" if "11434" in where else ""
+        return ProviderError(self.name, f"can't reach {where} ({type(exc).__name__}){hint}", 503)
+
+    # Adapter API
+    async def _complete(self, req: ChatRequest) -> Completion:
+        """Default: drain the stream. Adapters may override with a non-streaming call."""
+        start = time.perf_counter()
+        parts: list[str] = []
+        final: Completion | None = None
+        async for ch in self._stream(req):
+            if ch.completion:
+                final = ch.completion
+            else:
+                parts.append(ch.delta)
+        if final is None:
+            final = Completion("".join(parts), self.name, self.model_for(req))
+        final.latency_ms = final.latency_ms or int((time.perf_counter() - start) * 1000)
+        return final
+
+    @abstractmethod
+    def _stream(self, req: ChatRequest) -> AsyncIterator[Chunk]: ...
+
+    async def ping(self) -> bool:
+        """Cheap connectivity check used by /readyz and `kbos install`."""
+        await self.complete(ChatRequest(messages=[{"role": "user", "content": "ping"}], max_tokens=5))
+        return True

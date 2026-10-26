@@ -1,0 +1,49 @@
+"""Grounded chat over SSE + conversation history."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from ..knowledge.answer import answer_stream
+from ..storage import rows
+from .auth import Caller, caller, personal_only
+from .sse import sse, stream
+
+router = APIRouter(prefix="/api")
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=20_000)
+    conversation_id: str | None = Field(default=None, max_length=64)
+    provider: str | None = Field(default=None, max_length=40)
+    model: str | None = Field(default=None, max_length=120)
+    use_web: bool = True
+
+
+@router.post("/chat")
+async def chat(body: ChatIn, request: Request, who: Caller = Depends(caller)):
+    svc = request.app.state.services
+
+    async def gen():
+        async for ev in answer_stream(svc, body.message, conversation_id=body.conversation_id,
+                                      provider=body.provider or who.provider, model=body.model,
+                                      byok_key=who.byok_key, use_web=body.use_web):
+            yield sse(ev["type"], ev)
+    return stream(gen())
+
+
+@router.get("/conversations", dependencies=[Depends(personal_only)])
+def conversations(request: Request, _: Caller = Depends(caller), limit: int = 50):
+    db = request.app.state.services.db.conn
+    return rows(db.execute("SELECT * FROM conversations ORDER BY updated_at DESC LIMIT ?", (min(limit, 200),)).fetchall())
+
+
+@router.get("/conversations/{conv_id}", dependencies=[Depends(personal_only)])
+def conversation(conv_id: str, request: Request, _: Caller = Depends(caller)):
+    db = request.app.state.services.db.conn
+    conv = db.execute("SELECT * FROM conversations WHERE id=?", (conv_id,)).fetchone()
+    if not conv:
+        raise HTTPException(404, "conversation not found")
+    msgs = rows(db.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at", (conv_id,)).fetchall(), ("citations",))
+    return {**dict(conv), "messages": msgs}

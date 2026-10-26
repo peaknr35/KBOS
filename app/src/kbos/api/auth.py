@@ -1,0 +1,60 @@
+"""Request auth for both modes (ADR 0003).
+
+personal: Authorization: Bearer <KBOS_API_TOKEN>. If the token env var is empty AND the server is bound to
+          127.0.0.1, requests are allowed (single-user laptop). Bound anywhere else with no token = refuse to start.
+public:   no server auth; each request may carry X-Provider + X-Provider-Key (BYOK). Keys are kept only
+          on the request object for the duration of the call.
+"""
+
+from __future__ import annotations
+
+import hmac
+from dataclasses import dataclass
+
+from fastapi import Depends, Header, HTTPException, Request
+
+from ..config import Settings, secret
+
+
+@dataclass
+class Caller:
+    provider: str | None = None      # X-Provider (optional; falls back to settings default)
+    byok_key: str | None = None      # X-Provider-Key — never logged, never stored
+
+
+def startup_check(settings: Settings) -> None:
+    if settings.public:
+        return
+    if not secret(settings.server.api_token_env) and settings.server.host not in ("127.0.0.1", "localhost"):
+        raise RuntimeError(
+            f"KBOS is bound to {settings.server.host} in personal mode without {settings.server.api_token_env}. "
+            "Set a token in .env (anyone who can reach this port could read your data)."
+        )
+
+
+def get_settings_dep(request: Request) -> Settings:
+    return request.app.state.services.settings
+
+
+def caller(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_provider: str | None = Header(default=None),
+    x_provider_key: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings_dep),
+) -> Caller:
+    if not settings.public:
+        token = secret(settings.server.api_token_env)
+        if token:
+            supplied = (authorization or "").removeprefix("Bearer ").strip()
+            if not supplied:  # EventSource can't set headers; allow ?token= for SSE GETs
+                supplied = request.query_params.get("token", "")
+            if not hmac.compare_digest(supplied, token):
+                raise HTTPException(401, "missing or invalid API token")
+    return Caller(provider=x_provider or None, byok_key=x_provider_key or None)
+
+
+def personal_only(settings: Settings = Depends(get_settings_dep)) -> None:
+    """Endpoints that persist data don't exist in public mode."""
+    if settings.public:
+        raise HTTPException(404, "not available in public mode (nothing is stored on this server)")

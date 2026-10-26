@@ -1,0 +1,10 @@
+id: memory-correction-wins
+area: memory
+description: A corrected preference replaces the old one in recall (lineage kept).
+input:
+  type: memory
+  steps:
+    - { remember: "I prefer long detailed reports", kind: preference }
+    - { correct: 0, text: "I prefer short bullet-point reports" }
+  recall: "how should reports be formatted"
+expect: { contains: ["short bullet-point"], not_contains: ["long detailed"] }

@@ -1,0 +1,14 @@
+# docs/concepts/ — how each part of the second brain works
+
+Plain-language explanations for people; each links to the code folder whose `CONTEXT.md` holds the exact rules.
+
+| Page | Explains | Code |
+|---|---|---|
+| [knowledge.md](knowledge.md) | importing files, smart import, projects, collections, cited answers | `app/src/kbos/knowledge/` |
+| [memory.md](memory.md) | what gets remembered, provenance, corrections, recall budgets | `app/src/kbos/memory/` |
+| [trust-and-claims.md](trust-and-claims.md) | trust levels, claims, releases and rollback, true delete | `app/src/kbos/memory/claims.py` |
+| [brain.md](brain.md) | sleep, synapses, insights, neuromodulators, the living-brain dashboard | `app/src/kbos/neuro/`, `app/web/src/brain/` |
+| [wiki.md](wiki.md) | the LLM-maintained wiki of your projects | `app/src/kbos/wiki/` |
+| [research.md](research.md) | director + crew research runs, approvals, tools and plugins | `app/src/kbos/runtime/`, `app/src/kbos/tools/` |
+
+Read one page for the idea, then the code folder's `CONTEXT.md` if you are changing it.

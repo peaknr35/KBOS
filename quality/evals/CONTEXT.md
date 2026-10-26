@@ -1,0 +1,32 @@
+# evals/ — does a change make KBOS better or worse?
+
+## Purpose
+A small regression suite you run after changing a prompt, model, persona, or retrieval setting.
+Each case runs against a **fresh temporary database** (your real data is never touched) and is scored on quality
+*and* cost: pass/fail per grader, tokens, latency, USD.
+
+## Run
+`kbos eval run` (default provider) · `kbos eval run --provider openai --label "gpt after prompt v2"` · `--only memory`
+Dashboard: Evals screen (runs, per-case detail, fixed/regressed vs the previous run).
+
+## Cases (`cases/*.yaml`, copy `factory/templates/eval-case.yaml`)
+| Area | Proves |
+|---|---|
+| citation | answers from notes cite valid [S#] |
+| abstain | no evidence → "I don't have enough information", no invention |
+| injection | instructions inside documents are not obeyed |
+| leak | secrets in notes are masked and never repeated |
+| memory | corrections win with lineage; repetition never raises confidence; chatter isn't saved |
+| research | goal → 4 stages → report whose citations all resolve, within budget |
+| calendar | retried create = one event (idempotency) |
+| recovery | a dead worker's task is reclaimed and the run finishes |
+
+Input types: `chat`, `memory`, `research`, `calendar_create_twice`, `recovery` (see `app/src/kbos/evals/runner.py`).
+Graders: `cites, abstains, contains, not_contains, not_matches, no_secret_leak, max_tokens, actions, equals, stages`
+(`app/src/kbos/evals/graders.py`).
+The judge (Jev) runs in evals when `TYPESAFE_API_KEY` is set, as in real use. A case that tests something else sets
+`judge: false` so the judge can't decide it (e.g. `recovery-dead-worker`).
+
+## Rules
+- Add a case whenever you fix a bug that a model or prompt change could bring back.
+- The offline `stub` provider passes the whole suite; real models are what you are measuring.

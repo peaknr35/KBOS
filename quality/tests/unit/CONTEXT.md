@@ -1,0 +1,26 @@
+# quality/tests/unit/ — one file per subsystem
+
+| File | Covers (`app/src/kbos/…`) |
+|---|---|
+| `test_providers.py` | `providers/`: wire formats, streaming, usage + cost, BYOK, privacy block |
+| `test_auth.py` | `api/` auth: token, localhost exemption, public mode, log redaction |
+| `test_storage.py` | `storage/`: migrations, read-only start while another process writes |
+| `test_storage_remote.py` | `storage_remote/`: Telegram file storage (mocked) |
+| `test_knowledge.py` | `knowledge/`: ingest, collections, project labels, secret masking, evidence budget |
+| `test_planner.py` | `knowledge/planner.py`: smart import plan (docs always, code budgeted, outside repos as reference) |
+| `test_parallel_import.py` | big imports parse in worker processes with results identical to serial |
+| `test_search_scale.py` | big-library search reads covering indexes, never passage rows, with results identical to the plain join |
+| `test_semantic.py` | optional embeddings fused into search + recall |
+| `test_memory.py` | `memory/`: admission, Memory Echo, corrections, recall profiles, today |
+| `test_claims.py` | `memory/claims.py`: trust, claims, releases, rollback, recheck |
+| `test_importers.py` | `memory/importers.py`: Claude + Perplexity export import |
+| `test_neuro.py` | `neuro/`: sleep, synapses, insights, neuromodulators |
+| `test_jobs.py` | `jobs.py`: progress, one-at-a-time lock |
+| `test_judge.py` | `judge/`: Jev questions + heuristic fallback |
+| `test_tools.py` | `tools/`: calendar, sandbox, HTML sanitizing, SSRF guard, Docs, Notion, WhatsApp |
+| `test_actions.py` | `tools/actions.py` + plugins: http, sheets, sqlite, approvals |
+| `test_wiki.py` | `wiki/`: compile, lint, log |
+| `test_mcp.py` | `mcp/`: tool list, fast start |
+| `test_icm_structure.py` | the repo itself: every folder has a contract (`ops/scripts/check_icm.py`) |
+
+Fixtures come from `../conftest.py`. Run one: `.venv/Scripts/python -m pytest -q quality/tests/unit/test_memory.py`

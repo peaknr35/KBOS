@@ -1,0 +1,5 @@
+id: calendar-no-duplicates
+area: calendar
+description: Creating the same event twice (e.g. a retried tool call) produces one event.
+input: { type: calendar_create_twice, title: "Investor update call", start: "2026-11-03T15:00" }
+expect: { equals: { events: 1 } }

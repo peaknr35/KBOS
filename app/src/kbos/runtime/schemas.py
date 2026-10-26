@@ -1,0 +1,122 @@
+"""Validate stage outputs against contracts/*.schema.json, and coerce near-misses from weaker models."""
+
+from __future__ import annotations
+
+import json
+import re
+from functools import lru_cache
+
+import jsonschema
+
+from ..paths import CONTRACTS_DIR
+
+ROLE_SCHEMA = {"director": "spec", "researcher": "evidence", "coder": "evidence", "analyst": "evidence", "writer": "report",
+               "verifier": "verification"}
+WORKER_ROLES = ("researcher", "coder", "analyst")
+CREW_LINE = re.compile(r"^(?P<label>[\w\-]+)\s*\[(?P<role>\w+)\](?:\s*\(after:\s*(?P<after>[^)]*)\))?\s*:\s*(?P<brief>.+)$")
+
+
+def coerce_crew(crew) -> list[dict]:
+    """Sanitize a planned crew: kebab labels, known roles (writer → analyst), `after` only on earlier labels."""
+    out, seen = [], set()
+    for i, w in enumerate(crew or []):
+        if not isinstance(w, dict) or not str(w.get("brief", "")).strip():
+            continue
+        label = re.sub(r"[^a-z0-9\-]+", "-", str(w.get("label") or f"worker-{i + 1}").lower()).strip("-")[:40] or f"worker-{i + 1}"
+        while label in seen:
+            label += "-2"
+        role = str(w.get("role", "researcher")).lower()
+        role = role if role in WORKER_ROLES else "analyst" if role == "writer" else "researcher"
+        after = [str(a).strip() for a in (w.get("after") or w.get("depends_on") or []) if str(a).strip() in seen]
+        out.append({"label": label, "role": role, "brief": str(w["brief"]).strip()[:600], "after": after})
+        seen.add(label)
+    return out[:6]
+
+
+@lru_cache
+def load_schema(name: str) -> dict:
+    return json.loads((CONTRACTS_DIR / f"{name}.schema.json").read_text(encoding="utf-8"))
+
+
+def validate(role: str, output: dict) -> str | None:
+    """Returns an error message, or None when valid."""
+    try:
+        jsonschema.validate(output, load_schema(ROLE_SCHEMA[role]))
+        return None
+    except jsonschema.ValidationError as exc:
+        return f"{exc.message} at {'/'.join(str(p) for p in exc.path) or 'root'}"
+
+
+def coerce(role: str, out, goal: str = "") -> dict:
+    """Best-effort repair so a small local model's almost-right answer doesn't fail the whole run."""
+    if isinstance(out, str):
+        out = {"summary": out, "markdown": out}
+    out = dict(out or {})
+    if role == "director":
+        qs = out.get("questions") or out.get("research_questions") or []
+        if isinstance(qs, str):
+            qs = [q.strip("-• ").strip() for q in qs.splitlines() if q.strip()]
+        qs = [str(q)[:300] for q in qs if str(q).strip()][:4] or [goal[:300] or "What is known about this topic?"]
+        spec = {"title": str(out.get("title") or goal[:80] or "Research"), "objective": str(out.get("objective") or goal),
+                "questions": qs, "deliverable": str(out.get("deliverable") or "report"),
+                "constraints": list(out.get("constraints") or []), "out_of_scope": list(out.get("out_of_scope") or [])}
+        crew = coerce_crew(out.get("crew"))
+        if crew:
+            spec["crew"] = crew
+        return spec
+    if role in ("coder", "analyst"):
+        role = "researcher"                     # same evidence shape
+    if role == "researcher":
+        findings = []
+        for f in out.get("findings") or []:
+            if isinstance(f, dict) and f.get("claim"):
+                srcs = [s for s in (f.get("sources") or []) if re.fullmatch(r"S\d+", str(s))]
+                findings.append({"claim": str(f["claim"]), "sources": srcs})
+        return {"summary": str(out.get("summary") or ""), "findings": findings, "gaps": [str(g) for g in out.get("gaps") or []]}
+    if role == "writer":
+        md = out.get("markdown") or out.get("report") or out.get("summary") or ""
+        return {"title": str(out.get("title") or goal[:80] or "Report"), "markdown": str(md) or "(empty report)",
+                "html_artifact_id": out.get("html_artifact_id")}
+    if role == "verifier":
+        issues = [i for i in out.get("issues") or [] if isinstance(i, dict) and i.get("type") in
+                  ("missing_evidence", "unsupported_claim", "citation", "requirement")]
+        passed = out.get("passed")
+        return {"passed": bool(passed) if passed is not None else not issues, "issues": issues, "notes": str(out.get("notes") or "")}
+    return out
+
+
+def render_spec(spec: dict) -> str:
+    lines = [f"# {spec['title']}", "", f"**Objective:** {spec.get('objective', '')}", "",
+             f"**Deliverable:** {spec.get('deliverable', 'report')}", "", "## Research questions"]
+    lines += [f"- {q}" for q in spec["questions"]]
+    if spec.get("crew"):
+        lines += ["", "## Crew"] + [f"- {w['label']} [{w['role']}]" + (f" (after: {', '.join(w['after'])})" if w.get("after") else "")
+                                   + f": {w['brief']}" for w in spec["crew"]]
+    if spec.get("constraints"):
+        lines += ["", "## Constraints"] + [f"- {c}" for c in spec["constraints"]]
+    if spec.get("out_of_scope"):
+        lines += ["", "## Out of scope"] + [f"- {c}" for c in spec["out_of_scope"]]
+    return "\n".join(lines) + "\n"
+
+
+def parse_spec(markdown: str) -> dict:
+    """Read a (possibly human-edited) spec markdown back into a dict."""
+    title = re.search(r"^#\s+(.+)$", markdown, re.M)
+    obj = re.search(r"\*\*Objective:\*\*\s*(.+)", markdown)
+    deliv = re.search(r"\*\*Deliverable:\*\*\s*(.+)", markdown)
+
+    def section(name):
+        m = re.search(rf"^##\s+{name}\s*$(.*?)(?=^##\s|\Z)", markdown, re.M | re.S | re.I)
+        return [l.strip()[1:].strip() for l in m.group(1).splitlines() if l.strip().startswith(("-", "*"))] if m else []
+
+    qs = section("Research questions") or section("Questions")
+    crew = []
+    for line in section("Crew"):
+        m = CREW_LINE.match(line)
+        if m:
+            crew.append({"label": m["label"], "role": m["role"], "brief": m["brief"],
+                         "after": [a.strip() for a in (m["after"] or "").split(",") if a.strip()]})
+    return coerce("director", {"title": title.group(1).strip() if title else "Research", "objective": obj.group(1).strip() if obj else "",
+                               "questions": qs, "deliverable": deliv.group(1).strip() if deliv else "report",
+                               "constraints": section("Constraints"), "out_of_scope": section("Out of scope"), "crew": crew},
+                  goal=title.group(1) if title else "")

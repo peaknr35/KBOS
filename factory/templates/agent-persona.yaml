@@ -1,0 +1,11 @@
+# Copy to config/agents/<name>.yaml. A persona is configuration, not code.
+name: <name>
+role: researcher            # director | researcher | writer | verifier
+description: <one line shown in the dashboard>
+provider: default           # or openai | anthropic | kimi | gemini | grok | ollama
+model: default              # or an exact model id from settings
+retrieval_profile: answer   # answer (broad evidence) | act (task + constraints + skills only)
+allowed_tools: [kb_search, web_search]
+max_steps: 6
+instructions: |
+  <Who this agent is, what it focuses on, the tone and format it uses.>

@@ -1,0 +1,605 @@
+"""`kbos` command line. Each subcommand is a thin call into the same services the API uses.
+
+Main commands: install · doctor · ingest · ask · wiki · brainstorm · dispatch · monitor · remember · recall · today · eval
+Plumbing:      up (start everything) · serve · worker · forget · correct · runs · answer · cancel · retry · mcp
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+
+from ..logging_setup import setup_logging
+
+
+def _svc():
+    from ..services import Services
+    return Services()
+
+
+# ---------------- commands ----------------
+
+def cmd_install(a):
+    from .install import run_install
+    run_install(interactive=not a.yes)
+
+
+def cmd_doctor(a):
+    from .doctor import run_doctor
+    sys.exit(run_doctor(skip_mcp=a.quick))
+
+
+def cmd_serve(a):
+    import uvicorn
+    from ..config import get_settings
+    s = get_settings()
+    uvicorn.run("kbos.api.app:create_app", factory=True, host=a.host or s.server.host, port=a.port or s.server.port, reload=a.reload)
+
+
+def cmd_up(a):
+    from .up import run_up
+    run_up(restart=a.restart, open_browser=not a.no_browser, port=a.port)
+
+
+def cmd_worker(a):
+    from ..runtime.worker import run_worker
+    run_worker(_svc(), once=a.once)
+
+
+def cmd_ingest(a):
+    svc = _svc()
+    target = a.path
+    if target == "obsidian":
+        target = svc.settings.knowledge.obsidian_vault
+        if not target:
+            sys.exit("Set [knowledge] obsidian_vault in factory/config/settings.toml first.")
+    if target == "notion":
+        from ..integrations.notion import ingest_notion
+        stats = asyncio.run(ingest_notion(svc))
+    else:
+        from ..jobs import Job
+        with Job(svc, f"Import {target}", unit="files") as job:
+            stats = svc.knowledge.ingest_path(target, collection=a.collection,
+                                              progress=lambda i, n, f: job.progress(i, current=f, total=n))
+            job.progress(stats["files"], force=True)
+            job.log(f"{stats['added']} new · {stats['updated']} updated · {stats['unchanged']} unchanged · {len(stats['errors'])} errors")
+    print(json.dumps(stats, indent=2))
+
+
+def cmd_sync(a):
+    """Re-import every folder in [knowledge] sync. Unchanged files are skipped without being read (safe to run nightly)."""
+    import time
+    from pathlib import Path
+    from ..storage import activity
+    svc = _svc()
+    k = svc.settings.knowledge
+    if not k.sync:
+        sys.exit("No folders to sync. Add [[knowledge.sync]] entries (path = \"...\") to factory/config/settings.toml.")
+    from ..jobs import Job
+    if a.plan:   # dry run: what would be imported / skipped, per folder and per project — nothing is written
+        for src in k.sync:
+            if not Path(src.path).exists():
+                print(f"{src.path}: not found")
+                continue
+            t = time.time()
+            plan = svc.knowledge.plan(Path(src.path), k.sync_exclude, full=a.full,
+                                      progress=lambda d, n: print(f"  … {d:,} folders, {n:,} files scanned", flush=True))
+            s = plan.summary()
+            print(f"\n{src.path}  ({time.time() - t:.0f}s to plan)\n  import {s['import']:,} files: {s.get('docs', 0):,} docs + "
+                  f"{s.get('code', 0):,} code + {s.get('external_docs', 0):,} docs from {s['external_repos']} external repos")
+            print(f"  skip: {s.get('code_over_budget', 0):,} code over budget · {s.get('external_code_skipped', 0):,} code in external repos · "
+                  f"{s.get('junk', 0):,} junk · {s.get('duplicates', 0):,} duplicates · {s.get('skipped_folders', 0):,} folders not entered")
+            top = sorted(plan.per_project.items(), key=lambda kv: -(kv[1]["docs"] + kv[1]["code"] + kv[1]["code_over_budget"]))[:12]
+            for proj, c in top:
+                print(f"    {proj[:46]:46} {c['docs']:>7,} docs {c['code']:>6,} code" + (f"  (+{c['code_over_budget']:,} over budget)" if c["code_over_budget"] else ""))
+            for e in plan.external[:8]:
+                print(f"    external: {e}")
+            if len(plan.external) > 8:
+                print(f"    … {len(plan.external) - 8} more external repos")
+        return
+    totals = {"files": 0, "added": 0, "updated": 0, "errors": 0}
+    with Job(svc, "Sync", unit="files") as job:
+        for n, src in enumerate(k.sync, 1):
+            t = time.time()
+            where = f"folder {n}/{len(k.sync)} {src.path}"
+            try:
+                s = svc.knowledge.ingest_path(src.path, collection=src.collection, exclude=k.sync_exclude, full=a.full,
+                                              progress=lambda i, total, f: job.progress(i, current=f"{where} · {f}", total=total))
+            except FileNotFoundError:
+                print(f"{src.path}: not found, skipped")
+                job.log(f"{src.path}: not found, skipped")
+                continue
+            for key in ("files", "added", "updated"):
+                totals[key] += s[key]
+            totals["errors"] += len(s["errors"])
+            plan = getattr(svc.knowledge, "last_plan", None)          # deleted, now-skipped, or no longer in the plan
+            removed = svc.knowledge.prune(src.path, k.sync_exclude, keep=plan.keep if plan else None)
+            if plan:
+                job.log(f"{src.path}: plan {plan.summary()}")
+            totals["removed"] = totals.get("removed", 0) + removed
+            line = (f"{src.path}: {s['files']} files · {s['added']} new · {s['updated']} updated · {removed} removed · "
+                    f"{len(s['errors'])} errors · {time.time() - t:.0f}s")
+            print(line, flush=True)
+            job.log(line)
+        missing = svc.knowledge.relabel(only_missing=True, progress=lambda i, total, f: job.progress(i, current=f"labelling · {f}", total=total))
+        totals["relabelled"] = missing["relabelled"]  # files imported by older versions
+    if svc.embedder.available:   # semantic memory on: embed the new/changed passages (after the Sync job released its lock)
+        from ..providers.embeddings import embed_pending
+        totals["embedded"] = embed_pending(svc).get("embedded", 0)
+    activity(svc.db.conn, "ingest", f"Sync: {totals['added']} new, {totals['updated']} updated across {len(k.sync)} folders", totals)
+    print(f"Done: {totals}")
+
+
+def cmd_projects(a):
+    svc = _svc()
+    if a.relabel:
+        from ..jobs import Job
+        with Job(svc, "Label documents by project", unit="documents") as job:
+            r = svc.knowledge.relabel(progress=lambda i, n, t: job.progress(i, current=t, total=n))
+            job.log(f"{r['relabelled']} of {r['documents']} documents (re)labelled")
+        print(f"Labels: {r}")
+    for p in svc.knowledge.projects(a.limit):
+        print(f"{p['last_change'][:10]}  {p['project'][:44]:44} {p['files']:>6} files  latest: {(p['recent'][0]['title'] if p['recent'] else '')[:50]}")
+
+
+def cmd_ask(a):
+    from ..knowledge.answer import answer_stream
+    svc = _svc()
+
+    async def go():
+        async for ev in answer_stream(svc, a.question, provider=a.provider, use_web=not a.no_web):
+            if ev["type"] == "delta":
+                print(ev["text"], end="", flush=True)
+            elif ev["type"] == "status":
+                print(f"  · {ev['message']}", file=sys.stderr)
+            elif ev["type"] == "done":
+                print()
+                for c in ev.get("citations", []):
+                    print(f"  [{c['id']}] {c['title']} — {c['location']}", file=sys.stderr)
+    asyncio.run(go())
+
+
+def cmd_wiki(a):
+    svc = _svc()
+    w = svc.wiki
+    if a.action == "status":
+        pages = w.pages()
+        print(f"Wiki: {w.root}  ·  {len(pages)} pages")
+        for t in ("project", "entity", "concept", "source", "answer", "overview"):
+            n = sum(p["type"] == t for p in pages)
+            if n:
+                print(f"  {t:9} {n}")
+    elif a.action == "log":
+        for e in w.log_entries(15):
+            print(f"[{e['date']}] {e['op']:7} {e['title']}")
+    elif a.action == "lint":
+        issues = w.lint()
+        w.log("lint", f"{issues['total']} issues")
+        print(json.dumps(issues, indent=2, ensure_ascii=False))
+    elif a.action == "build":
+        from ..wiki.compile import build
+        r = asyncio.run(build(svc, max_cost=a.max_cost or 5.0, phases=a.phases))
+        print(f"Done: {r}  ·  {len(svc.wiki.pages())} pages in {svc.wiki.root}")
+    else:  # compile
+        from ..wiki.compile import candidates, compile_document
+        exists = a.target and svc.db.conn.execute("SELECT 1 FROM documents WHERE id=?", (a.target,)).fetchone()
+        ids = [a.target] if exists else candidates(svc, a.collection, a.include_code, a.limit, under=a.target)
+        if not ids:
+            print("Nothing to compile: every matching source is already in the wiki and unchanged.")
+            return
+
+        async def go():
+            spent = 0.0
+            for i, d in enumerate(ids, 1):
+                if a.max_cost and spent >= a.max_cost:
+                    print(f"Stopped: reached --max-cost ${a.max_cost:.2f}")
+                    break
+                r = await compile_document(svc, d, force=a.force or bool(exists), provider=a.provider)
+                spent += (r.get("usage") or {}).get("cost_usd") or 0.0
+                pages = ", ".join(p["title"] for p in r.get("pages", []))
+                print(f"[{i}/{len(ids)}] {r['status']:9} {r['document']}" + (f"  →  {pages}" if pages else ""))
+                for c in r.get("contradictions", []):
+                    print(f"    ⚠ {c}")
+                if r.get("warning"):
+                    print(f"    ! {r['warning']}")
+            print(f"Done. Model cost ≈ ${spent:.4f}  ·  pages in {svc.wiki.root}")
+        asyncio.run(go())
+
+
+def cmd_claims(a):
+    from ..memory import claims
+    svc = _svc()
+    conn = svc.db.conn
+    if a.action == "build":
+        print(json.dumps(svc.memory.build_claims(), indent=2))
+    elif a.action == "recheck":
+        print(json.dumps(svc.memory.recheck_conflicts(), indent=2))
+    elif a.action in ("approve", "reject"):
+        if not a.id:
+            sys.exit("usage: kbos claims approve|reject <claim-id>")
+        c = claims.set_status(conn, a.id, "approved" if a.action == "approve" else "rejected")
+        claims.publish(conn, note=f"claim {a.action}d by you")
+        print(f"{c['status']}: {c['statement']}" if c else "no such claim")
+    else:
+        for c in claims.list_claims(conn, status=a.status):
+            print(f"{c['id']}  {c['status']:13} r{c['revision']} · {len(c['sources'])} sources · {c['min_trust']:6} {c['statement'][:90]}")
+
+
+def cmd_release(a):
+    from ..memory import claims
+    conn = _svc().db.conn
+    if a.action == "publish":
+        r = claims.publish(conn, note="published by you")
+        print(f"v{r['version']}{' (unchanged)' if r['unchanged'] else ''}: {len(r['manifest'])} approved claims")
+    elif a.action == "rollback":
+        print(f"active: v{claims.rollback(conn)['version']}")
+    elif a.action == "activate":
+        print(f"active: v{claims.activate(conn, int(a.version))['version']}")
+    else:
+        for r in claims.list_releases(conn):
+            print(f"{'*' if r['active'] else ' '} v{r['version']:<4} {r['claims']:>4} claims  {r['created_at'][:16]}  {r['note']}")
+
+
+def cmd_import_memory(a):
+    """Seed KBOS's memory from a Claude memory export or a Perplexity data export (see memory/importers.py)."""
+    from pathlib import Path
+    from ..jobs import Job
+    from ..memory.importers import run_import
+    svc = _svc()
+    if a.dry_run:
+        print(json.dumps(run_import(svc, Path(a.path), dry_run=True), indent=2))
+        return
+    with Job(svc, f"Import memories ({Path(a.path).name})", unit="items", kind="ingest") as job:
+        r = run_import(svc, Path(a.path), progress=lambda i, n, cur: job.progress(i, current=cur, total=n))
+        job.log(f"{r['memories_found']} memories found · {r.get('memories')} · {r['threads_found']} threads · "
+                f"{r.get('learned_from_questions', 0)} learned from your questions")
+    print(json.dumps(r, indent=2))
+
+
+def cmd_handoff(a):
+    d = _svc().memory.remember(a.note, kind="handoff", source=("handoff", "cli"))
+    print(f"{d.action}: tomorrow's brief starts with this" if d.action == "accept" else f"{d.action}: {d.reason}")
+
+
+def cmd_plugins(a):
+    from ..tools.plugins import listing
+    for p in listing():
+        state = "on " if p["enabled"] else "off"
+        why = f" — missing {', '.join(p['missing_env'])} in .env" if p.get("missing_env") else (f" — error: {p['error']}" if p.get("error") else "")
+        print(f"[{state}] {p['name']}: {p.get('description', '')}{why}")
+        for t in p["tools"]:
+            print(f"        {t['name']}{'  (needs approval)' if t['side_effect'] else ''}")
+
+
+def cmd_embed(a):
+    from ..providers.embeddings import embed_pending, estimate
+    svc = _svc()
+    est = estimate(svc, include_code=a.include_code)
+    if not est["available"]:
+        sys.exit("Semantic memory is off: set [models] embedding = \"ollama/nomic-embed-text\" (or openai/text-embedding-3-small) "
+                 "in factory/config/settings.toml, and make sure that provider works.")
+    print(f"{est['model']}: {est['chunks']:,} passages + {est['memories']:,} memories to embed, ≈{est['tokens']:,} tokens, "
+          f"≈${est['cost_usd']:.2f}")
+    if a.dry_run:
+        return
+    print(json.dumps(embed_pending(svc, include_code=a.include_code, limit=a.limit), indent=2))
+
+
+def cmd_sleep(a):
+    from ..neuro.sleep import consolidate
+    print(json.dumps(asyncio.run(consolidate(_svc(), use_llm=not a.no_llm)), indent=2))
+
+
+def cmd_trust(a):
+    _svc().memory.set_trust(a.memory_id, a.level)
+    print(f"{a.memory_id}: trust {a.level}")
+
+
+def cmd_remember(a):
+    d = _svc().memory.remember(a.text, kind=a.kind, pinned=a.pin)
+    print(f"{d.action}: {d.memory_id or ''} {d.reason}")
+
+
+def cmd_recall(a):
+    m = _svc().memory
+    items = m.recent(days=a.days) if a.recent or not a.query else m.search(" ".join(a.query), limit=a.limit)
+    for it in items:
+        flag = "*" if it["pinned"] else " "
+        print(f"{flag} {it['id']}  [{it['kind']}] {it['content']}  ({it['created_at'][:10]}, {it['status']})")
+    if not items:
+        print("(nothing found)")
+
+
+def cmd_forget(a):
+    _svc().memory.forget(a.memory_id, purge=a.purge)
+    print("forgotten" + (" and purged" if a.purge else ""))
+
+
+def cmd_correct(a):
+    d = _svc().memory.correct(a.memory_id, a.text)
+    print(f"{d.action}: {d.memory_id} (supersedes {a.memory_id})")
+
+
+def cmd_today(a):
+    from ..memory.briefing import render_briefing
+    print(render_briefing(_svc().memory.today()))
+
+
+def cmd_brainstorm(a):
+    from ..runtime.director import brainstorm
+    svc = _svc()
+    spec = asyncio.run(brainstorm(svc, a.idea, provider=a.provider))
+    path = a.out or "spec.md"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(spec)
+    print(spec)
+    print(f"\nSaved to {path}. Edit it, then: kbos dispatch {path}")
+
+
+def cmd_dispatch(a):
+    from ..runtime.scheduler import create_run
+    svc = _svc()
+    with open(a.spec, encoding="utf-8") as f:
+        spec = f.read()
+    run = create_run(svc, goal=a.goal or spec.splitlines()[0].lstrip("# ").strip(), spec=spec,
+                     persona=a.persona, provider=a.provider, approved=True)
+    print(f"queued {run['id']}  ->  kbos monitor {run['id']}   (needs a running `kbos worker`)")
+
+
+def cmd_monitor(a):
+    from ..runtime.monitor import monitor
+    monitor(_svc(), a.run_id, follow=not a.no_follow)
+
+
+def cmd_runs(a):
+    from ..runtime.scheduler import list_runs
+    for r in list_runs(_svc(), limit=a.limit):
+        print(f"{r['id']}  {r['status']:<15} {r['stage']:<13} {r['goal'][:70]}")
+
+
+def cmd_answer(a):
+    from ..runtime.scheduler import answer_task
+    answer_task(_svc(), a.run_id, a.answer, task_id=a.task)
+    print("answered")
+
+
+def cmd_cancel(a):
+    from ..runtime.scheduler import cancel_run
+    cancel_run(_svc(), a.run_id)
+    print("canceled")
+
+
+def cmd_retry(a):
+    from ..runtime.scheduler import retry_task
+    retry_task(_svc(), a.task_id)
+    print("requeued")
+
+
+def cmd_eval(a):
+    from ..evals.runner import print_report, run_evals
+    report = asyncio.run(run_evals(_svc(), label=a.label, provider=a.provider, only=a.only))
+    print_report(report)
+
+
+def cmd_maintenance(a):
+    from ..runtime.maintenance import run_maintenance
+    print(json.dumps(run_maintenance(_svc()), indent=2))
+
+
+def cmd_store(a):
+    from .. import storage_remote as sr
+    if a.action == "init":
+        gone = sr.missing()
+        if sr.crypto.KEY_ENV not in gone:
+            print("KBOS_STORAGE_KEY is already set in .env — keeping it (it is never shown). Back it up somewhere safe.")
+        else:
+            print("Add this line to .env (and back it up — without it the stored files can't be decrypted):\n")
+            print(f"{sr.crypto.KEY_ENV}={sr.generate_key()}\n")
+        rest = [n for n in gone if n != sr.crypto.KEY_ENV]
+        if rest:
+            print("Still missing in .env: " + ", ".join(rest) + "  (setup: docs/operations/telegram-storage.md)")
+        return
+    svc = _svc()
+    st = sr.store_for(svc)
+    if a.action == "status":
+        print(json.dumps({**st.status(), "recent": st.list(limit=10)}, indent=2, default=str))
+        return
+    if not st.enabled:
+        sys.exit("Telegram storage is off — set " + ", ".join(sr.missing()) + " in .env (run `kbos store init`)")
+    if a.action == "upload":
+        if not a.target:
+            sys.exit("usage: kbos store upload <path>")
+        from ..jobs import Job
+        from pathlib import Path
+        p = Path(a.target)
+        with Job(svc, f"Upload {p.name} to Telegram", total=1, unit="chunks", kind="storage") as job:
+            rec = st.upload_file(p, on_chunk=lambda i, t: job.progress(i, total=t, force=True))
+        print(f"stored {rec['name']} as {rec['id']} ({rec['size']:,} bytes, {len(rec['chunks'])} chunk(s))")
+    elif a.action == "restore":
+        if not a.target:
+            sys.exit("usage: kbos store restore <id> [--out PATH]")
+        from pathlib import Path
+        print(f"restored to {sr.restore_file(svc, a.target, Path(a.out) if a.out else None)}")
+    elif a.action == "backup":
+        rec = sr.backup_db(svc)
+        print(f"database snapshot stored as {rec['id']} ({rec['size']:,} bytes)")
+    elif a.action == "recover":
+        from pathlib import Path
+        out = Path(a.out or svc.settings.data_dir / "restored" / "kbos-recovered.sqlite")
+        r = st.recover_db(out)
+        print(f"recovered snapshot {r['name']} to {out}")
+        print("Stop KBOS, then replace data/kbos.sqlite with it to get everything back.")
+    elif a.action == "sync":
+        print(json.dumps(sr.sync_pass(svc, backup=False), indent=2))
+
+
+def cmd_mcp(a):
+    from ..mcp import serve_stdio
+    serve_stdio(_svc())
+
+
+def cmd_google_auth(a):
+    from ..integrations.google import interactive_auth
+    interactive_auth(_svc().settings)
+
+
+# ---------------- parser ----------------
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="kbos", description="Knowledgebase Operation System")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("install", help="first-run setup: settings, .env, database")
+    s.add_argument("-y", "--yes", action="store_true", help="non-interactive")
+    s.set_defaults(fn=cmd_install)
+
+    s = sub.add_parser("doctor", help="check setup, keys (names only), database, server, MCP, embeddings, nightly sync")
+    s.add_argument("--quick", action="store_true", help="skip the MCP start-up test")
+    s.set_defaults(fn=cmd_doctor)
+
+    s = sub.add_parser("serve", help="run the API + dashboard")
+    s.add_argument("--host"); s.add_argument("--port", type=int); s.add_argument("--reload", action="store_true")
+    s.set_defaults(fn=cmd_serve)
+
+    s = sub.add_parser("up", help="start everything (dashboard + worker) in one process and open the browser")
+    s.add_argument("--restart", action="store_true", help="stop any running KBOS first (use after updates)")
+    s.add_argument("--no-browser", action="store_true"); s.add_argument("--port", type=int)
+    s.set_defaults(fn=cmd_up)
+
+    s = sub.add_parser("worker", help="run the background worker (claims research tasks)")
+    s.add_argument("--once", action="store_true", help="process available tasks then exit")
+    s.set_defaults(fn=cmd_worker)
+
+    s = sub.add_parser("ingest", help="import a folder/file (notes, pdf, code), 'obsidian', or 'notion'")
+    s.add_argument("path")
+    s.add_argument("--collection", choices=["main", "reference"],
+                   help="default: auto (_archive/ and references/ folders → reference, everything else → main)")
+    s.set_defaults(fn=cmd_ingest)
+
+    s = sub.add_parser("ask", help="ask a grounded question")
+    s.add_argument("question"); s.add_argument("--provider"); s.add_argument("--no-web", action="store_true")
+    s.set_defaults(fn=cmd_ask)
+
+    s = sub.add_parser("remember", help="save a memory")
+    s.add_argument("text"); s.add_argument("--kind", default="note",
+                                          choices=["preference", "fact", "commitment", "decision", "note", "thread"])
+    s.add_argument("--pin", action="store_true"); s.set_defaults(fn=cmd_remember)
+
+    s = sub.add_parser("recall", help="search or list recent memories")
+    s.add_argument("query", nargs="*"); s.add_argument("--recent", action="store_true")
+    s.add_argument("--days", type=int, default=7); s.add_argument("--limit", type=int, default=10)
+    s.set_defaults(fn=cmd_recall)
+
+    s = sub.add_parser("claims", help="claims: statements >= 2 independent memories agree on (list | build | approve | reject)")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "build", "recheck", "approve", "reject"])
+    s.add_argument("id", nargs="?"); s.add_argument("--status"); s.set_defaults(fn=cmd_claims)
+
+    s = sub.add_parser("release", help="versioned releases of approved claims (list | publish | activate V | rollback)")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "publish", "activate", "rollback"])
+    s.add_argument("version", nargs="?"); s.set_defaults(fn=cmd_release)
+
+    s = sub.add_parser("import-memory", help="seed memory from a Claude memory export folder or a Perplexity data export folder")
+    s.add_argument("path"); s.add_argument("--dry-run", action="store_true", help="only count what would be imported")
+    s.set_defaults(fn=cmd_import_memory)
+
+    s = sub.add_parser("handoff", help="end-of-day note: tomorrow's `kbos today` starts with it")
+    s.add_argument("note"); s.set_defaults(fn=cmd_handoff)
+
+    s = sub.add_parser("plugins", help="list app/plugins/ — which are on, which .env keys are missing")
+    s.set_defaults(fn=cmd_plugins)
+
+    s = sub.add_parser("embed", help="semantic memory: embed passages + memories that have no vector yet (shows cost first)")
+    s.add_argument("--dry-run", action="store_true", help="only show how much there is and the estimated cost")
+    s.add_argument("--include-code", action="store_true"); s.add_argument("--limit", type=int)
+    s.set_defaults(fn=cmd_embed)
+
+    s = sub.add_parser("sleep", help="consolidate now: synapses, auto-tags, insights, claims (never edits memories)")
+    s.add_argument("--no-llm", action="store_true", help="skip the cheap-model synthesis step"); s.set_defaults(fn=cmd_sleep)
+
+    s = sub.add_parser("trust", help="vouch for a memory (sets its trust level)")
+    s.add_argument("memory_id"); s.add_argument("level", nargs="?", default="high", choices=["high", "medium", "low"])
+    s.set_defaults(fn=cmd_trust)
+
+    s = sub.add_parser("forget", help="forget a memory"); s.add_argument("memory_id")
+    s.add_argument("--purge", action="store_true", help="hard delete instead of hide"); s.set_defaults(fn=cmd_forget)
+
+    s = sub.add_parser("correct", help="correct a memory (keeps lineage)")
+    s.add_argument("memory_id"); s.add_argument("text"); s.set_defaults(fn=cmd_correct)
+
+    s = sub.add_parser("today", help="start-of-day briefing"); s.set_defaults(fn=cmd_today)
+
+    s = sub.add_parser("brainstorm", help="turn a rough idea into a short spec")
+    s.add_argument("idea"); s.add_argument("--out"); s.add_argument("--provider"); s.set_defaults(fn=cmd_brainstorm)
+
+    s = sub.add_parser("dispatch", help="send a spec to background workers")
+    s.add_argument("spec"); s.add_argument("--goal"); s.add_argument("--persona", default="researcher")
+    s.add_argument("--provider"); s.set_defaults(fn=cmd_dispatch)
+
+    s = sub.add_parser("monitor", help="watch a run live"); s.add_argument("run_id")
+    s.add_argument("--no-follow", action="store_true"); s.set_defaults(fn=cmd_monitor)
+
+    s = sub.add_parser("runs", help="list recent runs"); s.add_argument("--limit", type=int, default=15)
+    s.set_defaults(fn=cmd_runs)
+
+    s = sub.add_parser("answer", help="answer a worker's question / approve a spec")
+    s.add_argument("run_id"); s.add_argument("answer"); s.add_argument("--task"); s.set_defaults(fn=cmd_answer)
+
+    s = sub.add_parser("cancel", help="cancel a run"); s.add_argument("run_id"); s.set_defaults(fn=cmd_cancel)
+    s = sub.add_parser("retry", help="requeue a failed task"); s.add_argument("task_id"); s.set_defaults(fn=cmd_retry)
+
+    s = sub.add_parser("eval", help="run evals"); s.add_argument("action", choices=["run"])
+    s.add_argument("--label", default=""); s.add_argument("--provider"); s.add_argument("--only")
+    s.set_defaults(fn=cmd_eval)
+
+    s = sub.add_parser("sync", help="re-import the folders in [knowledge] sync (new/changed files only)")
+    s.add_argument("--plan", action="store_true", help="dry run: show what would be imported and skipped, write nothing")
+    s.add_argument("--full", action="store_true", help="re-read every folder (ignore the saved folder listings)")
+    s.set_defaults(fn=cmd_sync)
+
+    s = sub.add_parser("projects", help="your projects, most recently changed first (labels from folders)")
+    s.add_argument("--limit", type=int, default=40)
+    s.add_argument("--relabel", action="store_true", help="recompute every file's project label first")
+    s.set_defaults(fn=cmd_projects)
+
+    s = sub.add_parser("wiki", help="the LLM-maintained wiki: status | compile | lint | log")
+    s.add_argument("action", choices=["status", "compile", "build", "lint", "log"],
+                   help="build = compile every project's key docs (A) and then all your own docs (B), as one job")
+    s.add_argument("--phases", default="AB", help="build: A = project map, B = all own docs (default AB)")
+    s.add_argument("target", nargs="?", help="compile: a document id, or a folder path prefix (default: next uncompiled sources)")
+    s.add_argument("--limit", type=int, default=10, help="compile at most N sources (default 10)")
+    s.add_argument("--max-cost", type=float, default=0.0, help="stop once model cost reaches this many dollars")
+    s.add_argument("--collection", choices=["main", "reference"], default="main")
+    s.add_argument("--include-code", action="store_true", help="also compile code files (off: code is better read raw)")
+    s.add_argument("--force", action="store_true", help="recompile even if the source is unchanged")
+    s.add_argument("--provider"); s.set_defaults(fn=cmd_wiki)
+
+    s = sub.add_parser("maintenance", help="apply retention policy (factory/config/policies/retention.yaml)")
+    s.set_defaults(fn=cmd_maintenance)
+
+    s = sub.add_parser("mcp", help="serve KBOS tools to Claude Code / Claude Desktop over MCP (stdio)")
+    s.set_defaults(fn=cmd_mcp)
+
+    s = sub.add_parser("store", help="Telegram storage: init | status | upload <path> | restore <id> | backup | sync | recover")
+    s.add_argument("action", choices=["init", "status", "upload", "restore", "backup", "sync", "recover"])
+    s.add_argument("target", nargs="?", help="upload: a file path · restore: a stored file id")
+    s.add_argument("--out", help="restore/recover: where to write the file (default data/restored/; runs go back to data/runs/)")
+    s.set_defaults(fn=cmd_store)
+
+    s = sub.add_parser("google-auth", help="authorize Google Calendar/Docs (one time)")
+    s.set_defaults(fn=cmd_google_auth)
+    return p
+
+
+def main(argv: list[str] | None = None) -> None:
+    for stream_ in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
+        if hasattr(stream_, "reconfigure"):
+            stream_.reconfigure(encoding="utf-8", errors="replace")
+    setup_logging("WARNING")
+    args = build_parser().parse_args(argv)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

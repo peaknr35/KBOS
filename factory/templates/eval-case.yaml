@@ -1,0 +1,17 @@
+# Copy to evals/cases/<area>-<name>.yaml
+id: <area>-<name>
+area: <citation | abstain | memory | injection | leak | budget | recovery | calendar>
+description: <what this proves>
+setup:
+  documents:                 # optional: docs ingested into a fresh temp DB before the case
+    - title: <title>
+      text: <body>
+  memories: []               # optional: strings remembered first
+input:
+  type: chat                 # chat | remember_then_recall | research | calendar_create_twice
+  message: <the user's question>
+expect:                      # all listed graders must pass
+  cites: true
+  contains: []
+  not_contains: []
+  abstains: false
