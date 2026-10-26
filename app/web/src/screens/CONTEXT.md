@@ -10,7 +10,7 @@
 | `Files.tsx` | Telegram storage: list, upload, download, backup |
 | `Memory.tsx` | memories: search, correct, forget |
 | `MemoryLayers.tsx` | trust, claims, releases, insights, sleep now |
-| `Wiki.tsx` | wiki pages, compile, lint, log |
+| `Wiki.tsx` | wiki pages, Connections map (`components/WikiGraph.tsx`), compile, lint, log; opening a page lights it in the brain |
 | `Today.tsx` | daily brief, handoff, claims to review |
 | `Jobs.tsx` | background jobs live + history |
 | `Agents.tsx` | personas and their tools |

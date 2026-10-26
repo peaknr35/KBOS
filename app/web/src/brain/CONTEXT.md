@@ -8,9 +8,9 @@ Concept from NeuroLinked (a third-party project, kept locally in `references-pri
 | Visual | Means | Source of truth |
 |---|---|---|
 | Bright neuron | 1 real stored item (wiki page, document, memory, run, task, model call…). **Click it** to open that item in the reader | `/api/brain` counts → `regionCounts()`; item via `/api/brain/item?region&n&of` |
-| Yellow lines between Knowledge neurons | `[[links]]` between wiki pages | `/api/wiki/graph` `edges_idx` |
+| Yellow lines between Knowledge neurons | `[[links]]` between wiki pages, shown only on request: a clicked Knowledge neuron, or a wiki page opened anywhere (Wiki screen, reader), shows its own links; focusing the Knowledge region shows an even sample of at most 1,500 (fainter as it grows). None otherwise | `/api/wiki/graph` `edges_idx` (refetched per 100 new pages) |
 | Dim point | Anatomy scaffold only | — |
-| Region firing % | That subsystem is working right now; decays to 0 when idle | events below |
+| Region firing % | That subsystem is working right now; decays to 0 when idle. Region labels show only while firing, needing you, hovered or focused (all counts stay in the right-hand list) | events below |
 | Signal along a pathway | Data moving between subsystems (recall, search, evidence → writer…) | `/api/activity` SSE + chat stream |
 | Cyan particles thalamus→brainstem | Context tokens fed INTO a model (count ∝ √tokens) | `usage` events `tokens_in` |
 | Magenta particles brainstem→region | Tokens the model GENERATED for that role | `usage` events `tokens_out` |

@@ -3,6 +3,7 @@ import { BookOpenText, History, Loader2, Search, ShieldCheck, Sparkles } from "l
 import { api } from "../lib/api";
 import { Empty, toast } from "../components/ui";
 import { useBrainUI } from "../brain/bus";
+import { WikiGraph } from "../components/WikiGraph";
 
 interface Page { slug: string; title: string; type: string; summary: string; sources: string[]; updated: string; links: string[] }
 interface LogEntry { date: string; op: string; title: string; detail: string }
@@ -20,7 +21,9 @@ export function Wiki() {
   const [n, setN] = useState(3);
   const [under, setUnder] = useState(() => { try { return localStorage.getItem("kbos.wiki.under") || ""; } catch { return ""; } });
   const [underDraft, setUnderDraft] = useState(under);
+  const [centre, setCentre] = useState<string | null>(null);   // the page the Connections map is centred on
   const openItem = useBrainUI((s) => s.openItem);
+  const openNow = useBrainUI((s) => s.item);
 
   const load = () => {
     api("/api/wiki").then(setData).catch((e) => toast(e.message, "bad"));
@@ -46,6 +49,14 @@ export function Wiki() {
       }
       toast(`Wiki updated: ${pages} pages written${conflicts ? ` · ⚠ ${conflicts} contradictions flagged` : ""}`, "ok");
     } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(null); load(); }
+  };
+
+  // following a link in the reader moves the map with it
+  useEffect(() => { if (openNow && "wiki" in openNow) setCentre(openNow.wiki); }, [openNow]);
+
+  const choose = (slug: string | null) => {
+    setCentre(slug);
+    if (slug) openItem({ wiki: slug });
   };
 
   const groups = useMemo(() => {
@@ -113,6 +124,8 @@ export function Wiki() {
         </div>
       </div>
 
+      <WikiGraph selected={centre} onSelect={choose} refresh={data?.pages.length || 0} />
+
       <div className="grid grid-2">
         <div className="card">
           <h3><BookOpenText size={15} /> Pages</h3>
@@ -126,7 +139,7 @@ export function Wiki() {
               <div key={type} style={{ marginBottom: 12 }}>
                 <div className="small muted" style={{ fontFamily: "var(--hud)", letterSpacing: "0.12em", textTransform: "uppercase", margin: "6px 0" }}>{LABEL[type]} · {pages.length}</div>
                 {pages.map((p) => (
-                  <button key={p.slug} className="reader-link" onClick={() => openItem({ wiki: p.slug })} title={p.summary}>
+                  <button key={p.slug} className="reader-link" onClick={() => choose(p.slug)} title={p.summary}>
                     <b>{p.title}</b> <span className="muted small" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.summary}</span>
                   </button>
                 ))}

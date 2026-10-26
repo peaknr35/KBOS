@@ -56,7 +56,7 @@ class Services:
     @cached_property
     def wiki(self):
         from .wiki import Wiki
-        return Wiki(self.settings.wiki_dir, self.knowledge)
+        return Wiki(self.settings.wiki_dir, self.knowledge, cache_file=self.settings.data_dir / "wiki-pages-cache.json")
 
     @cached_property
     def events(self):

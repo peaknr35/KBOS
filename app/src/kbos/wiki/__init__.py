@@ -8,7 +8,11 @@ knowledge as collection "wiki", so answers can use the compiled synthesis first.
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import threading
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -43,9 +47,22 @@ def parse_page(text: str) -> tuple[dict, str]:
 
 
 class Wiki:
-    def __init__(self, root: Path, knowledge):
+    def __init__(self, root: Path, knowledge, cache_file: Path | None = None):
         self.root, self.knowledge = Path(root), knowledge
         self._cache: dict[str, tuple[int, dict]] = {}
+        # Page details without bodies, by path, checked against each file's modified time and size. Kept on disk
+        # (cache_file) so a fresh process doesn't parse thousands of pages again (103 s on a slow disk).
+        self._cache_file = Path(cache_file) if cache_file else None
+        self._meta: dict[str, tuple[int, int, dict]] | None = None
+        self._meta_dirty, self._meta_saved = 0, 0.0
+        # title / slug -> path, from the last full listing; this process's own writes keep it current (see find)
+        self._names: dict[str, str] = {}
+        self._names_at = 0.0
+        # document id -> the source page compiled from it (see for_document). Thousands of page files on a slow disk
+        # made every lookup re-read them all; this keeps one map, refreshed in the background.
+        self._by_doc: dict[str, dict] | None = None
+        self._by_doc_at = 0.0
+        self._by_doc_lock = threading.Lock()
 
     # ---------------------------------------------------------------- files
     def ensure(self) -> None:
@@ -84,25 +101,83 @@ class Wiki:
                 "path": str(f), "links": sorted({l.strip() for l in LINK.findall(body)}), "body": body}
 
     def pages(self, with_body: bool = False) -> list[dict]:
-        out = []
+        if with_body:
+            return [self._load(f) for f in self._files()]
+        self._load_meta_cache()
+        out, seen = [], set()
         for f in self._files():
+            key = str(f)
+            seen.add(key)
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            hit = self._meta.get(key)
+            if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+                out.append(dict(hit[2]))
+                continue
             p = self._load(f)
-            if not with_body:
-                p.pop("body")
-            out.append(p)
+            p.pop("body")
+            self._meta[key] = (st.st_mtime_ns, st.st_size, p)
+            self._meta_dirty += 1
+            out.append(dict(p))
+        for gone in [k for k in self._meta if k not in seen]:
+            del self._meta[gone]
+            self._meta_dirty += 1
+        self._names = {}
+        for p in out:                                     # first in page order wins, as a scan would find it
+            self._names.setdefault("t:" + p["title"].lower(), p["path"])
+            self._names.setdefault("s:" + p["slug"], p["path"])
+        self._names_at = time.time()
+        self._save_meta_cache()
         return out
+
+    def _load_meta_cache(self) -> None:
+        if self._meta is not None:
+            return
+        self._meta = {}
+        if self._cache_file and self._cache_file.exists():
+            try:
+                raw = json.loads(self._cache_file.read_text(encoding="utf-8"))
+                if raw.get("root") == str(self.root):
+                    self._meta = {k: (v[0], v[1], v[2]) for k, v in raw.get("pages", {}).items()}
+            except (OSError, ValueError, KeyError, IndexError, TypeError):
+                self._meta = {}
+
+    def _save_meta_cache(self, force: bool = False) -> None:
+        if not self._cache_file or not self._meta_dirty:
+            return
+        if not force and self._meta_dirty < 200 and time.time() - self._meta_saved < 30:
+            return
+        try:
+            self._cache_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._cache_file.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps({"root": str(self.root), "pages": {k: list(v) for k, v in self._meta.items()}}), encoding="utf-8")
+            tmp.replace(self._cache_file)
+            self._meta_dirty, self._meta_saved = 0, time.time()
+        except OSError:
+            pass                                          # a cache that can't be saved just means a slower next start
+
+    NAMES_TTL = 30.0   # seconds a title/slug listing is reused before re-listing (this process's writes update it)
 
     def find(self, ref: str) -> Path | None:
         """A page by slug or title (case-insensitive) — how [[links]] resolve."""
         key = slugify(ref)
-        for f in self._files():
+        for f in self._files():                           # by slug: a directory listing, cheap and always current
             if f.stem == key:
                 return f
         low = ref.strip().lower()
-        for f in self._files():
-            if self._load(f)["title"].lower() == low:
-                return f
+        if time.time() - self._names_at > self.NAMES_TTL:
+            self.pages()                                  # refreshes the title listing
+        path = self._names.get("t:" + low)
+        if path and Path(path).exists():
+            return Path(path)
         return None
+
+    def read(self, ref: str) -> dict | None:
+        """One page with its body, without the backlinks page() works out (those need every page)."""
+        f = self.find(ref)
+        return self._load(f) if f else None
 
     def page(self, ref: str) -> dict | None:
         f = self.find(ref)
@@ -116,12 +191,48 @@ class Wiki:
         p["resolved_links"] = {l: (titles.get(l.lower()) or (slugify(l) if slugify(l) in titles else None)) for l in p["links"]}
         return p
 
-    def for_document(self, doc_id: str) -> dict | None:
-        """The source page compiled from this document, if any."""
+    DOC_INDEX_TTL = 120.0   # seconds before the map is refreshed (in the background) to see other processes' writes
+
+    def for_document(self, doc_id: str, wait: bool = True) -> dict | None:
+        """The source page compiled from this document, if any (the first in page order, as a full scan finds it).
+        wait=False never blocks on the first build of the map: it returns None until the map is ready."""
+        if self._by_doc is None and wait:
+            with self._by_doc_lock:
+                if self._by_doc is None:
+                    self._build_doc_index()
+        elif self._by_doc is None or time.time() - self._by_doc_at > self.DOC_INDEX_TTL:
+            if self._by_doc_lock.acquire(blocking=False):
+                def refresh():
+                    try:
+                        self._build_doc_index()
+                    finally:
+                        self._by_doc_lock.release()
+                threading.Thread(target=refresh, daemon=True, name="wiki-doc-index").start()
+        index = self._by_doc
+        return dict(index[doc_id]) if index and doc_id in index else None
+
+    def _build_doc_index(self) -> None:
+        index: dict[str, dict] = {}
         for p in self.pages():
-            if p["type"] == "source" and doc_id in p["sources"]:
-                return p
-        return None
+            if p["type"] == "source":
+                for d in p["sources"]:
+                    index.setdefault(d, p)
+        self._by_doc, self._by_doc_at = index, time.time()
+
+    def _order(self, path: str) -> tuple[int, str]:
+        """A page's place in _files() order: type folder first, then path."""
+        folders = list(TYPES.values())
+        f = Path(path)
+        return (folders.index(f.parent.name) if f.parent.name in folders else len(folders), str(f))
+
+    def _index_page(self, p: dict) -> None:
+        """Keep this process's map exact after a write: the page wins a document only if it comes first in page order."""
+        if self._by_doc is None or p["type"] != "source":
+            return
+        for d in p["sources"]:
+            cur = self._by_doc.get(d)
+            if cur is None or cur["slug"] == p["slug"] or self._order(p["path"]) < self._order(cur["path"]):
+                self._by_doc[d] = {k: v for k, v in p.items() if k not in ("body", "created_now")}
 
     def write_page(self, title: str, type: str, summary: str, body: str, sources: list[str] | None = None,
                    source_hash: str = "", collection: str = "wiki") -> dict:
@@ -147,7 +258,11 @@ class Wiki:
         tmp.replace(f)
         self.knowledge.ingest_text(meta["title"], body, source="wiki", source_id=f.stem, location=str(f),
                                    metadata={"wiki_type": meta["type"]}, collection=collection)
-        return {**self._load(f), "created_now": old is None}
+        page = {**self._load(f), "created_now": old is None}
+        self._index_page(page)
+        self._names.setdefault("t:" + page["title"].lower(), page["path"])
+        self._names.setdefault("s:" + page["slug"], page["path"])
+        return page
 
     def delete_page(self, ref: str) -> bool:
         f = self.find(ref)

@@ -66,3 +66,31 @@ def test_import_reports_progress_per_file(services, tmp_path):
     seen = []
     services.knowledge.ingest_path(folder, progress=lambda i, n, f: seen.append((i, n)))
     assert seen == [(0, 3), (1, 3), (2, 3)]
+
+
+def test_a_long_job_steps_aside_for_a_waiting_one_and_carries_on(services, monkeypatch):
+    """The waiting job leaves a note; the long job sees it, hands over the slot, waits, and takes it back after."""
+    import kbos.jobs as jobs
+    monkeypatch.setattr(jobs, "POLL", 0.05)
+    order = []
+    with Job(services, "Wiki build") as long_job:
+        assert long_job.wanted() is None                            # nobody waiting yet
+
+        def nightly():
+            with Job(services, "Sync"):
+                order.append("sync ran")
+        t = threading.Thread(target=nightly)
+        t.start()
+        for _ in range(100):
+            if long_job.wanted():
+                break
+            time.sleep(0.02)
+        assert long_job.wanted() == "Sync"
+        order.append("build pauses")
+        assert long_job.yield_turn() is True
+        order.append("build carries on")
+        t.join(timeout=5)
+        assert long_job.wanted() is None and long_job.yield_turn() is False
+    assert order == ["build pauses", "sync ran", "build carries on"]
+    msgs = [e["message"] for e in services.events.since("_system") if e["type"] == "job"]
+    assert any("paused so “Sync” can run" in m for m in msgs) and any("resumed after “Sync”" in m for m in msgs)

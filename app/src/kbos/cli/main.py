@@ -180,7 +180,8 @@ def cmd_wiki(a):
         print(json.dumps(issues, indent=2, ensure_ascii=False))
     elif a.action == "build":
         from ..wiki.compile import build
-        r = asyncio.run(build(svc, max_cost=a.max_cost or 5.0, phases=a.phases))
+        r = asyncio.run(build(svc, max_cost=a.max_cost or 5.0, phases=a.phases, concurrency=max(1, a.concurrency),
+                              skip=tuple(a.skip or ())))
         print(f"Done: {r}  ·  {len(svc.wiki.pages())} pages in {svc.wiki.root}")
     else:  # compile
         from ..wiki.compile import candidates, compile_document
@@ -573,6 +574,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--collection", choices=["main", "reference"], default="main")
     s.add_argument("--include-code", action="store_true", help="also compile code files (off: code is better read raw)")
     s.add_argument("--force", action="store_true", help="recompile even if the source is unchanged")
+    s.add_argument("--concurrency", type=int, default=4,
+                   help="build: sources compiled at the same time in phase B (default 4; more = faster, same cost)")
+    s.add_argument("--skip", action="append", metavar="FOLDER",
+                   help="build: leave out sources under this folder (repeat; * = any characters in one folder name)")
     s.add_argument("--provider"); s.set_defaults(fn=cmd_wiki)
 
     s = sub.add_parser("maintenance", help="apply retention policy (factory/config/policies/retention.yaml)")

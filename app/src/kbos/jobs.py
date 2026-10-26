@@ -2,7 +2,9 @@
 
 Every job writes `job` events (started → progress → done/failed) to the activity log, so the dashboard shows what is
 running, how far along it is, the current item, and the ETA. Only one heavy job writes to the database at a time:
-a second job waits (and says so) instead of fighting the first one for SQLite's write lock.
+a second job waits (and says so) instead of fighting the first one for SQLite's write lock. While it waits it leaves
+a note (`data/job.wanted`); a long, resumable job (the wiki build) checks for that note, steps aside, and carries on
+after the other job is done, so a nightly sync never waits a whole day behind it.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from pathlib import Path
 from .storage import activity
 
 LOCK_NAME = "job.lock"
+WANT_NAME = "job.wanted"
+POLL = 3.0          # seconds between tries while waiting for the slot
 
 
 def _alive(pid: int) -> bool:
@@ -60,6 +64,7 @@ class Job:
                 fd = os.open(self._lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 os.write(fd, f"{os.getpid()}\n{self.name}\n{threading.get_ident()}\n".encode())
                 os.close(fd)
+                self._unwant()
                 return
             except FileExistsError:
                 try:
@@ -76,7 +81,59 @@ class Job:
                 if not told:
                     self._emit("waiting", f"{self.name}: waiting for “{other}” to finish (one job at a time)")
                     told = True
-                time.sleep(3)
+                self._want()
+                time.sleep(POLL)
+
+    # ---------------------------------------------------------------- taking turns
+    def _want_file(self) -> Path:
+        return self._lock.with_name(WANT_NAME)
+
+    def _read_want(self) -> tuple[int, str, str]:
+        try:
+            pid_s, name, tid = (self._want_file().read_text(encoding="utf-8").split("\n") + ["", "", ""])[:3]
+            return int(pid_s or 0), name, tid
+        except (OSError, ValueError):
+            return 0, "", ""
+
+    def _mine(self, pid: int, tid: str) -> bool:
+        return pid == os.getpid() and tid == str(threading.get_ident())
+
+    def _want(self) -> None:
+        """Leave a note that this job is waiting for the slot (unless another live job already asked)."""
+        pid, _, tid = self._read_want()
+        if pid and not self._mine(pid, tid) and _alive(pid):
+            return
+        try:
+            self._want_file().write_text(f"{os.getpid()}\n{self.name}\n{threading.get_ident()}\n", encoding="utf-8")
+        except OSError:
+            pass
+
+    def _unwant(self) -> None:
+        pid, _, tid = self._read_want()
+        if pid and self._mine(pid, tid):
+            self._want_file().unlink(missing_ok=True)
+
+    def wanted(self) -> str | None:
+        """The name of another live job waiting for the slot, or None."""
+        pid, name, tid = self._read_want()
+        if not pid or self._mine(pid, tid) or not _alive(pid):
+            return None
+        return name or "another job"
+
+    def yield_turn(self, handover: float = 60.0) -> bool:
+        """Hand the slot to the job that is waiting, wait for it to finish, then take the slot back and carry on.
+        Call it only between units of work (nothing half-written). False when nobody is waiting."""
+        other = self.wanted()
+        if not other or self._nested:
+            return False
+        self._emit("waiting", f"{self.name}: paused so “{other}” can run — carries on after it")
+        self._lock.unlink(missing_ok=True)
+        t0 = time.time()
+        while self.wanted() and time.time() - t0 < handover:   # let the waiting job take the slot first
+            time.sleep(min(1.0, POLL))
+        self._acquire()
+        self._emit("progress", f"{self.name}: resumed after “{other}”", detail=f"resumed after {other}")
+        return True
 
     def __enter__(self) -> "Job":
         self._acquire()

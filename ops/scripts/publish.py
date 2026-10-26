@@ -11,11 +11,19 @@ What it does
      list one per line in `data/publish-markers.txt` (private). Any hit stops the publish.
   3. Copies into the target folder (removing files that no longer exist), `git init` the first time, and commits.
      You review it, create the GitHub repo, and push yourself.
+
+Public versions: your repo stays exactly as you keep it. Where a file needs a different public version (fictional
+names in test fixtures, tests that must also run on Linux and macOS), that version lives privately in
+`data/publish-overrides/<path>`, and `data/publish-overrides/manifest.json` records the hash of your file it was made
+from. The copy uses the public version, and stops if your file has changed since, so you can refresh the public
+version before the public copy goes stale.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -35,6 +43,32 @@ KEY_PATTERNS = {
     "Telegram bot token": r"\b\d{8,10}:AA[A-Za-z0-9_\-]{30,}",
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
 }
+
+
+OVERRIDES = ROOT / "data" / "publish-overrides"
+
+
+def overrides() -> dict[str, str]:
+    """path → sha256 of the personal file each public version was made from (empty when there are none)."""
+    man = OVERRIDES / "manifest.json"
+    return json.loads(man.read_text(encoding="utf-8"))["files"] if man.exists() else {}
+
+
+def source(f: str) -> Path:
+    """The file the public copy gets: the public version when one exists, otherwise the file itself."""
+    return OVERRIDES / f if f in overrides() and (OVERRIDES / f).is_file() else ROOT / f
+
+
+def stale_overrides() -> list[str]:
+    """Public versions whose personal file changed after they were made (or that are missing)."""
+    out = []
+    for f, sha in overrides().items():
+        if not (OVERRIDES / f).is_file():
+            out.append(f"{f}: public version missing in data/publish-overrides/")
+        elif (ROOT / f).is_file() and hashlib.sha256((ROOT / f).read_bytes()).hexdigest() != sha:
+            out.append(f"{f}: your file changed since its public version was made; update data/publish-overrides/{f} "
+                       f"and its hash in manifest.json")
+    return out
 
 
 def git(*args: str, cwd: Path = ROOT) -> str:
@@ -98,7 +132,7 @@ def scan(files: list[str]) -> list[str]:
     hits = []
     for f in files:
         try:
-            text = (ROOT / f).read_text(encoding="utf-8")
+            text = source(f).read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue                       # binary files (images) aren't scanned for text
         low = text.lower()
@@ -121,13 +155,13 @@ def sync(files: list[str], dest: Path, dry: bool) -> tuple[list[str], list[str]]
     else:
         existing = {p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file()} if dest.exists() else set()
     removed = sorted(existing - keep)
-    changed = [f for f in files if not (dest / f).exists() or (dest / f).read_bytes() != (ROOT / f).read_bytes()]
+    changed = [f for f in files if not (dest / f).exists() or (dest / f).read_bytes() != source(f).read_bytes()]
     if not dry:
         for f in removed:
             (dest / f).unlink()
         for f in changed:
             (dest / f).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / f, dest / f)
+            shutil.copy2(source(f), dest / f)
     return changed, removed
 
 
@@ -145,6 +179,14 @@ def main() -> int:
         print("! uncommitted changes in tracked files: the copy uses the working tree as it is now")
     files = candidates()
     print(f"{len(files)} tracked files to publish (after the deny-list)")
+    stale = stale_overrides()
+    if stale:
+        print(f"✗ {len(stale)} public version(s) out of date; nothing was published:")
+        for line in stale:
+            print("   ", line)
+        return 1
+    if overrides():
+        print(f"✓ {len(overrides())} file(s) published from their public versions (data/publish-overrides/)")
     hits = scan(files)
     if hits:
         print(f"✗ {len(hits)} personal marker(s) found; nothing was published. Fix these (or neutralise them) first:")

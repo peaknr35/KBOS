@@ -518,10 +518,12 @@ class Knowledge:
         return packet
 
     def documents(self, limit: int = 200) -> list[dict]:
+        # Newest first, then count passages for just those rows. Joining every document's chunks before the LIMIT
+        # took over 10 minutes on 266k documents / 6.5M passages; this reads the ingested_at index (migration 0011).
         return rows(self.db.conn.execute(
-            """SELECT d.id, d.source, d.title, d.location, d.ts, d.ingested_at, d.collection, d.project, COUNT(c.id) AS chunks
-               FROM documents d LEFT JOIN chunks c ON c.document_id = d.id
-               GROUP BY d.id ORDER BY d.ingested_at DESC LIMIT ?""", (limit,)).fetchall())
+            """SELECT d.id, d.source, d.title, d.location, d.ts, d.ingested_at, d.collection, d.project,
+                      (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) AS chunks
+               FROM documents d ORDER BY d.ingested_at DESC LIMIT ?""", (limit,)).fetchall())
 
     def delete_document(self, doc_id: str) -> None:
         conn = self.db.conn

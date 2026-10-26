@@ -10,6 +10,8 @@
 | `test_planner.py` | `knowledge/planner.py`: smart import plan (docs always, code budgeted, outside repos as reference) |
 | `test_parallel_import.py` | big imports parse in worker processes with results identical to serial |
 | `test_search_scale.py` | big-library search reads covering indexes, never passage rows, with results identical to the plain join |
+| `test_knowledge_screen.py` | the Knowledge screen's newest-documents list: identical to the old query, reads the ingested_at index |
+| `test_brain_item.py` | a clicked brain neuron opens the same item as the ordered list, which reads its index |
 | `test_semantic.py` | optional embeddings fused into search + recall |
 | `test_memory.py` | `memory/`: admission, Memory Echo, corrections, recall profiles, today |
 | `test_claims.py` | `memory/claims.py`: trust, claims, releases, rollback, recheck |

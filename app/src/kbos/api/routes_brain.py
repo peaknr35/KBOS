@@ -140,7 +140,8 @@ def brain_item(region: str, n: int, request: Request, _: Caller = Depends(caller
     lists = REGION_ITEMS.get(region)
     if lists is None:
         raise HTTPException(404, "unknown region")
-    sizes = [c.execute(f"SELECT COUNT(*) FROM ({q})").fetchone()[0] for _, q in lists]
+    # Counting needs no order: dropping ORDER BY gives the same number without sorting the whole list (267k documents).
+    sizes = [c.execute(f"SELECT COUNT(*) FROM ({q.split(' ORDER BY ')[0]})").fetchone()[0] for _, q in lists]
     total = sum(sizes)
     if total == 0 or n < 0:
         raise HTTPException(404, "nothing stored here yet")
@@ -188,7 +189,7 @@ def _item(svc, kind: str, item_id) -> dict:
             return {"kind": "wiki", "id": d["id"], "title": d["title"], "ref": d["source_id"]}
         parts = [(f"## {h}\n\n" if h else "") + t for h, t in c.execute("SELECT heading, text FROM chunks WHERE document_id=? ORDER BY id", (d["id"],))]
         body = "\n\n".join(parts)
-        page = svc.wiki.for_document(d["id"])
+        page = svc.wiki.for_document(d["id"], wait=False)   # never hold up the reader for the page map
         return {"kind": "doc", "id": d["id"], "title": d["title"], "body": body[:40_000] + ("\n\n…" if len(body) > 40_000 else ""),
                 "meta": {"project": d["project"], "collection": d["collection"], "type": d["source"], "modified": d["ts"][:10],
                          "location": d["location"],

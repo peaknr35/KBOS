@@ -69,16 +69,24 @@ export function BrainCanvas({ dimmed }: { dimmed?: boolean }) {
     scene.current?.focus(selected);
   }, [selected]);
 
+  const wikiIndex = useRef<Record<string, number>>({});   // wiki page slug -> Knowledge item index (brain order)
   // wiki [[links]] drawn between Knowledge neurons: real edges from the wiki's link graph
-  const wikiPages = stats?.wiki_pages ?? 0;
+  // (refetched per 100 new pages, not on every poll: a wiki build adds pages every few seconds and the graph is big)
+  const wikiPages = Math.floor((stats?.wiki_pages ?? 0) / 100) * 100 + ((stats?.wiki_pages ?? 0) > 0 ? 1 : 0);
   useEffect(() => {
     if (!scene.current || !wikiPages) return;
-    api<{ edges_idx: [number, number][] }>("/api/wiki/graph").then((g) => scene.current?.setLinks(g.edges_idx || [])).catch(() => {});
-  }, [wikiPages, status]);
+    api<{ edges_idx: [number, number][]; order?: string[] }>("/api/wiki/graph").then((g) => {
+      scene.current?.setLinks(g.edges_idx || []);
+      wikiIndex.current = Object.fromEntries((g.order || []).map((slug, i) => [slug, i]));
+      if (item && "wiki" in item) scene.current?.highlightItem("temporal", wikiIndex.current[item.wiki] ?? -1);
+    }).catch(() => {});
+  }, [wikiPages, status]); // eslint-disable-line
 
+  // the item open in the reader lights its neuron (and, for a wiki page, its links), wherever it was opened from
   useEffect(() => {
     if (!item) scene.current?.highlight(null);
     else if ("region" in item) scene.current?.highlight(item.region, item.n);
+    else if ("wiki" in item) scene.current?.highlightItem("temporal", wikiIndex.current[item.wiki] ?? -1);
   }, [item]);
 
   return (

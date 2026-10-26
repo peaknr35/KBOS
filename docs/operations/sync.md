@@ -34,7 +34,8 @@ macOS/Linux (crontab -e): `0 2 * * * cd /path/to/KBOS && .venv/bin/kbos sync >> 
 Imports, syncs, wiki builds, sleep and embedding all run as **jobs**, one at a time (`data/job.lock`), so they never
 fight over the database. While one runs, the dashboard shows a pill at the top of every screen; the Jobs screen
 (and `GET /api/jobs`, or the MCP `jobs` tool) shows progress, the current file and an ETA. A second job waits
-its turn. Asking questions, MCP and the dashboard keep working during a sync.
+its turn, and leaves a note while it waits: a long wiki build sees the note, finishes the sources it started,
+steps aside, and carries on after the other job, so the nightly sync runs on time. Asking questions, MCP and the dashboard keep working during a sync.
 
 ## Very large drives
 Planning a drive with a million files takes a while the first time (progress shows "planning: N folders, M files

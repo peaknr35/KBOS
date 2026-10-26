@@ -24,7 +24,7 @@ The Python package: API, CLI, worker, and the services they share. Every entry p
 | `storage_remote/` | Telegram storage: chunked AES-256-GCM files in a private channel; run archive, nightly DB snapshot, eviction + restore (off until .env keys) | storage, jobs |
 | `cli/` | `kbos` commands (thin) | services |
 
-Top-level files: `paths.py` (every on-disk location, one line each), `config.py` (settings + `secret()`), `logging_setup.py` (redaction), `services.py` (wiring), `jobs.py` (background jobs: one at a time via `data/job.lock`, `job` progress events → dashboard Jobs panel, `/api/jobs`).
+Top-level files: `paths.py` (every on-disk location, one line each), `config.py` (settings + `secret()`), `logging_setup.py` (redaction), `services.py` (wiring), `jobs.py` (background jobs: one at a time via `data/job.lock`; a waiting job leaves `data/job.wanted` and a long job can `yield_turn()` to it, `job` progress events → dashboard Jobs panel, `/api/jobs`).
 
 ## Invariants
 - `api/` and `cli/` contain no business logic — they validate and call services.

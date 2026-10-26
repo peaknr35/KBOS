@@ -51,6 +51,7 @@ def graph(request: Request, _: Caller = Depends(caller)):
     order = [r[0] for r in svc.db.conn.execute("SELECT source_id FROM documents WHERE source='wiki' ORDER BY ingested_at DESC, id")]
     pos = {slug: i for i, slug in enumerate(order)}
     g["edges_idx"] = [[pos[a], pos[b]] for a, b in g["edges"] if a in pos and b in pos]
+    g["order"] = order          # slug at each Knowledge item index, so a page opened anywhere can light its neuron
     return g
 
 

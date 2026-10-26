@@ -8,6 +8,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { PATHWAYS, REGIONS, REGION, TOKEN_IN_COLOR, TOKEN_OUT_COLOR, UNITS, type BrainAction, type RegionId } from "./regions";
 
 const IDS = REGIONS.map((r) => r.id);
+const MAX_LINKS = 1500;   // wiki links drawn at most (an even sample of the real ones)
 const IDX = Object.fromEntries(IDS.map((id, i) => [id, i])) as Record<RegionId, number>;
 const DEEP = new Set<RegionId>(["thalamus", "hippocampus", "cingulate", "basal_ganglia"]);
 const CEREBRAL = IDS.filter((id) => id !== "cerebellum" && id !== "brainstem");
@@ -99,6 +100,8 @@ export class BrainScene {
   private reportT = 0;
   private resumeRotateAt = 0;
   private focusTarget: THREE.Vector3 | null = null;
+  private focusId: RegionId | null = null;          // the region the user focused (its label stays visible)
+  linkStats = { drawn: 0, total: 0 };                 // wiki links drawn vs in the graph (big wikis are sampled)
 
   constructor(private container: HTMLElement, private labelLayer: HTMLElement, private opts: SceneOptions = {}) {
     const low = !!opts.lowPower;
@@ -316,6 +319,13 @@ export class BrainScene {
   /** Highlight a neuron by (region, n), e.g. the item open in the reader. null clears it. */
   highlight(region: RegionId | null, n = -1) {
     this.selectedNeuron = region && n >= 0 && n < this.litCount[IDX[region]] ? this.byRegion[IDX[region]][n] : -1;
+    this.buildLinks();                                    // a clicked Knowledge dot shows its own links
+  }
+
+  /** Highlight the neuron that stands for item `item` of `region` (e.g. a wiki page opened from the Wiki screen). */
+  highlightItem(region: RegionId, item: number) {
+    this.selectedNeuron = item >= 0 ? this.neuronForItem(region, item) : -1;
+    this.buildLinks();
   }
 
   private neuronForItem(region: RegionId, item: number): number {
@@ -332,24 +342,39 @@ export class BrainScene {
       (this.linkLines.material as THREE.Material).dispose();
       this.linkLines = undefined;
     }
-    if (!this.links.length) return;
+    this.linkStats = { drawn: 0, total: this.links.length };
+    // Links show only when asked for: a clicked Knowledge dot shows its own links; focusing the Knowledge region shows
+    // an overview. Otherwise none, so the brain stays calm.
+    const sel = this.selectedNeuron >= 0 && this.nRegion[this.selectedNeuron] === IDX.temporal ? this.selectedNeuron : -1;
+    const overview = sel < 0 && this.focusId === "temporal";
+    if (!this.links.length || (sel < 0 && !overview)) return;
     const pos = this.neurons.geometry.getAttribute("position") as THREE.BufferAttribute;
     const pts: number[] = [];
-    for (const [a, b] of this.links) {
+    // A big wiki has tens of thousands of links; drawn all at once with additive light they melt into one glow, so the
+    // overview is an even sample of real links (every k-th), fainter as the sample grows.
+    const stride = overview ? Math.max(1, Math.ceil(this.links.length / MAX_LINKS)) : 1;
+    for (let e = 0; e < this.links.length && pts.length / 6 < MAX_LINKS; e += stride) {
+      const [a, b] = this.links[e];
       const na = this.neuronForItem("temporal", a), nb = this.neuronForItem("temporal", b);
       if (na < 0 || nb < 0 || na === nb) continue;
+      if (sel >= 0 && na !== sel && nb !== sel) continue;
       pts.push(pos.getX(na), pos.getY(na), pos.getZ(na), pos.getX(nb), pos.getY(nb), pos.getZ(nb));
     }
     if (!pts.length) return;
+    this.linkStats.drawn = pts.length / 6;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-    const m = new THREE.LineBasicMaterial({ color: REGION.temporal.color, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false });
+    const opacity = 0.32 * Math.min(1, Math.max(0.15, 300 / this.linkStats.drawn));
+    const m = new THREE.LineBasicMaterial({ color: REGION.temporal.color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
     this.linkLines = new THREE.LineSegments(g, m);
     this.scene.add(this.linkLines);
   }
 
   focus(id: RegionId | null) {
     this.focusTarget = id ? anchor(id, 1) : new THREE.Vector3(0, 0.05, -0.05);
+    const changed = this.focusId !== id;
+    this.focusId = id;
+    if (changed) this.buildLinks();                       // focusing Knowledge shows the link overview
     this.resumeRotateAt = performance.now() + (id ? 9000 : 0);
   }
 
@@ -551,11 +576,17 @@ export class BrainScene {
     const w = this.renderer.domElement.clientWidth, h = this.renderer.domElement.clientHeight;
     const report = now - this.reportT > 200;
     const levels: Partial<Record<RegionId, number>> = {};
+    const hoverRegion = this.hoverNeuron >= 0 ? IDS[this.nRegion[this.hoverNeuron]] : null;
     for (const r of REGIONS) {
       const l = this.labels.get(r.id)!;
       const p = anchor(r.id, 1).project(this.camera);
-      const visible = p.z < 1;
+      // A label shows only while its region is doing something (firing, needs you) or is hovered / focused. All twelve
+      // at once pile up in the middle and repeat the region list beside the brain.
+      const ri = IDX[r.id];
+      const active = this.level[ri] > 0.05 || this.alert[ri] > 0.1 || r.id === this.focusId || r.id === hoverRegion;
+      const visible = p.z < 1 && active;
       l.el.style.opacity = visible ? "1" : "0";
+      l.el.style.pointerEvents = visible ? "" : "none";
       l.el.style.transform = `translate(${((p.x + 1) / 2) * w}px, ${((1 - p.y) / 2) * h}px) translate(-50%, -130%)`;
       const L = this.level[IDX[r.id]];
       l.el.classList.toggle("hot", L > 0.3);
@@ -563,7 +594,9 @@ export class BrainScene {
       if (report) {
         const c = this.counts[IDX[r.id]];
         l.pct.textContent = ` ${(L * 100).toFixed(0)}%`;
-        l.el.title = `${c.toLocaleString()} ${UNITS[r.id]} · firing ${(L * 100).toFixed(0)}%`;
+        const ls = this.linkStats;
+        l.el.title = `${c.toLocaleString()} ${UNITS[r.id]} · firing ${(L * 100).toFixed(0)}%` +
+          (r.id === "temporal" && ls.total ? ` · ${ls.drawn ? `showing ${ls.drawn.toLocaleString()} of` : "click to see"} ${ls.total.toLocaleString()} wiki links` : "");
         l.count.textContent = `${c.toLocaleString()} ${UNITS[r.id]}`;
         levels[r.id] = L;
       }

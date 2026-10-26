@@ -142,3 +142,160 @@ def test_clicking_a_neuron_opens_the_real_item(tmp_path, monkeypatch):
     assert c.get("/api/brain/item", params={"region": "prefrontal", "n": 0, "of": 1}).status_code == 404
     page = c.get("/api/wiki/page", params={"ref": "online-booking"}).json()
     assert page["title"] == "Online Booking"
+
+
+def test_build_command_passes_concurrency_and_cap(monkeypatch, tmp_path):
+    """`kbos wiki build --concurrency N --max-cost X --skip F` reaches the build unchanged (default 4 at a time)."""
+    from kbos.cli import main as cli
+    from kbos.services import Services
+    from kbos.wiki import compile as wc
+    from tests.conftest import make_settings
+    seen = []
+
+    async def fake_build(svc, max_cost=5.0, phases="AB", per_project=5, concurrency=4, skip=()):
+        seen.append((max_cost, phases, concurrency, skip))
+        return {"compiled": 0, "failed": 0, "cost_usd": 0.0}
+    monkeypatch.setattr(wc, "build", fake_build)
+    monkeypatch.setattr(cli, "_svc", lambda: Services(make_settings(tmp_path), db_path=tmp_path / "k.sqlite"))
+    cli.main(["wiki", "build", "--phases", "B", "--max-cost", "39.97", "--concurrency", "10", "--skip", "E:/a", "--skip", "E:/b"])
+    cli.main(["wiki", "build"])
+    assert seen == [(39.97, "B", 10, ("E:/a", "E:/b")), (5.0, "AB", 4, ())]
+
+
+def test_build_skip_folders():
+    """--skip leaves out sources under a folder (case and slash insensitive); * stays inside one folder name."""
+    from kbos.wiki.compile import skipped
+    skip = ("E:/MY STUFF/messy project/requirement/Git", r"E:\FlowForge-aI\claude-skills-*")
+    assert skipped(r"E:\MY STUFF\messy project\requirement\Git\usr\share\help.txt", skip)
+    assert skipped(r"e:\my stuff\MESSY PROJECT\requirement\git\a.md", skip)
+    assert not skipped(r"E:\MY STUFF\messy project\requirement\GitHub notes\a.md", skip)       # a different folder
+    assert skipped(r"E:\FlowForge-aI\claude-skills-pms\claude-skills-pms\files\x.md", skip)
+    assert not skipped(r"E:\FlowForge-aI\my-own-skills\x.md", skip)
+    assert not skipped(r"E:\FlowForge-aI\claude-skills-notes.md", skip)                          # a file, not a folder
+    assert not skipped("", skip) and not skipped(r"E:\anything\a.md", ())
+
+
+def test_for_document_map_matches_a_full_scan(services):
+    """The document -> source-page map gives exactly what scanning every page file gives, also after new writes."""
+    w = services.wiki
+
+    def scan(doc_id):
+        return next((p["slug"] for p in w.pages() if p["type"] == "source" and doc_id in p["sources"]), None)
+
+    w.write_page("Zeta notes", "source", "z", "body", sources=["doc_1"])
+    assert w.for_document("doc_1")["slug"] == scan("doc_1") == "zeta-notes"
+    w.write_page("Alpha notes", "source", "a", "body", sources=["doc_1", "doc_2"])   # sorts first: now wins doc_1
+    w.write_page("Ideas", "concept", "c", "body", sources=["doc_3"])                 # not a source page
+    for d in ("doc_1", "doc_2", "doc_3", "doc_404"):
+        got = w.for_document(d)
+        assert (got["slug"] if got else None) == scan(d), d
+    assert w.for_document("doc_1", wait=False)["slug"] == "alpha-notes"
+
+
+def test_for_document_never_blocks_the_reader(services):
+    """wait=False returns at once before the map exists (None), then the background build fills it."""
+    import time
+    w = services.wiki
+    w.write_page("Beta notes", "source", "b", "body", sources=["doc_9"])
+    w._by_doc = None                                                   # as in a freshly started server
+    assert w.for_document("doc_9", wait=False) is None
+    for _ in range(100):
+        if w._by_doc is not None:
+            break
+        time.sleep(0.02)
+    assert w.for_document("doc_9", wait=False)["slug"] == "beta-notes"
+
+
+def test_graph_order_matches_the_brain_index(services, monkeypatch):
+    """/api/wiki/graph `order` lists wiki pages in the brain's Knowledge order, so edges_idx and a page opened from the
+    Wiki screen land on the same neuron."""
+    from fastapi.testclient import TestClient
+    from kbos.api.app import create_app
+    monkeypatch.delenv("KBOS_API_TOKEN", raising=False)
+    w = services.wiki
+    w.write_page("Alpha", "concept", "a", "Links to [[Beta]].")
+    w.write_page("Beta", "concept", "b", "Links to [[Alpha]] and [[Gamma]].")
+    w.write_page("Gamma", "project", "c", "No links.")
+    g = TestClient(create_app(services)).get("/api/wiki/graph").json()
+    brain = [r[0] for r in services.db.conn.execute(
+        "SELECT source_id FROM documents WHERE source='wiki' ORDER BY ingested_at DESC, id")]
+    assert g["order"] == brain and sorted(g["order"]) == ["alpha", "beta", "gamma"]
+    pos = {s: i for i, s in enumerate(g["order"])}
+    assert sorted(map(tuple, g["edges_idx"])) == sorted((pos[a], pos[b]) for a, b in g["edges"])
+
+
+def test_page_cache_matches_a_fresh_parse_and_survives_a_restart(services, tmp_path, monkeypatch):
+    """pages() from the on-disk cache equals parsing every file; a new process reads the cache instead of the files,
+    and still notices a page that changed."""
+    import time
+    from pathlib import Path
+    from kbos.wiki import Wiki
+    w = services.wiki
+    w.write_page("Alpha", "concept", "a", "Links to [[Beta]].")
+    w.write_page("Beta", "project", "b", "Body of beta.")
+    cache = tmp_path / "wiki-cache.json"
+    first = Wiki(w.root, w.knowledge, cache_file=cache)
+    listed = first.pages()
+    first._save_meta_cache(force=True)
+    fresh = [dict(p) for p in (Wiki(w.root, w.knowledge)._parse(Path(x["path"])) for x in listed)]
+    for f in fresh:
+        f.pop("body")
+    assert listed == fresh
+    second = Wiki(w.root, w.knowledge, cache_file=cache)
+    parsed = []
+    real = second._parse
+    monkeypatch.setattr(second, "_parse", lambda f: parsed.append(f.stem) or real(f))
+    assert second.pages() == listed and parsed == []                    # nothing re-parsed after a restart
+    time.sleep(0.01)
+    w.write_page("Beta", "project", "b2", "Changed body, now with [[Alpha]].")
+    again = {x["slug"]: x for x in second.pages()}
+    assert parsed == ["beta"] and again["beta"]["summary"] == "b2" and again["beta"]["links"] == ["Alpha"]
+
+
+def test_find_and_read_see_this_process_writes(services):
+    w = services.wiki
+    w.pages()                                                            # a listing is now fresh (reused for NAMES_TTL)
+    w.write_page("Gamma Ray Notes", "concept", "g", "Gamma body.")
+    assert w.find("gamma ray notes") is not None and w.find("Gamma-Ray-Notes") is not None
+    full = w.page("Gamma Ray Notes")
+    light = w.read("Gamma Ray Notes")
+    assert light["body"] == full["body"] and light["title"] == full["title"] and "backlinks" not in light
+    assert w.read("No Such Page") is None
+
+
+def test_wiki_build_lets_a_waiting_job_run_between_sources(services, monkeypatch):
+    """Mid-build, a sync asks for the slot: sources already started finish, the sync runs, the build carries on and
+    compiles everything; index.md is not rebuilt after every source."""
+    import asyncio
+    import threading
+    import kbos.jobs as jobs
+    from kbos.jobs import Job
+    from kbos.wiki import compile as wc
+    monkeypatch.setattr(jobs, "POLL", 0.05)
+    monkeypatch.setattr(wc, "YIELD_CHECK", 0.0)
+    for i in range(8):
+        services.knowledge.ingest_text(f"Note {i}", f"# Note {i}\n\n" + "Real text about the project. " * 20)
+    events, rebuilds = [], []
+    sync_started = threading.Event()
+
+    async def fake_compile(svc, doc_id, force=False, provider=None, hint="", refresh_index=True):
+        assert refresh_index is False                                # the build refreshes index.md itself
+        events.append(("compile", doc_id))
+        if len(events) == 2 and not sync_started.is_set():
+            sync_started.set()
+            def nightly():
+                with Job(svc, "Sync"):
+                    events.append(("sync", ""))
+            threading.Thread(target=nightly).start()
+            await asyncio.sleep(0.3)                                 # the sync's note is now there
+        await asyncio.sleep(0.01)
+        return {"status": "compiled", "pages": [], "usage": {"cost_usd": 0.0}}
+    monkeypatch.setattr(wc, "compile_document", fake_compile)
+    monkeypatch.setattr(services.wiki, "rebuild_index", lambda: rebuilds.append(1))
+
+    r = asyncio.run(wc.build(services, max_cost=5.0, phases="B", concurrency=2))
+    compiled = [d for k, d in events if k == "compile"]
+    assert r["compiled"] == 8 and len(set(compiled)) == 8
+    sync_at = events.index(("sync", ""))
+    assert 2 <= sync_at < len(events) - 1                          # ran mid-build, more sources after it
+    assert len(rebuilds) == 1                                      # once at the end, not per source

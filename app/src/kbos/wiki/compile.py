@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 from ..providers.base import ChatRequest
 from ..storage import activity
@@ -69,7 +70,7 @@ def related_pages(svc, title: str, text: str, limit: int) -> list[dict]:
         if h.document_id in seen:
             continue
         seen.add(h.document_id)
-        p = svc.wiki.page(h.title)
+        p = svc.wiki.read(h.title)                       # title, type and body are all the prompt uses
         if p and p["type"] != "source":
             out.append(p)
         if len(out) >= limit:
@@ -77,8 +78,10 @@ def related_pages(svc, title: str, text: str, limit: int) -> list[dict]:
     return out
 
 
-async def compile_document(svc, doc_id: str, force: bool = False, provider: str | None = None, hint: str = "") -> dict:
-    """hint: extra context for the compiler, e.g. which project folder this source belongs to."""
+async def compile_document(svc, doc_id: str, force: bool = False, provider: str | None = None, hint: str = "",
+                           refresh_index: bool = True) -> dict:
+    """hint: extra context for the compiler, e.g. which project folder this source belongs to.
+    refresh_index=False leaves index.md to the caller (a build refreshes it every few minutes and at the end)."""
     cfg = svc.settings.wiki
     wiki = svc.wiki
     wiki.ensure()
@@ -122,7 +125,8 @@ async def compile_document(svc, doc_id: str, force: bool = False, provider: str 
             continue
         page = wiki.write_page(str(p["title"]), str(p.get("type", "concept")), str(p.get("summary", "")), str(p["body"]), [doc_id])
         touched.append({"title": page["title"], "type": page["type"], "created": page["created_now"]})
-    wiki.rebuild_index()
+    if refresh_index:
+        wiki.rebuild_index()
 
     contradictions = [str(c) for c in (out.get("contradictions") or []) if str(c).strip()]
     takeaways = [str(t) for t in (out.get("takeaways") or []) if str(t).strip()]
@@ -163,6 +167,8 @@ def candidates(svc, collection: str = "main", include_code: bool = False, limit:
 
 
 # ---------------------------------------------------------------- build: compile many sources as one visible job
+YIELD_CHECK = 10    # seconds between checks for a waiting job during a build
+INDEX_EVERY = 300   # seconds between index.md refreshes during a build (it's a catalog for people, not the prompt)
 KEY_NAME = re.compile(r"brief|spec|plan|overview|roadmap|prd|requirement|vision|architecture|summary", re.I)
 
 
@@ -196,18 +202,34 @@ def key_docs(svc, project: str, n: int = 5) -> list[tuple[str, str]]:
     return [(i, t) for _, i, t in scored[:n]]
 
 
-async def build(svc, max_cost: float = 5.0, phases: str = "AB", per_project: int = 5, concurrency: int = 4) -> dict:
+def skipped(location: str, skip: tuple[str, ...]) -> bool:
+    """True when a source sits under one of the --skip folders. Case-insensitive, either slash; `*` matches any
+    characters within one folder name (e.g. `E:/FlowForge-aI/claude-skills-*`)."""
+    import re
+    loc = (location or "").replace("/", "\\").lower()
+    for s in skip:
+        pat = s.replace("/", "\\").lower().rstrip("\\")
+        rx = "".join("[^\\\\]*" if ch == "*" else re.escape(ch) for ch in pat)   # * never crosses a folder boundary
+        if re.match(rx + r"\\", loc):
+            return True
+    return False
+
+
+async def build(svc, max_cost: float = 5.0, phases: str = "AB", per_project: int = 5, concurrency: int = 4,
+                skip: tuple[str, ...] = ()) -> dict:
     """Phase A: each project's key docs (project map). Phase B: every other own note/PDF/Word doc with real text.
-    Stops at max_cost dollars; resumable (compiled + unchanged sources are skipped)."""
+    Stops at max_cost dollars; resumable (compiled + unchanged sources are skipped). `skip`: folders whose sources
+    phase B leaves out (installed software, downloaded packs, prompt dumps)."""
     import asyncio
     from ..jobs import Job
     spent, compiled, failed = 0.0, 0, 0
+    index_at = [time.time()]
 
     async def one(job, doc_id, title, hint=""):
         nonlocal spent, compiled, failed
         for attempt in range(3):
             try:
-                r = await compile_document(svc, doc_id, hint=hint)
+                r = await compile_document(svc, doc_id, hint=hint, refresh_index=False)
                 break
             except Exception as exc:  # noqa: BLE001 - rate limits / transient errors: back off and retry
                 if attempt == 2:
@@ -216,6 +238,9 @@ async def build(svc, max_cost: float = 5.0, phases: str = "AB", per_project: int
                     return
                 await asyncio.sleep(20 * (attempt + 1))
         spent += (r.get("usage") or {}).get("cost_usd") or 0.0
+        if time.time() - index_at[0] > INDEX_EVERY:                # index.md (a catalog for people) every few minutes
+            index_at[0] = time.time()
+            svc.wiki.rebuild_index()
         if r["status"] == "compiled":
             compiled += 1
             job.log(f"${spent:.2f} · {title[:60]}" + (f" → {', '.join(p['title'] for p in r['pages'])[:120]}" if r["pages"] else "")
@@ -241,20 +266,49 @@ async def build(svc, max_cost: float = 5.0, phases: str = "AB", per_project: int
     if "B" in phases:
         compiled_map = {d: p["source_hash"] for p in svc.wiki.pages() if p["type"] == "source" for d in p["sources"]}
         rows = svc.db.conn.execute(
-            """SELECT d.id, d.title, d.project, d.content_hash, (SELECT COALESCE(SUM(length(text)),0) FROM chunks c WHERE c.document_id=d.id) AS size
+            """SELECT d.id, d.title, d.project, d.location, d.content_hash, (SELECT COALESCE(SUM(length(text)),0) FROM chunks c WHERE c.document_id=d.id) AS size
                FROM documents d WHERE d.collection='main' AND d.source NOT IN ('code','wiki') ORDER BY d.ts DESC""").fetchall()
         todo = [r for r in rows if r["size"] >= 300 and compiled_map.get(r["id"]) != r["content_hash"]]
+        if skip:
+            before = len(todo)
+            todo = [r for r in todo if not skipped(r["location"], skip)]
+            n_skipped = before - len(todo)
         with Job(svc, "Wiki: all own notes & docs", total=len(todo), unit="sources", kind="wiki") as job:
+            if skip:
+                job.log(f"skipping {n_skipped} source(s) under {len(skip)} folder(s): " + "; ".join(skip)[:400])
             sem = asyncio.Semaphore(concurrency)
             done_n = 0
+            resume = asyncio.Event()
+            resume.set()
+            in_flight, checked = [0], [0.0]
+
+            async def take_turns():
+                """Another job (the nightly sync) is waiting: let the sources in progress finish, hand it the slot,
+                carry on after it. Checked at most every YIELD_CHECK seconds, only between sources."""
+                if time.time() - checked[0] < YIELD_CHECK or not resume.is_set():
+                    return
+                checked[0] = time.time()
+                if not job.wanted():
+                    return
+                resume.clear()
+                while in_flight[0]:
+                    await asyncio.sleep(1)
+                await asyncio.to_thread(job.yield_turn)
+                resume.set()
 
             async def guarded(r):
                 nonlocal done_n
                 async with sem:
+                    await take_turns()
+                    await resume.wait()
                     if spent >= max_cost:
                         return
                     job.progress(done_n, current=f"{r['project']} · {r['title']}")
-                    await one(job, r["id"], r["title"], f'This source belongs to the project "{r["project"]}".' if r["project"] else "")
+                    in_flight[0] += 1
+                    try:
+                        await one(job, r["id"], r["title"], f'This source belongs to the project "{r["project"]}".' if r["project"] else "")
+                    finally:
+                        in_flight[0] -= 1
                     done_n += 1
             await asyncio.gather(*(guarded(r) for r in todo))
             job.progress(done_n, force=True)
