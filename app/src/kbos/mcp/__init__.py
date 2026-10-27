@@ -99,6 +99,31 @@ def build_server(svc) -> MCPServer:
         return f"Memory {d.action}: {d.memory_id or '-'} ({kind}{', pinned' if pinned else ''}). {d.reason}".strip()
 
     @tool(annotations=READ)
+    def decisions(due_only: bool = False, limit: int = 20) -> str:
+        """The user's decision records: conclusion, the assumptions it rests on, what would change it, review date, outcome.
+        due_only=True lists the ones whose review date has come (ask the user how they turned out)."""
+        from ..memory.decisions import render
+        items = svc.decisions.due() if due_only else svc.decisions.list(limit=limit)
+        return evidence("kbos-decisions", "\n\n".join(render(d) for d in items) or "No decision records.")
+
+    @tool(annotations=WRITE)
+    def decide(title: str, conclusion: str = "", assumptions: list[str] | None = None, flips_if: list[str] | None = None,
+               question: str = "", review: str = "30d", decision_id: str = "", outcome: str = "") -> str:
+        """Record a decision the user made (title, conclusion, the assumptions it rests on, what would change it, when to
+        review: 30d / 2w / YYYY-MM-DD). With decision_id + outcome: record how an earlier decision turned out instead."""
+        from ..memory.decisions import render
+        if decision_id:
+            if not outcome.strip():
+                return "Nothing recorded: pass the outcome text with decision_id."
+            try:
+                return render(svc.decisions.outcome(decision_id, outcome, source=("claude", f"decision:{decision_id}")))
+            except KeyError:
+                return f"No decision {decision_id}."
+        d = svc.decisions.record(title, conclusion, question=question, assumptions=assumptions or [],
+                                 flips_if=flips_if or [], review=review or None)
+        return render(d)
+
+    @tool(annotations=READ)
     def today() -> str:
         """Start-of-day briefing: suggested focus, open threads, questions from workers, blocked/active runs, calendar."""
         from ..memory.briefing import render_briefing

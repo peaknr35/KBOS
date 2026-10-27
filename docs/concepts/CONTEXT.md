@@ -7,6 +7,7 @@ Plain-language explanations for people; each links to the code folder whose `CON
 | [knowledge.md](knowledge.md) | importing files, smart import, projects, collections, cited answers | `app/src/kbos/knowledge/` |
 | [memory.md](memory.md) | what gets remembered, provenance, corrections, recall budgets | `app/src/kbos/memory/` |
 | [trust-and-claims.md](trust-and-claims.md) | trust levels, claims, releases and rollback, true delete | `app/src/kbos/memory/claims.py` |
+| [decisions.md](decisions.md) | decision records, the verifier's reasoning check, premise-flip evals | `app/src/kbos/memory/decisions.py`, `app/src/kbos/runtime/roles.py` |
 | [brain.md](brain.md) | sleep, synapses, insights, neuromodulators, the living-brain dashboard | `app/src/kbos/neuro/`, `app/web/src/brain/` |
 | [wiki.md](wiki.md) | the LLM-maintained wiki of your projects | `app/src/kbos/wiki/` |
 | [graph.md](graph.md) | project graphs: map a folder, explain / path / ask, EXTRACTED vs INFERRED | `app/src/kbos/graphify/` |

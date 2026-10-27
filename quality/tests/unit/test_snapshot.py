@@ -16,8 +16,8 @@ def test_fast_compute_is_exact_every_time(tmp_path):
 
 def test_slow_compute_serves_last_snapshot_then_refreshes(tmp_path, monkeypatch):
     monkeypatch.setattr(snap, "SLOW_S", 0.05)
-    monkeypatch.setattr(snap, "MAX_AGE_S", 0.0)
-    monkeypatch.setattr(snap, "REFRESH_FACTOR", 0)
+    monkeypatch.setattr(snap, "MAX_AGE_S", -1.0)  # always due (Windows' clock can read the same time twice)
+    monkeypatch.setattr(snap, "REFRESH_FACTOR", -1)
     n = iter(range(100))
 
     def slow(svc):

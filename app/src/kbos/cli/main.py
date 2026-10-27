@@ -277,6 +277,28 @@ def cmd_claims(a):
             print(f"{c['id']}  {c['status']:13} r{c['revision']} · {len(c['sources'])} sources · {c['min_trust']:6} {c['statement'][:90]}")
 
 
+def cmd_decide(a):
+    from ..memory.decisions import render
+    dec = _svc().decisions
+    if a.action == "add":
+        if not a.args:
+            sys.exit('usage: kbos decide add "<title>" --conclusion … [--assume …] [--flips-if …] [--review 30d]')
+        d = dec.record(" ".join(a.args), a.conclusion or "", question=a.question or "", options=a.option or [],
+                       assumptions=a.assume or [], flips_if=a.flips_if or [], review=a.review)
+    elif a.action in ("show", "confirm", "outcome"):
+        if not a.args or (a.action == "outcome" and len(a.args) < 2):
+            sys.exit(f"usage: kbos decide {a.action} <decision-id>" + (' "how it turned out"' if a.action == "outcome" else ""))
+        d = {"show": lambda: dec.get(a.args[0]), "confirm": lambda: dec.confirm(a.args[0]),
+             "outcome": lambda: dec.outcome(a.args[0], " ".join(a.args[1:]))}[a.action]()
+        if d is None:
+            sys.exit("no such decision")
+    else:
+        items = dec.due() if a.due else dec.list(status=a.status)
+        print("\n\n".join(render(d) for d in items) or ("No decisions due for review." if a.due else "No decisions recorded yet."))
+        return
+    print(render(d))
+
+
 def cmd_release(a):
     from ..memory import claims
     conn = _svc().db.conn
@@ -394,7 +416,7 @@ def cmd_dispatch(a):
     with open(a.spec, encoding="utf-8") as f:
         spec = f.read()
     run = create_run(svc, goal=a.goal or spec.splitlines()[0].lstrip("# ").strip(), spec=spec,
-                     persona=a.persona, provider=a.provider, approved=True)
+                     persona=a.persona, provider=a.provider, approved=True, budget_tokens=a.budget)
     print(f"queued {run['id']}  ->  kbos monitor {run['id']}   (needs a running `kbos worker`)")
 
 
@@ -546,6 +568,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("action", nargs="?", default="list", choices=["list", "build", "recheck", "approve", "reject"])
     s.add_argument("id", nargs="?"); s.add_argument("--status"); s.set_defaults(fn=cmd_claims)
 
+    s = sub.add_parser("decide", help="decision records: what you decided, assuming what, what would change it, how it went "
+                                      "(list | add | show | confirm | outcome)")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "add", "show", "confirm", "outcome"])
+    s.add_argument("args", nargs="*", help="add: title · show/confirm: id · outcome: id + what happened")
+    s.add_argument("--conclusion"); s.add_argument("--question")
+    s.add_argument("--option", action="append"); s.add_argument("--assume", action="append", help="a premise it rests on (repeat)")
+    s.add_argument("--flips-if", action="append", help="what would change the decision (repeat)")
+    s.add_argument("--review", help="when to revisit: 30d, 2w, 3m or YYYY-MM-DD")
+    s.add_argument("--due", action="store_true", help="list: only decisions due for review")
+    s.add_argument("--status", choices=["open", "decided", "reviewed"]); s.set_defaults(fn=cmd_decide)
+
     s = sub.add_parser("release", help="versioned releases of approved claims (list | publish | activate V | rollback)")
     s.add_argument("action", nargs="?", default="list", choices=["list", "publish", "activate", "rollback"])
     s.add_argument("version", nargs="?"); s.set_defaults(fn=cmd_release)
@@ -585,7 +618,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("dispatch", help="send a spec to background workers")
     s.add_argument("spec"); s.add_argument("--goal"); s.add_argument("--persona", default="researcher")
-    s.add_argument("--provider"); s.set_defaults(fn=cmd_dispatch)
+    s.add_argument("--provider"); s.add_argument("--budget", type=int, help="token budget for the run (default [runtime] default_budget_tokens)")
+    s.set_defaults(fn=cmd_dispatch)
 
     s = sub.add_parser("monitor", help="watch a run live"); s.add_argument("run_id")
     s.add_argument("--no-follow", action="store_true"); s.set_defaults(fn=cmd_monitor)

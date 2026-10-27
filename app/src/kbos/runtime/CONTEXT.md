@@ -35,6 +35,8 @@ per role (`TaskCtx.model` → the turn loop). Each finished/failed run leaves a 
 - Every model call has a saved manifest; every tool call goes through `ToolRegistry.check`.
 - Browser disconnect never cancels a durable run. `cancel_run` is the only cancel.
 - Deterministic citation failures override the verifier model's verdict.
+- The verifier also checks reasoning: `logic` / `causal` issues fail a report, `assumption` issues alone never do. A passed report
+  gets a "What this rests on" section (conclusion, assumptions, flips_if) saved as a new report version (`scheduler._rests_on`).
 
 ## Verify
 `pytest quality/tests/integration/test_runtime.py quality/tests/integration/test_runs_api.py`

@@ -28,7 +28,10 @@
               "missing_evidence",
               "unsupported_claim",
               "citation",
-              "requirement"
+              "requirement",
+              "logic",
+              "causal",
+              "assumption"
             ]
           },
           "detail": {
@@ -36,6 +39,16 @@
           }
         }
       }
+    },
+    "conclusion": {
+      "type": "string"
+    },
+    "flips_if": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 3
     }
   }
 }

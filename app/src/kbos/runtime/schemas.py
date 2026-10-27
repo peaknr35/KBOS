@@ -13,6 +13,8 @@ from ..paths import CONTRACTS_DIR
 ROLE_SCHEMA = {"director": "spec", "researcher": "evidence", "coder": "evidence", "analyst": "evidence", "writer": "report",
                "verifier": "verification"}
 WORKER_ROLES = ("researcher", "coder", "analyst")
+# verifier issue types: the first four are about evidence, the last three about reasoning ("assumption" never fails a report)
+ISSUE_TYPES = ("missing_evidence", "unsupported_claim", "citation", "requirement", "logic", "causal", "assumption")
 CREW_LINE = re.compile(r"^(?P<label>[\w\-]+)\s*\[(?P<role>\w+)\](?:\s*\(after:\s*(?P<after>[^)]*)\))?\s*:\s*(?P<brief>.+)$")
 
 
@@ -78,10 +80,13 @@ def coerce(role: str, out, goal: str = "") -> dict:
         return {"title": str(out.get("title") or goal[:80] or "Report"), "markdown": str(md) or "(empty report)",
                 "html_artifact_id": out.get("html_artifact_id")}
     if role == "verifier":
-        issues = [i for i in out.get("issues") or [] if isinstance(i, dict) and i.get("type") in
-                  ("missing_evidence", "unsupported_claim", "citation", "requirement")]
+        issues = [{"type": i["type"], "detail": str(i.get("detail") or "")} for i in out.get("issues") or []
+                  if isinstance(i, dict) and i.get("type") in ISSUE_TYPES]
         passed = out.get("passed")
-        return {"passed": bool(passed) if passed is not None else not issues, "issues": issues, "notes": str(out.get("notes") or "")}
+        flips = out.get("flips_if") or []
+        return {"passed": bool(passed) if passed is not None else not issues, "issues": issues, "notes": str(out.get("notes") or ""),
+                "conclusion": str(out.get("conclusion") or ""),
+                "flips_if": [str(f) for f in (flips if isinstance(flips, list) else [flips]) if str(f).strip()][:3]}
     return out
 
 

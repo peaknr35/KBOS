@@ -18,4 +18,11 @@ tools:
   sheet_read:       { requires_approval: false, network: false }
   sheet_write:      { requires_approval: false, network: false }
   sqlite_query:     { requires_approval: false, network: false }
+  # alphaXiv papers (tools/alphaxiv.py, ALPHAXIV_API_KEY): reads are free to call; saving changes your alphaXiv library
+  paper_search:      { requires_approval: false, network: true }
+  paper_read:        { requires_approval: false, network: true }
+  paper_ask:         { requires_approval: false, network: true }
+  paper_code:        { requires_approval: false, network: true }
+  researcher_lookup: { requires_approval: false, network: true }
+  paper_save:        { requires_approval: true,  network: true }
   # app/plugins/ tools take approval from their manifest ("side_effect": true)

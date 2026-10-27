@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -10,6 +11,8 @@ from typing import AsyncIterator
 import httpx
 
 from ..config import ProviderCfg
+
+RATE_LIMIT_WAITS = (10, 30, 60)   # seconds between retries of a 429 reply; most per-minute caps reset within a minute
 
 
 @dataclass
@@ -67,10 +70,15 @@ class Provider(ABC):
 
     # Public API: network failures always surface as ProviderError (never a raw httpx exception).
     async def complete(self, req: ChatRequest) -> Completion:
-        try:
-            return await self._complete(req)
-        except httpx.HTTPError as exc:
-            raise self._unreachable(exc) from exc
+        for wait in (*RATE_LIMIT_WAITS, None):
+            try:
+                return await self._complete(req)
+            except httpx.HTTPError as exc:
+                raise self._unreachable(exc) from exc
+            except ProviderError as exc:
+                if exc.status != 429 or wait is None:  # rate limited (e.g. a free tier's per-minute cap): wait, don't fail the task
+                    raise
+                await asyncio.sleep(wait)
 
     async def stream(self, req: ChatRequest) -> AsyncIterator[Chunk]:
         try:

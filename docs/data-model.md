@@ -10,6 +10,7 @@ Schema source of truth: `app/src/kbos/storage/migrations/*.sql`. This page says 
 | `remote_files` | Telegram storage | `storage_remote/store.py` | migration 0009; one row per stored file (`kind` file/run/db_backup), `chunks` JSON = message id, Telegram file_id, nonce per 19 MiB chunk; `local_state` evicted/local for run archives |
 | `ingest_state` | knowledge | connectors | incremental watermarks (Notion) |
 | `memories`, `memories_fts`, `memory_sources` | personal memory | `memory/__init__.py` | status: active · proposed · conflict · superseded · forgotten · closed; `supersedes` = lineage |
+| `decisions` | personal memory | `memory/decisions.py` | migration 0013; conclusion + assumptions + flips_if + review_on; status open (a run's draft) · decided · reviewed; `lesson_memory_id` = the outcome memory |
 | `skills`, `skill_versions` | skills | `memory.save_skill` | only `approved=1` versions are recalled |
 | `runs` | run records | `runtime/scheduler.py` | status + stage + budget/tokens/cost + repairs |
 | `tasks` | run records | `runtime/scheduler.py` | lease_owner/lease_expires_at/heartbeat_at; question/answer for awaiting_input |

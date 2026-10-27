@@ -7,4 +7,5 @@ decides the stage and output schema; the persona decides voice, focus, model, an
 - Built-ins (`builtin: true`): director, researcher, writer, verifier. Edit freely; don't delete.
 - Custom: any other file, e.g. `academic-researcher.yaml`. Pick it per run (`kbos dispatch spec.md --persona academic-researcher`
   or the persona dropdown in the dashboard). The Agents screen writes files here.
+- `alphaxiv-researcher.yaml`: research-paper worker on alphaXiv (`paper_*` tools); needs `ALPHAXIV_API_KEY` in `.env`.
 - `allowed_tools` is checked again by Python against `../policies/permissions.yaml` and the privacy level.

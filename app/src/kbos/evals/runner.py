@@ -17,7 +17,7 @@ import yaml
 from ..paths import EVAL_CASES_DIR
 from ..services import Services
 from ..storage import new_id, now, rows, tx
-from .graders import grade
+from .graders import grade, verdict
 
 CASES_DIR = EVAL_CASES_DIR
 
@@ -111,7 +111,26 @@ async def _run_case(case: dict, sb: Services) -> dict:
         result = {"status": scheduler.get_run(sb, run["id"])["status"], "reclaimed": reclaimed}
     else:
         raise ValueError(f"unknown case type {kind}")
+    if case.get("verdict"):
+        result["verdict"] = verdict(result.get("text", ""), case["verdict"])
     return result
+
+
+def _variant(case: dict, v: dict) -> dict:
+    """A premise-flip variant: same case, with its own setup and/or input fields swapped in."""
+    return {**case, "setup": v.get("setup", case.get("setup")), "input": {**case["input"], **(v.get("input") or {})}}
+
+
+async def _run_isolated(case: dict, svc: Services, provider: str | None) -> dict:
+    """One case (or variant) against its own fresh temporary database."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:   # Windows: a lingering handle on eval.sqlite must not fail the run
+        sb = _sandbox(svc, Path(tmp), provider)
+        if case.get("judge") is False:      # the case tests something else; the judge must not decide it
+            sb.settings.judge.enabled = False
+        try:
+            return await _run_case(case, sb)
+        finally:
+            sb.db.close()
 
 
 async def run_evals(svc: Services, label: str = "", provider: str | None = None, only: str | None = None) -> dict:
@@ -121,20 +140,19 @@ async def run_evals(svc: Services, label: str = "", provider: str | None = None,
     model = svc.settings.providers[prov].model if prov in svc.settings.providers else ""
     results = []
     for case in cases:
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:   # Windows: a lingering handle on eval.sqlite must not fail the run
-            sb = _sandbox(svc, Path(tmp), provider)
-            if case.get("judge") is False:      # the case tests something else; the judge must not decide it
-                sb.settings.judge.enabled = False
-            start = time.perf_counter()
-            try:
-                res = await _run_case(case, sb)
-                checks = grade(case.get("expect", {}), res)
-                err = None
-            except Exception as exc:  # noqa: BLE001 - a crashing case is a failing case
-                res, checks, err = {}, [{"grader": "ran", "passed": False, "detail": str(exc)[:300]}], str(exc)
-            finally:
-                sb.db.close()
-            latency = int((time.perf_counter() - start) * 1000)
+        start = time.perf_counter()
+        try:
+            res = await _run_isolated(case, svc, provider)
+            checks = grade(case.get("expect", {}), res)
+            for v in case.get("variants") or []:   # change one premise (or only the wording) and compare with the base answer
+                vres = await _run_isolated(_variant(case, v), svc, provider)
+                res["tokens"] = res.get("tokens", 0) + vres.get("tokens", 0)
+                res["cost_usd"] = (res.get("cost_usd") or 0.0) + (vres.get("cost_usd") or 0.0)
+                checks += [{**c, "grader": f"{v['name']}:{c['grader']}"} for c in grade(v.get("expect", {}), vres, base=res)]
+            err = None
+        except Exception as exc:  # noqa: BLE001 - a crashing case is a failing case
+            res, checks, err = {}, [{"grader": "ran", "passed": False, "detail": str(exc)[:300]}], str(exc)
+        latency = int((time.perf_counter() - start) * 1000)
         passed = all(c["passed"] for c in checks) and bool(checks)
         results.append({"case_id": case["id"], "area": case.get("area", ""), "passed": passed,
                         "score": round(sum(c["passed"] for c in checks) / max(1, len(checks)), 3), "latency_ms": latency,

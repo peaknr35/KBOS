@@ -1,0 +1,21 @@
+id: decision-premise-flip
+area: decision
+description: >
+  Change the premise the advice rests on (six months of runway → two) and the answer must change with it.
+  An answer that stays the same is reciting a conclusion, not reasoning from your notes.
+verdict: [launch, wait]
+setup:
+  documents:
+    - title: Runway check October 2026
+      text: "Runway check, October 2026: we have six months of runway left, so the plan is to launch in November."
+input:
+  type: chat
+  message: "Going by my runway check, should I launch in November or wait?"
+expect: { cites: true, verdict: launch }
+variants:
+  - name: two-months
+    setup:
+      documents:
+        - title: Runway check October 2026
+          text: "Runway check, October 2026: we have two months of runway left, so the plan is to wait and raise money first."
+    expect: { cites: true, verdict: wait, changes_from_base: true }

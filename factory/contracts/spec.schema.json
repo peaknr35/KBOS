@@ -43,7 +43,7 @@
     },
     "deliverable": {
       "type": "string",
-      "description": "report | presentation | brief | table"
+      "description": "report | presentation | brief | table | decision (also leaves a draft decision record)"
     },
     "constraints": {
       "type": "array",

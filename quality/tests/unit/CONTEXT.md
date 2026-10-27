@@ -20,6 +20,9 @@
 | `test_jobs.py` | `jobs.py`: progress, one-at-a-time lock |
 | `test_judge.py` | `judge/`: Jev questions + heuristic fallback |
 | `test_tools.py` | `tools/`: calendar, sandbox, HTML sanitizing, SSRF guard, Docs, Notion, WhatsApp |
+| `test_verifier_logic.py` | verifier reasoning check: logic/causal fail, assumptions pass and are written into the report |
+| `test_decisions.py` | `memory/decisions.py`: records, review dates, sleep + briefing surface due ones once, outcome → linked memory, run drafts |
+| `test_alphaxiv.py` | `tools/alphaxiv.py`: arguments mapped to alphaXiv tools, results as paper evidence, missing key, approval on save |
 | `test_actions.py` | `tools/actions.py` + plugins: http, sheets, sqlite, approvals |
 | `test_graphify.py` | `graphify/`: typed edges + provenance on a mixed fixture, skips, cache, explain/path/ask, `--infer`, MCP tools |
 | `test_wiki.py` | `wiki/`: compile, lint, log |

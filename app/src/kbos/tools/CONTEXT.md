@@ -17,6 +17,7 @@ plus the registry that decides whether a given agent may call them.
 | `calendar.py` | local calendar + iCal feeds + optional Google; idempotent `create_event` |
 | `sandbox.py` | client for the `app/sandbox/` container |
 | `html_artifact.py` | single-file HTML artifacts (external scripts/styles stripped; served with a sandbox CSP) |
+| `alphaxiv.py` | MCP client for the alphaXiv paper corpus: `paper_search`, `paper_read`, `paper_ask`, `paper_code`, `researcher_lookup`, `paper_save` (approval); Bearer key `ALPHAXIV_API_KEY` |
 | `gdocs.py` | report → Google Doc (Drive upload with conversion) or downloadable HTML |
 
 ## Add a tool

@@ -166,6 +166,13 @@ def _actions_check(name: str):
     return check
 
 
+def _alphaxiv(name: str):
+    async def call(svc, args, ctx):
+        from . import alphaxiv
+        return await getattr(alphaxiv, name)(svc, args, ctx)
+    return call
+
+
 def build_registry(svc) -> ToolRegistry:
     perms = _load_permissions()
     reg = ToolRegistry(privacy_level=svc.settings.privacy.level, public=svc.settings.public)
@@ -192,6 +199,19 @@ def build_registry(svc) -> ToolRegistry:
         Tool("sqlite_query", "query a SQLite database in the run workspace (default work.sqlite)", {"sql": "one statement",
              "params": "optional list", "db": "optional file name"}, _actions("sqlite_query"),
              approval_if=_actions_check("sqlite_needs_approval")),
+        # alphaXiv research corpus (tools/alphaxiv.py; needs ALPHAXIV_API_KEY in .env)
+        Tool("paper_search", "find 5-15 research papers on a topic (alphaXiv)", {"question": "what papers you want",
+             "keywords": "3-4 terms", "published_after": "optional YYYY-MM-DD"}, _alphaxiv("paper_search"), network=True),
+        Tool("paper_read", "read a paper's summary report, or its full text (alphaXiv)", {"url": "arXiv or alphaXiv URL",
+             "full_text": "optional bool"}, _alphaxiv("paper_read"), network=True),
+        Tool("paper_ask", "get the pages of one paper that answer your questions, with page numbers (alphaXiv)",
+             {"paper": "arXiv id, URL or title", "queries": "list of questions (batch them)"}, _alphaxiv("paper_ask"), network=True),
+        Tool("paper_code", "read files from a paper's GitHub repository (alphaXiv)", {"github_url": "repo URL",
+             "path": "file or folder ('/' = tree)"}, _alphaxiv("paper_code"), network=True),
+        Tool("researcher_lookup", "profiles of researchers by name, or find researchers on a topic (alphaXiv)",
+             {"researchers": "optional list of names", "topic": "optional subject"}, _alphaxiv("researcher_lookup"), network=True),
+        Tool("paper_save", "save papers to the user's alphaXiv library", {"papers": "list of arXiv ids or URLs",
+             "folder_id": "optional (default: Want to read)"}, _alphaxiv("paper_save"), requires_approval=True, network=True),
     ]
     for t in specs:
         p = perms.get(t.name, {})

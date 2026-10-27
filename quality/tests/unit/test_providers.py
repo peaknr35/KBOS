@@ -137,3 +137,17 @@ async def test_stub_abstains_without_evidence(settings):
     p = get_provider(settings, "stub")
     out = await p.complete(ChatRequest(messages=[{"role": "user", "content": "q"}], system="<evidence>\n</evidence>"))
     assert "don't have enough information" in out.text
+
+
+async def test_rate_limit_waits_and_retries_instead_of_failing(settings, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-aaaaaaaaaaaaaaaaaaaa")   # conftest makes the waits 0
+    replies = [httpx.Response(429, json={"error": {"message": "quota"}}),
+               httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}], "usage": {}})]
+    rec = Recorder(lambda r: replies.pop(0))
+    assert (await get_provider(settings, "openai", transport=rec.transport).complete(REQ)).text == "ok"
+    assert len(rec.requests) == 2
+
+    always = Recorder(lambda r: httpx.Response(429, json={"error": {"message": "quota"}}))
+    with pytest.raises(ProviderError) as e:
+        await get_provider(settings, "openai", transport=always.transport).complete(REQ)
+    assert e.value.status == 429 and len(always.requests) == 3   # gives up after the last wait

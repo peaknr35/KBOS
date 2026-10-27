@@ -29,6 +29,13 @@ def _no_real_secrets(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_rate_limit_waits(monkeypatch):
+    """A mocked 429 retries at once (real use waits seconds between tries)."""
+    from kbos.providers import base
+    monkeypatch.setattr(base, "RATE_LIMIT_WAITS", (0, 0))
+
+
+@pytest.fixture(autouse=True)
 def _no_real_network(monkeypatch):
     """Belt and braces: any HTTP request without a mock transport fails loudly instead of reaching the internet."""
     import httpx

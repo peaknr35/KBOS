@@ -284,7 +284,8 @@ def _advance(svc, run_id: str, task: dict, output: dict) -> None:
             plan_tasks(svc, run_id, output["spec_md"])
     elif task["role"] == "verifier":
         if output["passed"]:
-            report = svc.artifacts.latest(run_id, "report")
+            report = _rests_on(svc, run_id, output) or svc.artifacts.latest(run_id, "report")
+            _draft_decision(svc, run, output)
             _finish_run(svc, run_id, "done", "Final report ready", None)
             svc.events.emit(run_id, "artifact", "Final report", stage="final_report", data={"artifact_id": report["id"] if report else None, "kind": "report"})
         elif run["repairs"] < s.max_repairs:
@@ -294,6 +295,42 @@ def _advance(svc, run_id: str, task: dict, output: dict) -> None:
                                 (new_id("apr"), run_id, task["id"], "accept_report", json.dumps({"issues": output["issues"]}), now()))
             svc.events.emit(run_id, "question", "The verifier still found issues after a repair. Accept the report anyway? (yes / no)",
                             stage="verifying", data={"kind": "accept_report", "issues": output["issues"]})
+
+
+def _rests_on(svc, run_id: str, verification: dict) -> dict | None:
+    """A passed report gets its reasoning made inspectable: the conclusion, the assumptions it needs, and what would flip
+    it (from the verifier's logic check). Saved as a new report version, so the old one stays as written."""
+    assumptions = [i["detail"] for i in verification.get("issues", []) if i["type"] == "assumption"]
+    flips = verification.get("flips_if") or []
+    if not (assumptions or flips):
+        return None
+    latest = svc.artifacts.latest(run_id, "report")
+    if not latest:
+        return None
+    report = svc.artifacts.read_json(latest["id"])
+    lines = ["## What this rests on"]
+    if verification.get("conclusion"):
+        lines.append(f"**Conclusion:** {verification['conclusion']}")
+    lines += [f"- Assumes: {a}" for a in assumptions] + [f"- Would change if: {f}" for f in flips]
+    body, sep, sources = report["markdown"].partition("\n## Sources")
+    report["markdown"] = body.rstrip() + "\n\n" + "\n".join(lines) + "\n" + (sep + sources if sep else "")
+    return svc.artifacts.save(run_id, latest["task_id"], "report", latest["title"], report)
+
+
+def _draft_decision(svc, run: dict, verification: dict) -> None:
+    """A run whose deliverable is a decision leaves a draft decision record (decided_by kbos) for you to confirm."""
+    spec = parse_spec(run.get("spec") or "")
+    if spec.get("deliverable", "").strip().lower() != "decision":
+        return
+    try:
+        d = svc.decisions.record(spec["title"], verification.get("conclusion", ""), question=spec.get("objective", ""),
+                                 assumptions=[i["detail"] for i in verification.get("issues", []) if i["type"] == "assumption"],
+                                 flips_if=verification.get("flips_if") or [], evidence_ids=[run["id"]], decided_by="kbos",
+                                 review="30d", run_id=run["id"])
+    except Exception:  # noqa: BLE001 - a draft must never break finishing the run (e.g. database before migration 0013)
+        return
+    svc.events.emit(run["id"], "status", f"Draft decision {d['id']} saved: confirm it with `kbos decide confirm {d['id']}`",
+                    data={"decision_id": d["id"]})
 
 
 def _repair(svc, run: dict, verifier_task: dict, issues: list[dict]) -> None:

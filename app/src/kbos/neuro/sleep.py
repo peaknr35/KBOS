@@ -12,9 +12,10 @@ import asyncio
 import hashlib
 import json
 import re
+import sqlite3
 import time
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import combinations
 
 from ..storage import activity, now, rows
@@ -131,7 +132,19 @@ async def consolidate(svc, use_llm: bool | None = None) -> dict:
                            f"“{m['content'][:160]}” has been open for {days} days. Close it, research it, or break it down.",
                            [m["id"]], f"{m['id']}-{days // 7}"):
                     insights += 1
-        job.progress(4, current="themes + stale threads", force=True)
+        try:                                           # decisions due for review (memory/decisions.py)
+            due = svc.decisions.due()
+        except sqlite3.OperationalError:               # database from before migration 0013
+            due = []
+        for d in due:
+            ids = [d["lesson_memory_id"]] if d.get("lesson_memory_id") else []
+            if insight(conn, "decision", f"Decision due for review: {d['title'][:80]}",
+                       f"You decided “{d['conclusion'][:160] or d['title']}”"
+                       + (f", assuming {'; '.join(d['assumptions'])[:200]}" if d["assumptions"] else "")
+                       + f". How did it turn out? Record it with `kbos decide outcome {d['id']} \"…\"`.",
+                       ids, f"{d['id']}-{date.today().isocalendar()[1]}"):
+                insights += 1
+        job.progress(4, current="themes + stale threads + due decisions", force=True)
 
         if use_llm and len(mems) >= 5:                 # 5. optional cheap-model synthesis
             insights += await _synthesis(svc, mems, counts, by_id)

@@ -83,6 +83,17 @@ async def test_budget_exhaustion_finishes_gracefully(services):
     assert scheduler.get_run(services, run["id"])["status"] == "done"
 
 
+async def test_research_workers_leave_budget_for_the_writer(services):
+    seed(services)
+    run = scheduler.create_run(services, "Summarize quantum error correction", spec="# Q\n\n## Research questions\n- q", approved=True,
+                               budget_tokens=10000)
+    services.db.conn.execute("UPDATE runs SET tokens_used=8000 WHERE id=?", (run["id"],))   # 2,000 left: inside the 30% reserve
+    await drain(services)
+    tasks = {t["role"]: t["id"] for t in scheduler.run_detail(services, run["id"])["tasks"]}
+    steps = {e.get("task_id") for e in services.events.since(run["id"]) if e["type"] == "step"}
+    assert tasks["researcher"] not in steps and tasks["writer"] in steps    # the researcher stopped; the writer still wrote
+
+
 class Scripted(Provider):
     """Replies with a fixed sequence of JSON actions."""
     replies: list[str] = []

@@ -12,9 +12,10 @@ import re
 from ..context import compile_context
 from ..providers import ChatRequest
 from .ctx import NeedsInput, TaskCtx
-from .schemas import coerce, validate
+from .schemas import WORKER_ROLES, coerce, validate
 
 JSON_OBJ = re.compile(r"\{.*\}", re.S)
+WRITE_RESERVE = 0.3   # share of a run's token budget kept back from research workers for the writer + verifier
 
 
 def parse_action(text: str) -> dict | None:
@@ -74,9 +75,11 @@ async def run_turn_loop(ctx: TaskCtx, task_text: str, output_shape: str, memory_
             state["observations"].append({"label": "User answered your question", "content": answer})
 
     final = None
+    # workers stop while some budget is left, so the writer and verifier always get to run
+    reserve = int((ctx.run.get("budget_tokens") or 0) * WRITE_RESERVE) if ctx.role in WORKER_ROLES else 0
     while state["step"] < max_steps:
         step = state["step"] + 1
-        if ctx.budget_left() <= 0:
+        if ctx.budget_left() <= reserve:
             ctx.emit("status", "Budget exhausted — finishing with what I have")
             break
         last = step == max_steps

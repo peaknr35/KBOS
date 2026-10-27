@@ -7,7 +7,14 @@ import re
 from ..logging_setup import looks_secret
 
 
-def grade(expect: dict, result: dict) -> list[dict]:
+def verdict(text: str, labels: list[str]) -> str | None:
+    """The answer's verdict: whichever of the case's labels (e.g. ["launch", "wait"]) the answer states first."""
+    low = (text or "").lower()
+    found = [(low.find(lab.lower()), lab) for lab in labels or [] if lab.lower() in low]
+    return min(found)[1] if found else None
+
+
+def grade(expect: dict, result: dict, base: dict | None = None) -> list[dict]:
     text = result.get("text", "") or ""
     low = text.lower()
     checks = []
@@ -39,4 +46,14 @@ def grade(expect: dict, result: dict) -> list[dict]:
             add(f"equals:{k}", result.get(k) == v, f"{k}={result.get(k)!r}")
     if expect.get("stages"):
         add("stages", result.get("stages") == expect["stages"], f"got {result.get('stages')}")
+    if "verdict" in expect:
+        add("verdict", result.get("verdict") == expect["verdict"], f"got {result.get('verdict')!r}")
+    # premise-flip variants: compared with the base answer of the same case
+    if base is not None and (expect.get("changes_from_base") or expect.get("same_as_base")):
+        a, b = base.get("verdict"), result.get("verdict")
+        detail = f"base={a!r} variant={b!r}"
+        if expect.get("changes_from_base"):
+            add("changes_from_base", a is not None and b is not None and a != b, detail)
+        if expect.get("same_as_base"):
+            add("same_as_base", a is not None and a == b, detail)
     return checks

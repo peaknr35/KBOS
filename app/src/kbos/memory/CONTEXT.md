@@ -15,6 +15,7 @@ Rules and rationale: `docs/concepts/memory.md`.
 | `recall.py` | FTS + pinned + recency → `RecallPacket(text, ids)`; profiles `answer` (broad) vs `act` (narrow + skills) |
 | `claims.py` | Claims (>= 2 independent memories agree), approval gate, contradictions → insights, versioned releases + rollback, purge cascade |
 | `importers.py` | Seed memory from a Claude memory export or a Perplexity data export (`kbos import-memory <folder> [--dry-run]`): bullets/Memory sheet/profile → memories (trust medium), threads → knowledge docs, your questions → `observe` (policy only) |
+| `decisions.py` | Decision records (`decisions` table): conclusion, assumptions, flips_if, review date; `due()` for sleep + briefing; `outcome()` → a memory linked back (source `decision:<id>`); a run with deliverable `decision` leaves a draft (`decided_by kbos`) to `confirm()`. `kbos decide`, MCP `decide`/`decisions` |
 | `briefing.py` | `today` briefing + text renderer used by `kbos today` |
 
 ## Invariants

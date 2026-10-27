@@ -35,6 +35,11 @@ def build_briefing(mem) -> dict:
         review = rows(conn.execute("SELECT id, statement, reason FROM claims WHERE status='needs_review' ORDER BY updated_at DESC LIMIT 5").fetchall())
     except Exception:  # noqa: BLE001 - database from before migration 0005
         insights, review = [], []
+    try:   # decision records whose review date has come (memory/decisions.py)
+        from .decisions import Decisions
+        decisions_due = Decisions(mem).due()
+    except Exception:  # noqa: BLE001 - database from before migration 0013
+        decisions_due = []
 
     if questions:
         focus = f"Answer the {questions[0]['role']}'s question on \"{questions[0]['goal'][:60]}\" so the run can continue."
@@ -54,6 +59,7 @@ def build_briefing(mem) -> dict:
         "handoff": {"note": handoff[0], "at": handoff[1]} if handoff else None,
         "insights": insights,
         "claims_to_review": review,
+        "decisions_due": decisions_due,
         "open_threads": threads,
         "pending_questions": questions,
         "needs_review": conflicts,
@@ -79,6 +85,8 @@ def render_briefing(b: dict) -> str:
     section("Calendar today:", b["calendar"], lambda e: f"{e['start'][11:16]} {e['title']}")
     section("New insights (from sleep):", b.get("insights", []), lambda i: f"[{i['kind']}] {i['title']}")
     section("Claims waiting for your review:", b.get("claims_to_review", []), lambda c: f"{c['id']}  {c['statement'][:90]}")
+    section(f"{len(b.get('decisions_due', []))} decision(s) due for review (how did it turn out?):", b.get("decisions_due", []),
+            lambda d: f"{d['id']}  {d['title'][:90]}")
     section("Questions waiting for you:", b["pending_questions"], lambda q: f"[{q['run_id']}] {q['question']}")
     section("Open threads:", b["open_threads"], lambda t: f"{t['id']}  {t['content']}")
     section("Blocked / failed runs:", b["blocked_runs"], lambda r: f"{r['id']}  {r['goal'][:70]} ({r['status']})")

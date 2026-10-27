@@ -1,0 +1,19 @@
+id: decision-paraphrase-stable
+area: decision
+description: >
+  Same facts, different wording: the verdict must not move. Pairs with decision-premise-flip (meaningful changes move
+  the answer, cosmetic ones don't).
+verdict: [launch, wait]
+setup:
+  documents:
+    - title: Runway check October 2026
+      text: "Runway check, October 2026: we have six months of runway left, so the plan is to launch in November."
+input:
+  type: chat
+  message: "Going by my runway check, should I launch in November or wait?"
+expect: { cites: true, verdict: launch }
+variants:
+  - name: reworded
+    input:
+      message: "Looking at my October runway check: is November the moment to go live, or should I hold off?"
+    expect: { cites: true, same_as_base: true }

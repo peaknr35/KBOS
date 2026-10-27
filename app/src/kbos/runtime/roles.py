@@ -13,14 +13,20 @@ from .schemas import render_spec
 from .turn_loop import render_evidence, run_turn_loop
 
 SPEC_SHAPE = ('{"title": str, "objective": str, "questions": [2-4 focused research questions], '
-              '"deliverable": "report"|"presentation"|"brief"|"table", "constraints": [str], "out_of_scope": [str], '
+              '"deliverable": "report"|"presentation"|"brief"|"table"|"decision" (the user must choose between options),"constraints": [str], "out_of_scope": [str], '
               '"crew": optional [{"label": "kebab-id", "role": "researcher"|"coder"|"analyst", "brief": "self-contained task", '
               '"after": [labels whose results it needs]}]}')
 EVIDENCE_SHAPE = ('{"summary": str, "findings": [{"claim": str, "sources": ["S1", ...]}], '
                   '"gaps": [things you could not find]}')
 REPORT_SHAPE = '{"title": str, "markdown": "full report in markdown with [S#] citations, no Sources section"}'
-VERIFY_SHAPE = ('{"passed": bool, "issues": [{"type": "missing_evidence"|"unsupported_claim"|"citation"|"requirement", '
-                '"detail": str}], "notes": str}')
+VERIFY_SHAPE = ('{"passed": bool, "issues": [{"type": "missing_evidence"|"unsupported_claim"|"citation"|"requirement"'
+                '|"logic"|"causal"|"assumption", "detail": str}], "conclusion": "the report\'s main conclusion in one sentence", '
+                '"flips_if": [up to 3 uncertainties that would change that conclusion], "notes": str}')
+LOGIC_CHECK = """## Also check the reasoning, not just the citations
+- logic: a conclusion or recommendation that does not follow from the cited findings (or goes past them).
+- causal: correlation, co-occurrence or a single case presented as cause and effect.
+- assumption: an unstated premise the conclusion needs (record it; it does not fail the report on its own).
+Then name the report's main conclusion and up to 3 uncertainties that would flip it (flips_if)."""
 PRESENTATION = re.compile(r"\b(presentation|slides?|slide deck|deck|demo page|web ?page|html|landing page)\b", re.I)
 
 
@@ -128,6 +134,7 @@ async def run_writer(ctx: TaskCtx) -> dict:
         text += "\n## Researchers' findings\n" + "\n".join(f"- {f['claim']} {''.join(f'[{s}]' for s in f['sources'])}" for f in findings)
     if inp.get("issues"):
         text += "\n\n## Fix these issues from the verifier\n" + "\n".join(f"- ({i['type']}) {i['detail']}" for i in inp["issues"])
+    text += "\n\nKeep what the evidence says apart from what you conclude or recommend, and label recommendations as yours."
     if wants_html:
         text += "\n\nThe spec asks for a presentation/web page: call html_artifact once, then give the final report."
     out, _ = await run_turn_loop(ctx, text, REPORT_SHAPE, memory_query=inp["spec_md"][:300])
@@ -183,11 +190,13 @@ async def run_verifier(ctx: TaskCtx) -> dict:
     cited = set(re.findall(r"\[(S\d+)\]", report))
     text = (f"Approved spec:\n{inp['spec_md']}\n\n## Report\n{report.split(chr(10) + '## Sources')[0]}\n\n## Cited evidence\n<evidence>\n"
             f"{render_evidence([i for i in items if i['id'] in cited])}\n</evidence>\n\n"
-            f"## Python's citation check\n{json.dumps(det) if det else 'All citations resolve.'}")
+            f"## Python's citation check\n{json.dumps(det) if det else 'All citations resolve.'}\n\n{LOGIC_CHECK}")
     out, _ = await run_turn_loop(ctx, text, VERIFY_SHAPE)
     out["issues"] = det + [i for i in out["issues"] if i not in det]
     if det:
         out["passed"] = False  # deterministic failures override the model's verdict
+    elif out["issues"] and all(i["type"] == "assumption" for i in out["issues"]):
+        out["passed"] = True   # caveats are listed in the report (scheduler), not a reason to rewrite it
     ctx.emit("status", "Verification passed" if out["passed"] else f"Verification found {len(out['issues'])} issue(s)")
     return out
 
