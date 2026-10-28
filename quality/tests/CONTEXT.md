@@ -12,7 +12,8 @@ Run all: `.venv/Scripts/python -m pytest -q` (Windows) or `make test`. No networ
 | `unit/test_memory.py` | admission policy, Memory Echo, conflicts, corrections + lineage, recall profiles/budget, today |
 | `unit/test_tools.py` | calendar idempotency, sandbox client, HTML sanitizing, SSRF guard, Docs export, Notion, WhatsApp |
 | `integration/test_chat_api.py` | cited chat over SSE, abstention, archive, public mode stores nothing |
-| `integration/test_runtime.py` | full run, spec approval, dead-worker recovery, budget, tool gates + approvals, cancel, stateless stream |
+| `integration/test_board_flow.py` | shared board end to end, board tokens, WhatsApp capture |
+| `integration/test_runtime.py` | full run, spec approval, dead-worker recovery, budget, tool gates + approvals, cancel, stateless stream, rubrics, revise |
 | `integration/test_runs_api.py` | runs API, SSE replay, HTML CSP, research stream (BYOK), compare, brainstorm |
 | `integration/test_cli.py` | terminal first path + dispatch/worker/monitor |
 

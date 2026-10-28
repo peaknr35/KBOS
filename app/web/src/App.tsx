@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BookOpenText, Bot, Brain, CalendarCheck, Columns3, FlaskConical, FolderLock, FlaskRound, Library, MessageSquare, Settings as Cog, Users, X } from "lucide-react";
+import { Activity, BookOpenText, Bot, Brain, CalendarCheck, Columns3, FlaskConical, FolderKanban, FolderLock, FlaskRound, Library, MessageSquare, Settings as Cog, Users, X } from "lucide-react";
 import { api, loadConfig } from "./lib/api";
 import { useSettings } from "./store/settings";
 import { Toasts } from "./components/ui";
@@ -24,11 +24,13 @@ import { Agents } from "./screens/Agents";
 import { Evals } from "./screens/Evals";
 import { Settings } from "./screens/Settings";
 import { Files } from "./screens/Files";
+import { Board } from "./screens/Board";
 
 // Each nav item is tied to the brain region it lives in (hover shows it; the region lights up).
 const NAV = [
   { to: "/", label: "Ask", icon: MessageSquare, region: "broca" },
   { to: "/research", label: "Research", icon: FlaskConical, region: "prefrontal" },
+  { to: "/board", label: "Board", icon: FolderKanban, region: "prefrontal", personal: true, boardBadge: true },
   { to: "/workers", label: "Workers", icon: Users, region: "cerebellum", personal: true, badge: true },
   { to: "/today", label: "Today", icon: CalendarCheck, region: "prefrontal", personal: true },
   { to: "/knowledge", label: "Knowledge", icon: Library, region: "temporal", personal: true },
@@ -45,6 +47,7 @@ export function App() {
   const { config, apiToken, serverUrl } = useSettings();
   const [err, setErr] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(0);
+  const [boardWaiting, setBoardWaiting] = useState(0);
   const loc = useLocation();
   const nav = useNavigate();
   const select = useBrainUI((s) => s.select);
@@ -79,7 +82,10 @@ export function App() {
   }, [home]); // eslint-disable-line
   useEffect(() => {
     if (!personal || !config) return;
-    const poll = () => api<any[]>("/api/workers").then((t) => setWaiting(t.filter((x) => x.status === "awaiting_input").length)).catch(() => {});
+    const poll = () => {
+      api<any[]>("/api/workers").then((t) => setWaiting(t.filter((x) => x.status === "awaiting_input").length)).catch(() => {});
+      api<{ waiting_on_you: number }>("/api/board?status=waiting").then((b) => setBoardWaiting(b.waiting_on_you)).catch(() => {});
+    };
     poll();
     const t = setInterval(poll, 5000);
     return () => clearInterval(t);
@@ -95,6 +101,7 @@ export function App() {
           <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => `rail-link ${isActive ? "active" : ""}`} data-tip={n.label}>
             <n.icon size={19} />
             {"badge" in n && waiting > 0 && <span className="rail-badge">{waiting}</span>}
+            {"boardBadge" in n && boardWaiting > 0 && <span className="rail-badge">{boardWaiting}</span>}
             {"jobs" in n && runningJobs > 0 && <span className="rail-badge rail-badge-jobs">{runningJobs}</span>}
           </NavLink>
         ))}
@@ -136,6 +143,7 @@ export function App() {
           <Routes>
             <Route path="/research" element={<Research />} />
             <Route path="/compare" element={<Compare />} />
+            <Route path="/board" element={<Board />} />
             <Route path="/workers" element={<Workers />} />
             <Route path="/today" element={<Today />} />
             <Route path="/knowledge" element={<Knowledge />} />

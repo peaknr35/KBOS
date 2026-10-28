@@ -76,7 +76,8 @@ class Provider(ABC):
             except httpx.HTTPError as exc:
                 raise self._unreachable(exc) from exc
             except ProviderError as exc:
-                if exc.status != 429 or wait is None:  # rate limited (e.g. a free tier's per-minute cap): wait, don't fail the task
+                # rate limited (e.g. a free tier's per-minute cap): wait, don't fail the task. A daily cap won't lift in a minute.
+                if exc.status != 429 or wait is None or "per day" in str(exc).lower():
                     raise
                 await asyncio.sleep(wait)
 

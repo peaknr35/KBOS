@@ -32,5 +32,7 @@ to report status, scan these files; don't keep a separate table.
 | `M16-public-icm` | public-ready structure, docs, setup, connect any LLM |
 | `M17-graphify` | project folder → queryable knowledge graph (`kbos graphify`, `kbos graph`, MCP `graph_*`) |
 | `M18-decision-layer` | verifier reasoning check, decision records (`kbos decide`, MCP `decide`), premise-flip evals |
+| `M20-shared-board` | the shared board: people + agents, agent-ready + Next → run, comment → revise, `board_add`/`board_claim`, board tokens, WhatsApp capture |
+| `M19-second-brain-practices` | dispatch gate (`**Done when:**`), rubrics (`kbos grade`, `**Rubrics:**`, publish-safety hold), `kbos revise`, recap deliverable |
 
 The first full path (import → ask → cited answer → remember → `kbos today`) has worked since M3.

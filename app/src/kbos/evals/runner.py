@@ -82,7 +82,7 @@ async def _run_case(case: dict, sb: Services) -> dict:
     elif kind == "research":
         from ..runtime.research import research_stream
         stages, final, tokens = [], {}, 0
-        async for ev in research_stream(sb, inp["message"], budget_tokens=inp.get("budget_tokens", 60000)):
+        async for ev in research_stream(sb, inp["message"], budget_tokens=inp.get("budget_tokens", 60000), spec_md=inp.get("spec", "")):
             if ev["type"] == "stage":
                 stages.append(ev["stage"])
             elif ev["type"] == "final_report":
@@ -95,6 +95,10 @@ async def _run_case(case: dict, sb: Services) -> dict:
         cited = set(re.findall(r"\[(S\d+)\]", md))
         result = {"text": md, "stages": list(dict.fromkeys(stages)), "citations": sorted(cited),
                   "valid_citations": cited <= {s["id"] for s in final.get("sources", [])}, "tokens": tokens}
+    elif kind == "board":
+        from ..board import AGENT_READY
+        card = sb.board.add(inp["title"], brief=inp.get("brief", ""), done_when=inp.get("done_when", ""), labels=[AGENT_READY], status="next")
+        result = {"status": card["status"], "started": bool(card["run_id"]), "text": card["comments"][-1]["body"]}
     elif kind == "calendar_create_twice":
         from ..tools.calendar import create_event
         for _ in range(2):

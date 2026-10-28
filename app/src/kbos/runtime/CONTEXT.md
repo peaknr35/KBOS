@@ -6,7 +6,7 @@ Rules and rationale: `docs/runtime.md`. Stage contracts: `factory/workflows/deep
 
 ## Start here
 - `scheduler.py` — create/plan runs, claim tasks with leases, execute, advance (approval → research → write → verify →
-  repair/blocked/done), answer, cancel, retry, workers board.
+  repair/blocked/done), answer (feedback on a held report → revise), `revise_run`, cancel, retry, workers board.
 - `turn_loop.py` — the visible loop: compile context → one JSON action → validate → (approve) → execute → checkpoint.
 
 ## File map
@@ -14,7 +14,8 @@ Rules and rationale: `docs/runtime.md`. Stage contracts: `factory/workflows/deep
 |---|---|
 | `ctx.py` | `TaskCtx` (durable vs ephemeral backing), `NeedsInput` |
 | `roles.py` | director / researcher / coder / analyst / writer / verifier task text + post-checks; `merge_evidence`; dependent workers start from teammates' evidence (`_with_teammates`) |
-| `schemas.py` | validate against `factory/contracts/`, coerce near-misses, spec markdown ⇄ dict |
+| `schemas.py` | validate against `factory/contracts/`, coerce near-misses, spec markdown ⇄ dict (`**Done when:**`, `**Rubrics:**`), `delegatable()` dispatch gate |
+| `rubrics.py` | `factory/rubrics/*.md` as grading specs: `kbos grade`, the verifier's rubric block, publish-safety `hold` |
 | `personas.py` | load/save `factory/config/agents/*.yaml` |
 | `worker.py` | `kbos worker`: claim ≤ max_parallel, heartbeat, stop on cancel |
 | `research.py` | stateless `research_stream` (public mode, Cloud Run) using the same roles |

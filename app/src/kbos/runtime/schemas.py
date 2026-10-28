@@ -61,7 +61,11 @@ def coerce(role: str, out, goal: str = "") -> dict:
         qs = [str(q)[:300] for q in qs if str(q).strip()][:4] or [goal[:300] or "What is known about this topic?"]
         spec = {"title": str(out.get("title") or goal[:80] or "Research"), "objective": str(out.get("objective") or goal),
                 "questions": qs, "deliverable": str(out.get("deliverable") or "report"),
-                "constraints": list(out.get("constraints") or []), "out_of_scope": list(out.get("out_of_scope") or [])}
+                "constraints": list(out.get("constraints") or []), "out_of_scope": list(out.get("out_of_scope") or []),
+                "done_when": str(out.get("done_when") or "")}
+        rubrics = [str(r).strip().lower() for r in (out.get("rubrics") or []) if str(r).strip()]
+        if rubrics:
+            spec["rubrics"] = rubrics
         crew = coerce_crew(out.get("crew"))
         if crew:
             spec["crew"] = crew
@@ -85,14 +89,19 @@ def coerce(role: str, out, goal: str = "") -> dict:
         passed = out.get("passed")
         flips = out.get("flips_if") or []
         return {"passed": bool(passed) if passed is not None else not issues, "issues": issues, "notes": str(out.get("notes") or ""),
-                "conclusion": str(out.get("conclusion") or ""),
+                "conclusion": str(out.get("conclusion") or ""), "hold": str(out.get("hold") or ""),
                 "flips_if": [str(f) for f in (flips if isinstance(flips, list) else [flips]) if str(f).strip()][:3]}
     return out
 
 
 def render_spec(spec: dict) -> str:
     lines = [f"# {spec['title']}", "", f"**Objective:** {spec.get('objective', '')}", "",
-             f"**Deliverable:** {spec.get('deliverable', 'report')}", "", "## Research questions"]
+             f"**Deliverable:** {spec.get('deliverable', 'report')}", ""]
+    if spec.get("done_when"):
+        lines += [f"**Done when:** {spec['done_when']}", ""]
+    if spec.get("rubrics"):
+        lines += [f"**Rubrics:** {', '.join(spec['rubrics'])}", ""]
+    lines.append("## Research questions")
     lines += [f"- {q}" for q in spec["questions"]]
     if spec.get("crew"):
         lines += ["", "## Crew"] + [f"- {w['label']} [{w['role']}]" + (f" (after: {', '.join(w['after'])})" if w.get("after") else "")
@@ -109,6 +118,8 @@ def parse_spec(markdown: str) -> dict:
     title = re.search(r"^#\s+(.+)$", markdown, re.M)
     obj = re.search(r"\*\*Objective:\*\*\s*(.+)", markdown)
     deliv = re.search(r"\*\*Deliverable:\*\*\s*(.+)", markdown)
+    done = re.search(r"\*\*Done when:\*\*\s*(.+)", markdown)
+    rubrics = re.search(r"\*\*Rubrics:\*\*\s*(.+)", markdown)
 
     def section(name):
         m = re.search(rf"^##\s+{name}\s*$(.*?)(?=^##\s|\Z)", markdown, re.M | re.S | re.I)
@@ -123,5 +134,25 @@ def parse_spec(markdown: str) -> dict:
                          "after": [a.strip() for a in (m["after"] or "").split(",") if a.strip()]})
     return coerce("director", {"title": title.group(1).strip() if title else "Research", "objective": obj.group(1).strip() if obj else "",
                                "questions": qs, "deliverable": deliv.group(1).strip() if deliv else "report",
-                               "constraints": section("Constraints"), "out_of_scope": section("Out of scope"), "crew": crew},
+                               "constraints": section("Constraints"), "out_of_scope": section("Out of scope"), "crew": crew,
+                               "done_when": done.group(1).strip() if done else "",
+                               "rubrics": re.split(r"[,\s]+", rubrics.group(1).strip()) if rubrics else []},
                   goal=title.group(1) if title else "")
+
+
+def delegatable(markdown: str) -> list[str]:
+    """Is this spec ready to hand to workers? What it still needs, empty when ready (the task-definition check, run at
+    dispatch: a testable done-state, stated constraints, named questions, small enough for one run)."""
+    spec = parse_spec(markdown)
+    missing = []
+    if not spec["done_when"]:
+        missing.append("a testable done-state: add `**Done when:** <what the finished deliverable contains>`")
+    if not spec["constraints"]:
+        missing.append("constraints: add `## Constraints` (what must not change, limits on length, format, sources, tools)")
+    if not re.search(r"^##\s+(Research questions|Questions|Crew)\s*$", markdown, re.M | re.I):
+        missing.append("named inputs: add `## Research questions` (or `## Crew`) so workers don't guess what to look at")
+    q = re.search(r"^##\s+(?:Research questions|Questions)\s*$(.*?)(?=^##\s|\Z)", markdown, re.M | re.S | re.I)
+    n_q = sum(1 for l in (q.group(1).splitlines() if q else []) if l.strip().startswith(("-", "*")))
+    if n_q > 4 or len(spec.get("crew") or []) > 6:
+        missing.append("a smaller scope: at most 4 questions (or 6 crew workers) per run; split the rest into another spec")
+    return missing

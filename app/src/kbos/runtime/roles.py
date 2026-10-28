@@ -9,11 +9,14 @@ import json
 import re
 
 from .ctx import TaskCtx
-from .schemas import render_spec
+from .rubrics import verifier_section
+from .schemas import parse_spec, render_spec
 from .turn_loop import render_evidence, run_turn_loop
 
 SPEC_SHAPE = ('{"title": str, "objective": str, "questions": [2-4 focused research questions], '
-              '"deliverable": "report"|"presentation"|"brief"|"table"|"decision" (the user must choose between options),"constraints": [str], "out_of_scope": [str], '
+              '"deliverable": "report"|"presentation"|"brief"|"table"|"decision" (the user must choose between options)'
+              '|"recap" (a meeting or conversation turned into decisions, actions and open questions), '
+              '"done_when": "one testable sentence: what the finished deliverable must contain", "constraints": [str], "out_of_scope": [str], '
               '"crew": optional [{"label": "kebab-id", "role": "researcher"|"coder"|"analyst", "brief": "self-contained task", '
               '"after": [labels whose results it needs]}]}')
 EVIDENCE_SHAPE = ('{"summary": str, "findings": [{"claim": str, "sources": ["S1", ...]}], '
@@ -21,12 +24,21 @@ EVIDENCE_SHAPE = ('{"summary": str, "findings": [{"claim": str, "sources": ["S1"
 REPORT_SHAPE = '{"title": str, "markdown": "full report in markdown with [S#] citations, no Sources section"}'
 VERIFY_SHAPE = ('{"passed": bool, "issues": [{"type": "missing_evidence"|"unsupported_claim"|"citation"|"requirement"'
                 '|"logic"|"causal"|"assumption", "detail": str}], "conclusion": "the report\'s main conclusion in one sentence", '
-                '"flips_if": [up to 3 uncertainties that would change that conclusion], "notes": str}')
+                '"flips_if": [up to 3 uncertainties that would change that conclusion], "hold": "" (only for the publish-safety rubric), '
+                '"notes": str}')
 LOGIC_CHECK = """## Also check the reasoning, not just the citations
 - logic: a conclusion or recommendation that does not follow from the cited findings (or goes past them).
 - causal: correlation, co-occurrence or a single case presented as cause and effect.
 - assumption: an unstated premise the conclusion needs (record it; it does not fail the report on its own).
 Then name the report's main conclusion and up to 3 uncertainties that would flip it (flips_if)."""
+RECAP_RULES = """## This deliverable is a recap
+- Four sections: Decisions, Actions (owner + date only when the notes give them), Conditions, Open questions.
+- Every factual claim and commitment carries its source id. Proposals and questions are never written as decisions.
+- Never invent an owner, date, deadline, timezone, consent, price or approval the notes don't state: write it as open.
+- If the notes conflict, quote both and list the conflict as an open question; don't pick one.
+- First line: DRAFT, review before use. Nothing is confirmed or sent by this recap."""
+DONE_CHECK = ("The spec's **Done when:** line (if any) is the bar for completeness: anything it names that the report lacks, "
+              "or a constraint the report breaks, is a requirement issue.")
 PRESENTATION = re.compile(r"\b(presentation|slides?|slide deck|deck|demo page|web ?page|html|landing page)\b", re.I)
 
 
@@ -36,6 +48,9 @@ async def run_director(ctx: TaskCtx) -> dict:
     if inp.get("feedback"):
         text += f"\nThe user reviewed your previous spec and said:\n{inp['feedback']}\nRevise accordingly.\n"
     spec, _ = await run_turn_loop(ctx, text, SPEC_SHAPE, memory_query=inp["goal"])
+    # a drafted spec always passes the dispatch check: the defaults are the bar KBOS enforces anyway
+    spec["done_when"] = spec.get("done_when") or f"a {spec['deliverable']} that answers every research question, each claim citing evidence"
+    spec["constraints"] = spec.get("constraints") or ["Use only the evidence found; say plainly what could not be found."]
     ctx.emit("status", f"Drafted spec with {len(spec['questions'])} research questions")
     return {"spec": spec, "spec_md": render_spec(spec)}
 
@@ -135,6 +150,8 @@ async def run_writer(ctx: TaskCtx) -> dict:
     if inp.get("issues"):
         text += "\n\n## Fix these issues from the verifier\n" + "\n".join(f"- ({i['type']}) {i['detail']}" for i in inp["issues"])
     text += "\n\nKeep what the evidence says apart from what you conclude or recommend, and label recommendations as yours."
+    if parse_spec(inp["spec_md"])["deliverable"].strip().lower() == "recap":
+        text += "\n\n" + RECAP_RULES
     if wants_html:
         text += "\n\nThe spec asks for a presentation/web page: call html_artifact once, then give the final report."
     out, _ = await run_turn_loop(ctx, text, REPORT_SHAPE, memory_query=inp["spec_md"][:300])
@@ -190,9 +207,14 @@ async def run_verifier(ctx: TaskCtx) -> dict:
     cited = set(re.findall(r"\[(S\d+)\]", report))
     text = (f"Approved spec:\n{inp['spec_md']}\n\n## Report\n{report.split(chr(10) + '## Sources')[0]}\n\n## Cited evidence\n<evidence>\n"
             f"{render_evidence([i for i in items if i['id'] in cited])}\n</evidence>\n\n"
-            f"## Python's citation check\n{json.dumps(det) if det else 'All citations resolve.'}\n\n{LOGIC_CHECK}")
+            f"## Python's citation check\n{json.dumps(det) if det else 'All citations resolve.'}\n\n{LOGIC_CHECK}\n{DONE_CHECK}")
+    rubrics = parse_spec(inp["spec_md"]).get("rubrics") or []
+    if rubrics and (section := verifier_section(rubrics)):
+        text += "\n\n" + section
     out, _ = await run_turn_loop(ctx, text, VERIFY_SHAPE)
     out["issues"] = det + [i for i in out["issues"] if i not in det]
+    if "publish-safety" not in rubrics:
+        out["hold"] = ""          # only the publish-safety rubric can hold a report for the owner
     if det:
         out["passed"] = False  # deterministic failures override the model's verdict
     elif out["issues"] and all(i["type"] == "assumption" for i in out["issues"]):

@@ -9,6 +9,7 @@ tools:
   fetch_url:        { requires_approval: false, network: true }
   calendar_list:    { requires_approval: false, network: false }
   calendar_create:  { requires_approval: true,  network: false }   # writes to your calendar
+  board_add:        { requires_approval: false, network: false }   # a card in your Inbox (you start it)
   run_code:         { requires_approval: false, network: false }   # isolated sandbox container
   html_artifact:    { requires_approval: false, network: false }
   gdocs_export:     { requires_approval: true,  network: true }

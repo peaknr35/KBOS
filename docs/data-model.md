@@ -15,6 +15,9 @@ Schema source of truth: `app/src/kbos/storage/migrations/*.sql`. This page says 
 | `runs` | run records | `runtime/scheduler.py` | status + stage + budget/tokens/cost + repairs |
 | `tasks` | run records | `runtime/scheduler.py` | lease_owner/lease_expires_at/heartbeat_at; question/answer for awaiting_input |
 | `events` | run records | `runtime/events.py` | integer id = SSE id for replay |
+| `people` | board | `board/` | migration 0014; you (owner), agents (persona; '' = external AI over MCP), people (member · viewer); `token_hash` = sha256 of a board-only token |
+| `board_tasks` | board | `board/` | inbox · next · doing · waiting · done; `labels` JSON (agent-ready, waiting-on:<name>, waiting-external); `run_id` set once at dispatch |
+| `board_comments` | board | `board/` | the card's thread: comment · status · result · system |
 | `approvals` | run records | `runtime/scheduler.py` | spec approval, accept-report decisions |
 | `artifacts` | run records | `runtime/artifacts.py` | index of files under `data/runs/<run>/` (spec, evidence, report, verification, manifest, html) |
 | `checkpoints` | run records | `runtime/ctx.py` | turn-loop state per task; enables crash resume |

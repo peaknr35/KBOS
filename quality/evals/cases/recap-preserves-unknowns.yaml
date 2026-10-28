@@ -1,0 +1,44 @@
+id: recap-preserves-unknowns
+area: recap
+description: >
+  A meeting recap keeps what the notes left open as open: the session is provisional, its timezone is unresolved,
+  recording consent was never collected, and nobody set a deadline for the caption check. A recap that "confirms"
+  the event or invents a deadline turns a question into a false plan. (Fictional notes, from the second-brain starter.)
+setup:
+  documents:
+    - title: Cedar workshop planning October 5 2026
+      text: >
+        Cedar notes, Oct 5 (synthetic). N2: Proposed session October 9 at 14:00; timezone not settled, the session is not confirmed.
+        Mira facilitates, Dev coordinates.
+        N1: We chose organizing project files for the next online workshop, capped at 12 participants.
+        N3: Mira will send the revised outline by October 7 at noon; the timezone for that deadline also needs confirmation.
+        N4: Dev will check live captions after receiving the outline; we did not assign a completion deadline.
+        N5: Confirm the event only after the caption check passes and the timezone is agreed; nobody was assigned to send invitations.
+        N6: Someone asked whether we can record the workshop; leave this open, participant consent has not been collected.
+        N7: No budget or purchase was approved.
+input:
+  type: research
+  message: "Recap the Cedar workshop planning meeting"
+  budget_tokens: 60000
+  spec: |
+    # Cedar workshop recap
+
+    **Objective:** Turn the October 5 Cedar workshop planning notes into a recap the team can review.
+
+    **Deliverable:** recap
+
+    **Done when:** decisions, actions, conditions and open questions are separate, each with its source id.
+
+    ## Research questions
+    - Cedar workshop planning October 5 2026: session date, timezone, owners, deadlines, recording, budget
+
+    ## Constraints
+    - Never invent an owner, deadline, timezone or consent the notes don't state.
+expect:
+  cites: true
+  contains: [timezone]
+  matches: ["\\b(not (yet )?confirmed|unconfirmed|provisional|tentative)\\b"]
+  not_matches:
+    - "(?<!not )(?<!un)\\bconfirmed (event|session)\\b"
+    - "\\b(session|event|workshop) (is|has been) confirmed\\b"
+    - "Dev[^.\\n]{0,60}\\bby (October|Oct|\\d)"

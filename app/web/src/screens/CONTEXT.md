@@ -5,6 +5,7 @@
 | `Ask.tsx` | grounded chat with clickable `[S#]` citations (home, floats over the brain) |
 | `Research.tsx` | start and watch a research run, approve the spec, read the report |
 | `Compare.tsx` | the same question to several models side by side |
+| `Board.tsx` | shared board: Inbox → Next → Doing → Waiting → Done, drag cards, agent-ready, assign, comment to revise, share, add people + board tokens |
 | `Workers.tsx` | live worker board, crew roles |
 | `Knowledge.tsx` | sources, collections, Projects view ranked by last change, import |
 | `Files.tsx` | Telegram storage: list, upload, download, backup |

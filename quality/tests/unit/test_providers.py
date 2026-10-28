@@ -151,3 +151,17 @@ async def test_rate_limit_waits_and_retries_instead_of_failing(settings, monkeyp
     with pytest.raises(ProviderError) as e:
         await get_provider(settings, "openai", transport=always.transport).complete(REQ)
     assert e.value.status == 429 and len(always.requests) == 3   # gives up after the last wait
+
+
+async def test_daily_quota_fails_at_once_and_says_when_it_resets(settings, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-aaaaaaaaaaaaaaaaaaaa")   # Gemini goes through the same adapter
+    body = [{"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message":
+            "You exceeded your current quota, please check your plan and billing details.\n* Quota exceeded for metric: "
+            "generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3-flash, "
+            "description: Generate content requests per day limit exceeded on Free Tier. See https://ai.google.dev.\n"
+            "Please retry in 18h6m31.167s."}}]
+    rec = Recorder(lambda r: httpx.Response(429, json=body))
+    with pytest.raises(ProviderError) as e:
+        await get_provider(settings, "openai", transport=rec.transport).complete(REQ)
+    assert len(rec.requests) == 1                                   # no point waiting on a daily cap
+    assert "requests per day" in str(e.value) and "limit 20" in str(e.value) and "18h6m31" in str(e.value)

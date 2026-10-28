@@ -40,9 +40,19 @@ def build_briefing(mem) -> dict:
         decisions_due = Decisions(mem).due()
     except Exception:  # noqa: BLE001 - database from before migration 0013
         decisions_due = []
+    try:   # the shared board (board/): cards waiting on you, and cards agents finished since yesterday
+        owner = (conn.execute("SELECT name FROM people WHERE role='owner' ORDER BY created_at LIMIT 1").fetchone() or ["you"])[0]
+        board_waiting = rows(conn.execute("SELECT id, title FROM board_tasks WHERE status='waiting' AND labels LIKE ? ORDER BY updated_at",
+                                          (f'%"waiting-on:{owner}"%',)).fetchall())
+        board_done = conn.execute("SELECT COUNT(*) FROM board_tasks WHERE status='done' AND run_id IS NOT NULL AND done_at >= ?",
+                                  (day_ago,)).fetchone()[0]
+    except Exception:  # noqa: BLE001 - database from before migration 0014
+        board_waiting, board_done = [], 0
 
     if questions:
         focus = f"Answer the {questions[0]['role']}'s question on \"{questions[0]['goal'][:60]}\" so the run can continue."
+    elif board_waiting:
+        focus = f"{len(board_waiting)} board card(s) wait on you, starting with \"{board_waiting[0]['title'][:60]}\"."
     elif handoff:
         focus = f"Pick up where you left off: {handoff[0][:140]}"
     elif stuck:
@@ -60,6 +70,8 @@ def build_briefing(mem) -> dict:
         "insights": insights,
         "claims_to_review": review,
         "decisions_due": decisions_due,
+        "board_waiting": board_waiting,
+        "board_done_by_agents": board_done,
         "open_threads": threads,
         "pending_questions": questions,
         "needs_review": conflicts,
@@ -87,6 +99,11 @@ def render_briefing(b: dict) -> str:
     section("Claims waiting for your review:", b.get("claims_to_review", []), lambda c: f"{c['id']}  {c['statement'][:90]}")
     section(f"{len(b.get('decisions_due', []))} decision(s) due for review (how did it turn out?):", b.get("decisions_due", []),
             lambda d: f"{d['id']}  {d['title'][:90]}")
+    if b.get("board_waiting") or b.get("board_done_by_agents"):
+        out += [f"Board: {len(b.get('board_waiting', []))} card(s) waiting on you · {b.get('board_done_by_agents', 0)} done by agents "
+                "since yesterday (kbos board)"]
+        out.extend(f"  {c['id']}  {c['title'][:90]}" for c in b.get("board_waiting", [])[:8])
+        out.append("")
     section("Questions waiting for you:", b["pending_questions"], lambda q: f"[{q['run_id']}] {q['question']}")
     section("Open threads:", b["open_threads"], lambda t: f"{t['id']}  {t['content']}")
     section("Blocked / failed runs:", b["blocked_runs"], lambda r: f"{r['id']}  {r['goal'][:70]} ({r['status']})")

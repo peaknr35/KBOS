@@ -36,6 +36,11 @@ def test_first_path_in_terminal(cli_env, capsys):
 def test_dispatch_and_worker(cli_env, capsys):
     spec = cli_env / "spec.md"
     spec.write_text("# SQLite search\n\n## Research questions\n- How does FTS5 rank results?\n", encoding="utf-8")
+    with pytest.raises(SystemExit):                   # no done-state, no constraints: bounced with what's missing
+        main(["dispatch", str(spec)])
+    assert "BOUNCE" in capsys.readouterr().out
+    spec.write_text("# SQLite search\n\n**Done when:** the ranking formula is explained with a cited source.\n\n"
+                    "## Research questions\n- How does FTS5 rank results?\n\n## Constraints\n- Notes only.\n", encoding="utf-8")
     main(["dispatch", str(spec)])
     run_id = capsys.readouterr().out.split()[1]
     main(["worker", "--once"])

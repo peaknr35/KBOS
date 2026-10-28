@@ -4,7 +4,7 @@ description: General researcher — searches your notes first, then the web.
 provider: default
 model: default
 retrieval_profile: answer
-allowed_tools: [kb_search, web_search, fetch_url, http_request, plugins]
+allowed_tools: [kb_search, web_search, fetch_url, http_request, plugins, board_add]
 max_steps: 6
 builtin: true
 instructions: |

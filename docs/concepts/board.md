@@ -1,0 +1,59 @@
+# The shared board: people and agents on one list
+
+One board. You, the people you work with, and your agents work the same task list. The only difference between a
+human task and an AI task is who it's assigned to and one label.
+
+```
+Inbox → Next → Doing → Waiting → Done
+```
+
+- **Inbox**: everything lands here first. Ideas, half-scoped tasks.
+- **Next**: committed. The go column.
+- **Doing**: in progress, by a person or an agent.
+- **Waiting**: blocked on someone: you (`waiting-on:you`), a person, or an outside party (`waiting-external`).
+- **Done**: finished and kept. Agents' results stay on the card.
+
+## Three ways work moves
+| | How | Where |
+|---|---|---|
+| Human → human | Assign a card to a person; "share" gives you the text to send (copy, email, WhatsApp link). KBOS never sends it. With a board token, a teammate opens the board themselves. | Board screen, `kbos task assign`, `kbos task share` |
+| Human → AI | Tag `agent-ready`, move to **Next**. An agent takes it, comments that it started, does the work, checks it (verifier, rubrics) and hands it back: Done with the result, or Waiting with a question. | Board screen, `kbos task add … --agent --next`, WhatsApp `/agent` |
+| AI → AI | A working agent calls `board_add` to hand a follow-up to another agent or a person; it lands in your Inbox. External AIs (Claude Code over MCP) `board_claim` cards assigned to them. | worker tool `board_add`, MCP `board_*` |
+
+**The label alone does nothing.** `agent-ready` is permission ("an agent may work this"); moving the card to Next is
+the go signal. You can pre-tag cards while triaging without agents firing on half-scoped work. Only you start
+agents: teammates and agents can add and tag cards, but they wait for you, unless you set
+`[board] agents_may_dispatch = true` so an agent's own handoff can start the next agent.
+
+## Brief it like a contractor who has never met you
+Being productive with agents is mostly defining the task. Before a card becomes a run it must pass the dispatch check
+(see [second-brain.md](second-brain.md)); a card that doesn't goes to Waiting with what's missing:
+- **Done when**: testable. "Improve the landing page" bounces. "Rewrite the hero to lead with the case study, under
+  40 words" passes.
+- **Brief**: what and why. Bullets become the questions the agent works on.
+- **Constraints**: a `Constraints:` line, then bullets (what must not change, sources, length).
+
+A brief that is already a spec (starts with `#`) is used as is.
+
+## The collaboration loop
+Comment on the card. If its run is waiting on you, your comment is the answer. If it's done, your comment revises the
+report from the same evidence and it's re-checked, so you never re-explain the task. The thread is the audit trail:
+who moved what, what the agent did, what it found.
+
+## Capture in under two seconds
+- Dashboard: type in the Inbox box.
+- Terminal: `kbos task add "Call the venue"`.
+- Phone (WhatsApp): `/task Call the venue` → Inbox; `/agent <title>` plus brief lines and `done when: …` → Next,
+  agent-ready; `/board` → what's waiting on you.
+- Any AI tool connected over MCP: `board_add`.
+
+Your morning briefing (`kbos today`) starts with what's waiting on you and what agents finished since yesterday.
+
+## People and tokens
+`kbos people list` shows you, every KBOS agent persona, and `claude-code`. `kbos people add Mira --contact …` adds a
+person (contact stays local; it fills share links). `kbos people token Mira` gives a **board-only** token, shown once:
+it opens `/api/board` and nothing else (no notes, memory, runs or settings). It requires `KBOS_API_TOKEN` to be set,
+because without one anyone who can reach KBOS gets everything. Members change cards assigned to them or added by
+them; viewers only read. `kbos people revoke Mira` ends it.
+
+Code: `app/src/kbos/board/`, `app/src/kbos/api/routes_board.py`, `app/web/src/screens/Board.tsx`.

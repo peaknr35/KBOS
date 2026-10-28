@@ -4,6 +4,9 @@
   /remember <text>        → saved memory
   /today                  → morning briefing
   /research <goal>        → queues a durable research run (watch it in the dashboard)
+  /task <title>           → a card in the board Inbox (more lines = brief, "done when: …" = done-state)
+  /agent <title>          → a card in Next, agent-ready: an agent starts it
+  /board                  → cards waiting on you
 
 Security: every POST is verified with X-Hub-Signature-256 (HMAC-SHA256 of the raw body with the app secret) BEFORE parsing;
 only numbers in `whatsapp_allowed_numbers` get answers; each message id is processed once (idempotency table).
@@ -71,6 +74,11 @@ async def handle_message(svc, msg: dict) -> str | None:
     elif text.startswith("/today"):
         from ..memory.briefing import render_briefing
         reply = render_briefing(svc.memory.today())
+    elif text.startswith(("/task ", "/agent ")):
+        reply = _capture(svc, msg["from"], text)
+    elif text.startswith("/board"):
+        cards = svc.board.waiting_on_owner()
+        reply = ("Waiting on you:\n" + "\n".join(f"- {c['title']} ({c['id']})" for c in cards[:15])) if cards else "Nothing is waiting on you."
     elif text.startswith("/research "):
         from ..runtime.scheduler import create_run
         run = create_run(svc, text[10:].strip())
@@ -89,6 +97,27 @@ async def handle_message(svc, msg: dict) -> str | None:
             reply = done.get("answer", "") + (f"\n\nSources:\n{cites}" if cites else "")
     await send_text(svc, msg["from"], reply)
     return reply
+
+
+def _capture(svc, sender: str, text: str) -> str:
+    """/task → a card in Inbox; /agent → Next + agent-ready (an agent starts it). First line = title, the rest = brief,
+    a `done when:` line = the done-state. Sent by a teammate whose contact is this number → added as them."""
+    from ..board import AGENT_READY, BoardError
+    agent = text.startswith("/agent ")
+    lines = text.split(" ", 1)[1].strip().splitlines()
+    done = [ln.split(":", 1)[1].strip() for ln in lines[1:] if ln.lower().startswith("done when:")]
+    brief = "\n".join(ln for ln in lines[1:] if not ln.lower().startswith("done when:"))
+    me = svc.db.conn.execute("SELECT name FROM people WHERE contact=? AND active=1", (sender,)).fetchone()
+    try:
+        c = svc.board.add(lines[0], brief=brief, done_when=done[0] if done else "", by=me[0] if me else None,
+                          labels=[AGENT_READY] if agent else [], status="next" if agent else "inbox")
+    except BoardError as exc:
+        return f"Not added: {exc}"
+    if c["status"] == "doing":
+        return f"An agent is on it: {c['title']} ({c['id']})."
+    if c["status"] == "waiting":
+        return f"Added {c['id']}, but it isn't ready for an agent: {c['comments'][-1]['body'][:500]}"
+    return f"Added to {c['status'].capitalize()}: {c['title']} ({c['id']})."
 
 
 async def handle_webhook(svc, raw_body: bytes, signature: str | None) -> int:

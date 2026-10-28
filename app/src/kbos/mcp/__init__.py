@@ -190,10 +190,16 @@ def build_server(svc) -> MCPServer:
     # ---------------- research runs ----------------
 
     @tool(annotations=WRITE)
-    def dispatch(goal: str, spec: str = "", persona: str = "researcher") -> str:
+    def dispatch(goal: str, spec: str = "", persona: str = "researcher", force: bool = False) -> str:
         """Start a background research run. With a spec (markdown) it is approved and planned now; without one the
-        director drafts a spec first (which may wait for approval — see `questions`). Needs a running KBOS worker."""
+        director drafts a spec first (which may wait for approval — see `questions`). Needs a running KBOS worker.
+        A spec must be delegatable (a `**Done when:**` line, `## Constraints`, named questions, at most 4): otherwise it
+        bounces with what is missing, unless force=true."""
         from ..runtime.scheduler import create_run
+        from ..runtime.schemas import delegatable
+        missing = delegatable(spec) if spec and not force else []
+        if missing:
+            return "BOUNCE: the spec isn't ready to delegate. Missing:\n" + "\n".join(f"{i}. {m}" for i, m in enumerate(missing, 1))
         run = create_run(svc, goal=goal, spec=spec or None, persona=persona, approved=bool(spec))
         return (f"Queued run {run['id']} ({persona}): {goal[:120]}. "
                 + ("Spec approved; tasks planned." if spec else "Director will draft a spec first.")
@@ -229,11 +235,15 @@ def build_server(svc) -> MCPServer:
 
     @tool(annotations=WRITE)
     def answer(run_id: str, answer: str, task_id: str = "") -> str:
-        """Answer a worker's question or a pending approval ('approve' / edited spec markdown / feedback / yes / no)."""
-        from ..runtime.scheduler import answer_task
+        """Answer a worker's question or a pending approval ('approve' / edited spec markdown / feedback / yes / no).
+        On a finished run, the answer is feedback: the report is rewritten with it and re-verified."""
+        from ..runtime.scheduler import answer_task, get_run, revise_run
         try:
+            if not task_id and (get_run(svc, run_id) or {}).get("status") in ("done", "failed"):
+                run = revise_run(svc, run_id, answer)
+                return f"Revising run {run_id} with your feedback; run is now {run.get('status')}."
             run = answer_task(svc, run_id, answer, task_id=task_id or None)
-        except LookupError as exc:
+        except (LookupError, ValueError) as exc:
             return f"Not answered: {exc}."
         return f"Answer recorded on run {run_id}{' task ' + task_id if task_id else ''}; run is now {run.get('status')}."
 
@@ -248,6 +258,68 @@ def build_server(svc) -> MCPServer:
         if not rep:
             return f"Run {run_id} has no report yet (status {run['status']}, stage {run['stage']})."
         return evidence("kbos-report", f"# {rep.get('title', run['goal'])}\n\n{rep.get('markdown', '')}")
+
+    # ---------------- shared board ----------------
+    # author = who is acting: "claude-code" (default: you as an agent) or "you" only when the user asked for it themself.
+    # Agents can't start other agents unless [board] agents_may_dispatch; the user's move to Next is the go signal.
+
+    def _card_line(c: dict) -> str:
+        return (f"{c['id']}  [{c['status']}]  {c['title']}" + (f"  → {c['assignee']}" if c.get("assignee") else "")
+                + (f"  ({', '.join(c['labels'])})" if c["labels"] else "") + (f"  run {c['run_id']}" if c.get("run_id") else ""))
+
+    def _board_do(fn, *a, **k) -> str:
+        from ..board import BoardError
+        try:
+            c = fn(*a, **k)
+        except BoardError as exc:
+            return f"Not done: {exc}"
+        if c is None:
+            return "Nothing is waiting for you."
+        return evidence("kbos-board-card", _card_line(c) + "\n\n" + (c.get("brief") or "") + "\n\n" + "\n".join(
+            f"- {x['author'] or 'kbos'} ({x['kind']}): {x['body']}" for x in c.get("comments", [])[-8:]))
+
+    @tool(annotations=READ)
+    def board(status: str = "", person: str = "") -> str:
+        """The shared board (Inbox → Next → Doing → Waiting → Done) for people and agents. Filter by status or person."""
+        cards = svc.board.list(status=status or None, person=person or None)
+        return evidence("kbos-board", "\n".join(_card_line(c) for c in cards) or "The board is empty.")
+
+    @tool(annotations=WRITE)
+    def board_add(title: str, brief: str = "", done_when: str = "", assignee: str = "", agent_ready: bool = False,
+                  status: str = "inbox", author: str = "claude-code") -> str:
+        """Add a card. Brief: what and why; bullets = questions; a 'Constraints:' line then bullets. done_when: testable.
+        agent_ready + status 'next' + an agent assignee (or none) starts a KBOS run, if the author may start agents."""
+        return _board_do(svc.board.add, title, brief=brief, done_when=done_when, assignee=assignee or None, by=author,
+                         labels=["agent-ready"] if agent_ready else [], status=status)
+
+    @tool(annotations=WRITE)
+    def board_move(card_id: str, status: str, author: str = "claude-code") -> str:
+        """Move a card: inbox | next | doing | waiting | done."""
+        return _board_do(svc.board.move, card_id, status, by=author)
+
+    @tool(annotations=WRITE)
+    def board_comment(card_id: str, body: str, author: str = "claude-code") -> str:
+        """Comment on a card (progress, result, a question). From "you" on a card whose run finished, it revises the run."""
+        return _board_do(svc.board.comment, card_id, body, by=author)
+
+    @tool(annotations=WRITE)
+    def board_claim(agent: str = "claude-code") -> str:
+        """Pick up the oldest Next + agent-ready card assigned to this agent (moves it to Doing). Work it, comment, then
+        board_move it to done (or waiting with a question)."""
+        return _board_do(svc.board.claim, agent)
+
+    @tool(annotations=READ)
+    async def grade(rubric: str, run_id: str = "", text: str = "") -> str:
+        """Grade a deliverable against a rubric in factory/rubrics/ (task-definition, completeness, principles, voice,
+        publish-safety): a run's latest report, or the text given. Returns the rubric's verdict (PASS/FAIL, HOLD, ...)."""
+        from ..runtime import rubrics
+        try:
+            body = rubrics.run_report(svc, run_id) if run_id else text
+            if not body.strip():
+                return "Nothing to grade: give run_id or text."
+            return evidence("kbos-grade", await rubrics.grade(svc, rubric, body))
+        except (KeyError, LookupError) as exc:
+            return f"Not graded: {exc}"
 
     # ---------------- system ----------------
 

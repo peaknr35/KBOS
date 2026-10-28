@@ -97,8 +97,10 @@ async def test_research_workers_leave_budget_for_the_writer(services):
 class Scripted(Provider):
     """Replies with a fixed sequence of JSON actions."""
     replies: list[str] = []
+    prompts: list[str] = []
 
     async def _stream(self, req):
+        Scripted.prompts.append("\n".join(m["content"] for m in req.messages))
         text = Scripted.replies.pop(0) if Scripted.replies else json.dumps({"final": {"title": "x", "markdown": "x", "questions": ["q"],
                                                                                          "summary": "", "findings": [], "passed": True, "issues": []}})
         yield Chunk(delta=text)
@@ -109,7 +111,7 @@ class Scripted(Provider):
 def scripted(services, monkeypatch):
     services.settings.providers["scripted"] = ProviderCfg(kind="stub", model="s", local=True)
     monkeypatch.setattr(services, "provider", lambda name=None, key=None: Scripted("scripted", services.settings.providers["scripted"]))
-    Scripted.replies = []
+    Scripted.replies, Scripted.prompts = [], []
     return Scripted
 
 
@@ -166,3 +168,92 @@ async def test_stateless_research_stream_stages_in_order(tmp_path):
     assert stages == ["planning", "researching", "writing", "verifying"]
     assert events[-2]["type"] == "final_report" and events[-1]["type"] == "done"
     assert not (tmp_path / "never.sqlite").exists()   # public mode stores nothing
+
+
+async def test_a_run_uses_the_model_it_was_given(services, monkeypatch):
+    seen = []
+    real = services.provider
+
+    def spy(name=None, key=None):
+        p = real(name, key)
+        orig = p.complete
+
+        async def complete(req):
+            seen.append(req.model)
+            return await orig(req)
+        p.complete = complete
+        return p
+    monkeypatch.setattr(services, "provider", spy)
+    run = scheduler.create_run(services, "x", spec="# x\n\n## Research questions\n- q", approved=True, provider="stub", model="stub-small")
+    await drain(services)
+    assert seen and set(seen) == {"stub-small"}
+
+
+DONE = json.dumps({"final": {"title": "x", "markdown": "x", "summary": "", "findings": [], "passed": True, "issues": []}})
+
+
+def _verdict(**kw) -> str:
+    return json.dumps({"final": {"passed": False, "issues": [], "conclusion": "", "flips_if": [], "hold": "", **kw}})
+
+
+async def test_a_rubric_fail_is_repaired_like_any_requirement(services, scripted):
+    run = scheduler.create_run(services, "goal", spec="# G\n\n**Rubrics:** voice\n\n## Research questions\n- q one\n", approved=True)
+    scripted.replies[:] = [DONE, DONE, _verdict(issues=[{"type": "requirement", "detail": "rubric voice: 'leverage' is filler"}])]
+    await drain(services)
+    assert any("### Rubric: voice" in p for p in scripted.prompts)          # the rubric file reached the verifier
+    titles = [t["title"] for t in scheduler.run_detail(services, run["id"])["tasks"]]
+    assert "Rewrite the report" in titles
+    assert scheduler.get_run(services, run["id"])["status"] == "done"
+
+
+async def test_publish_safety_hold_asks_you_and_feedback_revises(services, scripted):
+    run = scheduler.create_run(services, "goal", spec="# G\n\n**Rubrics:** publish-safety\n\n## Research questions\n- q one\n", approved=True)
+    scripted.replies[:] = [DONE, DONE, _verdict(passed=True, hold="gate 2: an internal URL")]
+    await drain(services)
+    detail = scheduler.run_detail(services, run["id"])
+    assert detail["status"] == "blocked" and "Rewrite the report" not in [t["title"] for t in detail["tasks"]]   # never auto-fixed
+    assert detail["approvals"][-1]["request"]["hold"] == "gate 2: an internal URL"
+    scheduler.answer_task(services, run["id"], "drop the internal link and say it plainly")
+    await drain(services)
+    detail = scheduler.run_detail(services, run["id"])
+    assert "Revise with your feedback" in [t["title"] for t in detail["tasks"]]
+    assert detail["status"] == "done"
+
+
+async def test_a_hold_without_the_publish_safety_rubric_is_ignored(services, scripted):
+    run = scheduler.create_run(services, "goal", spec="# G\n\n## Research questions\n- q one\n", approved=True)
+    scripted.replies[:] = [DONE, DONE, _verdict(passed=True, hold="made up")]
+    await drain(services)
+    assert scheduler.get_run(services, run["id"])["status"] == "done"
+
+
+async def test_revise_a_finished_run_keeps_the_old_report(services):
+    seed(services)
+    run = scheduler.create_run(services, "Summarize quantum error correction")
+    await drain(services)
+    assert scheduler.get_run(services, run["id"])["status"] == "done"
+    before = len(services.artifacts.for_run(run["id"], "report"))
+    scheduler.revise_run(services, run["id"], "lead with the main obstacle")
+    assert scheduler.get_run(services, run["id"])["status"] == "running"
+    await drain(services)
+    detail = scheduler.run_detail(services, run["id"])
+    assert detail["status"] == "done"
+    writer = next(t for t in detail["tasks"] if t["title"] == "Revise with your feedback")
+    assert writer["status"] == "done"
+    assert len(services.artifacts.for_run(run["id"], "report")) > before          # a new version; the old one stays
+    with pytest.raises(ValueError):
+        scheduler.revise_run(services, run["id"], "  ")
+
+
+async def test_revise_gets_fresh_budget_when_the_run_spent_its_own(services):
+    seed(services)
+    run = scheduler.create_run(services, "Summarize quantum error correction", budget_tokens=10000)
+    await drain(services)
+    services.db.conn.execute("UPDATE runs SET tokens_used=12000 WHERE id=?", (run["id"],))   # over budget, as a real run can end
+    scheduler.revise_run(services, run["id"], "shorter please")
+    await drain(services)
+    msgs = [e["message"] for e in services.events.since(run["id"])]
+    assert scheduler.get_run(services, run["id"])["budget_tokens"] >= 12000 + scheduler.REVISE_TOKENS
+    report = scheduler.run_detail(services, run["id"])["report"]["markdown"]
+    assert "(empty report)" not in report and "[S" in report
+    assert not any("Budget exhausted" in m for m in msgs[-10:])

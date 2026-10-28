@@ -10,8 +10,9 @@ Edit these to change *how* KBOS behaves; never write run output here.
 |---|---|---|
 | `config/` | `settings.example.toml` (copy → `settings.toml`, yours, gitignored), `agents/*.yaml` personas, `policies/*.yaml` tool safety, `wiki/SCHEMA.md` | changing models, personas, tool rules, wiki style |
 | `workflows/deep-research/` | the 4-stage research pipeline: one `CONTEXT.md` contract per stage + evidence rules | changing how research runs |
+| `rubrics/` | grading specs for deliverables: task-definition, completeness, principles, voice, publish-safety (`kbos grade`, spec `**Rubrics:**`) | changing how reports are judged before they reach you |
 | `contracts/` | JSON Schemas for spec, evidence, report, verification, context manifest | changing a stage's output shape |
-| `templates/` | copy, don't start blank: folder CONTEXT, stage, persona, eval case, milestone spec | creating any new folder or file of those kinds |
+| `templates/` | copy, don't start blank: folder CONTEXT, stage, persona, eval case, milestone spec, workflow | creating any new folder or file of those kinds |
 | `playbooks/` | how coding agents restructure, add a feature, recover a stuck run | before doing one of those jobs |
 
 ## Inputs → outputs

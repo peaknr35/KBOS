@@ -12,6 +12,16 @@ For goals bigger than one question ("compare the three vendors and write a recom
 
 Each stage's contract is a file you can read and edit: `factory/workflows/deep-research/stages/*/CONTEXT.md`.
 
+## Scope it, check it, revise it
+- `kbos dispatch spec.md` bounces a spec with no testable `**Done when:**`, no `## Constraints`, no questions, or
+  more than 4 questions, and lists what is missing (`--force` sends it anyway).
+- `**Rubrics:** voice, principles` in a spec makes the verifier also grade the report against `factory/rubrics/`.
+  `publish-safety` holds the report for you instead of rewriting it.
+- `kbos revise <run-id> "what to change"` rewrites a finished report from the same evidence and re-verifies it.
+  Answering a held report with what to change does the same.
+- `**Deliverable:** recap` turns meeting notes into decisions, actions, conditions and open questions, and never
+  invents an owner or a date. See [second-brain.md](second-brain.md).
+
 ## Durable and visible
 Runs live in the database, so closing the browser or crashing doesn't lose them; a stuck task is retried. Watch
 live on the Research and Workers screens or with `kbos monitor <run-id>`. Each role can use its own model

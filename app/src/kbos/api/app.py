@@ -133,7 +133,8 @@ def _feature_routers() -> list:
 
     out = []
     for name in ("routes_chat", "routes_knowledge", "routes_memory", "routes_runs", "routes_research",
-                 "routes_compare", "routes_tools", "routes_integrations", "routes_evals", "routes_brain", "routes_wiki", "routes_claims", "routes_files", "routes_openai"):
+                 "routes_compare", "routes_tools", "routes_integrations", "routes_evals", "routes_brain", "routes_wiki", "routes_claims", "routes_files", "routes_openai",
+                 "routes_board"):
         try:
             out.append(importlib.import_module(f"kbos.api.{name}"))
         except ModuleNotFoundError as exc:

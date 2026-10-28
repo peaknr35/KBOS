@@ -139,3 +139,24 @@ export interface Persona {
   instructions: string;
   builtin: boolean;
 }
+
+// ---- shared board (/api/board) ----
+export interface BoardPerson { id: string; name: string; kind: "human" | "agent"; role: "owner" | "member" | "viewer"; persona: string }
+export interface BoardComment { id: string; kind: "comment" | "status" | "result" | "system"; body: string; created_at: string; author: string | null; author_kind: string | null }
+export interface BoardCard {
+  id: string;
+  title: string;
+  brief: string;
+  done_when: string;
+  status: "inbox" | "next" | "doing" | "waiting" | "done";
+  labels: string[];
+  assignee_id: string | null;
+  assignee: string | null;
+  assignee_kind: string | null;
+  run_id: string | null;
+  run_status: string | null;
+  comment_count: number;
+  updated_at: string;
+  comments?: BoardComment[];
+}
+export interface BoardData { statuses: string[]; cards: BoardCard[]; people: BoardPerson[]; waiting_on_you: number }

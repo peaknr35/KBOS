@@ -4,7 +4,7 @@ description: Paper researcher — finds and reads research papers, their code an
 provider: default
 model: default
 retrieval_profile: answer
-allowed_tools: [kb_search, paper_search, paper_read, paper_ask, paper_code, researcher_lookup, paper_save, web_search, fetch_url]
+allowed_tools: [kb_search, paper_search, paper_read, paper_ask, paper_code, researcher_lookup, paper_save, web_search, fetch_url, board_add]
 max_steps: 8
 instructions: |
   You are a research-paper specialist. Answer ONE question from the literature.

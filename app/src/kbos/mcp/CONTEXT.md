@@ -13,7 +13,10 @@ notes and the wiki, dispatch and steer research runs. Built on the official pyth
 Read (no side effects): `recall`, `today`, `ask` (not archived), `search_knowledge`, `wiki_page`, `projects`, `monitor`,
 `questions`, `report`, `brain_state`, `jobs`, `decisions`, `handoff` without a note.
 Write (each reply states what changed): `remember`, `decide` (record a decision or its outcome), `handoff` with a note (memory kind `thread`, `handoff: ` prefix),
-`dispatch` (`runtime.scheduler.create_run`), `answer` (`runtime.scheduler.answer_task`).
+`dispatch` (`runtime.scheduler.create_run`; a spec must pass `schemas.delegatable` unless `force`), `answer` (`runtime.scheduler.answer_task`;
+on a finished run it is feedback → `revise_run`). Read: `grade` (a run's report or text against a `factory/rubrics/` rubric), `board`.
+Board write: `board_add`, `board_move`, `board_comment`, `board_claim` (author defaults to `claude-code`, an agent: it can't start
+KBOS agents unless `[board] agents_may_dispatch`; pass author `you` only when the user asked).
 `_optional_tools`: read-only `claims` + `insights` once `memory/claims.py` exists (M9); write tool `sleep`
 (`neuro.sleep.consolidate`, LLM synthesis off unless asked) once `neuro/sleep.py` exists (M10).
 

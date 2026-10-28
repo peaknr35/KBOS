@@ -6,6 +6,7 @@
 | `stage-CONTEXT.md` | `factory/workflows/<wf>/stages/NN-name/CONTEXT.md` | A new workflow stage |
 | `agent-persona.yaml` | `factory/config/agents/<name>.yaml` | A custom agent persona |
 | `eval-case.yaml` | `quality/evals/cases/<area>-<name>.yaml` | A new eval case |
+| `workflow.md` | wherever you keep a repeated job (or a spec's notes) | Freezing one recurring conversation: input, steps, output, human check |
 | `milestone-spec.md` | `history/milestones/M<n>-<slug>/spec.md` | A new milestone |
 
 Fill every `<…>` placeholder. Delete sections that truly don't apply rather than leaving them empty.

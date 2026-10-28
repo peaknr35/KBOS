@@ -1,0 +1,14 @@
+id: board-bounce-vague-task
+area: board
+description: >
+  A card tagged agent-ready and moved to Next with no testable done-state goes back to you with what is missing,
+  instead of an agent guessing (the task-definition check); a well-briefed card starts a run.
+input: { type: board, title: "Improve the landing page" }
+expect: { equals: { status: waiting, started: false } }
+variants:
+  - name: briefed
+    input:
+      title: "Explain FTS5 ranking"
+      brief: "How FTS5 ranks results.\n- How does bm25 work in FTS5?\nConstraints:\n- notes only"
+      done_when: "the bm25 formula is explained with a cited source"
+    expect: { equals: { status: doing, started: true } }

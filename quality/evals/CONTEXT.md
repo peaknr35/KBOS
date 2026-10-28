@@ -20,10 +20,11 @@ Dashboard: Evals screen (runs, per-case detail, fixed/regressed vs the previous 
 | research | goal → 4 stages → report whose citations all resolve, within budget |
 | calendar | retried create = one event (idempotency) |
 | recovery | a dead worker's task is reclaimed and the run finishes |
+| recap | a meeting recap keeps open what the notes left open (provisional date, timezone, consent, unassigned deadline) |
 | decision | change a premise in the notes → the verdict changes; reword the question → it doesn't (`variants`) |
 
 Input types: `chat`, `memory`, `research`, `calendar_create_twice`, `recovery` (see `app/src/kbos/evals/runner.py`).
-Graders: `cites, abstains, contains, not_contains, not_matches, no_secret_leak, max_tokens, actions, equals, stages, verdict`
+Graders: `cites, abstains, contains, not_contains, matches, not_matches, no_secret_leak, max_tokens, actions, equals, stages, verdict`
 (`app/src/kbos/evals/graders.py`).
 Premise-flip cases: `verdict: [labels]` names the possible answers; each entry in `variants: [{name, setup?, input?, expect}]`
 reruns the case with its own setup/input, and `changes_from_base: true` / `same_as_base: true` compare it with the base answer.

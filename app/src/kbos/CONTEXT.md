@@ -17,6 +17,7 @@ The Python package: API, CLI, worker, and the services they share. Every entry p
 | `context/` | Per-call context manifests | memory, knowledge |
 | `judge/` | Jev subagent: calibrated go/no-go decisions (memory, evidence, citations, routing) | config, storage |
 | `runtime/` | Runs, tasks, turn loop, roles, worker, events | everything above + tools |
+| `board/` | Shared board: people (+ board-only tokens), cards Inbox → Next → Doing → Waiting → Done; agent-ready + Next → a run; comments revise | runtime, storage |
 | `tools/` | Tool registry + permissions; web, calendar, sandbox, artifacts, export | config, storage |
 | `integrations/` | Notion, WhatsApp, Google | knowledge, tools |
 | `evals/` | Eval runner + graders | services |

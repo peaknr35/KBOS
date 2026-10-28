@@ -46,6 +46,11 @@ class Services:
         return Decisions(self.memory)
 
     @cached_property
+    def board(self):
+        from .board import Board
+        return Board(self)
+
+    @cached_property
     def embedder(self):
         """Semantic memory (M11): `.available` only when [models] embedding is set and its provider is usable."""
         from .providers.embeddings import Embedder

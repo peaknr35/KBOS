@@ -4,7 +4,7 @@ description: Writes and runs code in the sandbox; works with spreadsheets and SQ
 provider: default
 model: default
 retrieval_profile: act
-allowed_tools: [run_code, sheet_read, sheet_write, sqlite_query, kb_search, http_request, plugins]
+allowed_tools: [run_code, sheet_read, sheet_write, sqlite_query, kb_search, http_request, plugins, board_add]
 max_steps: 8
 builtin: true
 instructions: |

@@ -49,6 +49,10 @@
         "type": "string"
       },
       "maxItems": 3
+    },
+    "hold": {
+      "type": "string",
+      "description": "publish-safety rubric: the gate that holds this for the owner (empty when cleared)"
     }
   }
 }

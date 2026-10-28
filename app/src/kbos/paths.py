@@ -29,6 +29,7 @@ WIKI_SCHEMA = CONFIG_DIR / "wiki" / "SCHEMA.md"
 SETTINGS_EXAMPLE = CONFIG_DIR / "settings.example.toml"
 CONTRACTS_DIR = ROOT / "factory" / "contracts"
 WORKFLOWS_DIR = ROOT / "factory" / "workflows"
+RUBRICS_DIR = ROOT / "factory" / "rubrics"
 
 # ---- app ------------------------------------------------------------------------------------------------------
 WEB_DIR = ROOT / "app" / "web"

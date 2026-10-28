@@ -4,6 +4,7 @@ anything else OpenAI-compatible. Base URL and model come from settings."""
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import AsyncIterator
 
@@ -84,13 +85,19 @@ class OpenAICompatProvider(Provider):
                                           int((time.perf_counter() - start) * 1000), self.cost(model, tin, tout)))
 
 
+QUOTA = re.compile(r"limit: (?P<limit>\d+).*?description: (?P<what>[^.]+)\..*?retry in (?P<retry>[\dhms]+)", re.S)
+
+
 def _error_text(body: str) -> str:
     try:
-        err = json.loads(body).get("error")
-        if isinstance(err, dict):
-            return str(err.get("message", err))[:300]
-        if err:
-            return str(err)[:300]
+        data = json.loads(body)
+        if isinstance(data, list) and data:   # Gemini wraps the error object in a list
+            data = data[0]
+        err = data.get("error")
+        msg = str(err.get("message", err)) if isinstance(err, dict) else str(err or "")
     except (json.JSONDecodeError, AttributeError):
-        pass
-    return body[:300]
+        msg = ""
+    q = QUOTA.search(msg)
+    if q:   # Gemini quota: say which limit and when it resets, instead of the cut-off boilerplate
+        return f"quota exceeded: {q['what'].strip()} (limit {q['limit']}); resets in {q['retry']}"
+    return (msg or body)[:300]

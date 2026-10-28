@@ -413,10 +413,18 @@ def cmd_brainstorm(a):
 def cmd_dispatch(a):
     from ..runtime.scheduler import create_run
     svc = _svc()
+    from ..runtime.schemas import delegatable
     with open(a.spec, encoding="utf-8") as f:
         spec = f.read()
+    missing = [] if a.force else delegatable(spec)
+    if missing:
+        print("BOUNCE: this spec isn't ready to delegate. Missing:")
+        for i, m in enumerate(missing, 1):
+            print(f"  {i}. {m}")
+        print(f"Edit {a.spec} and dispatch again (or --force to send it as is).")
+        sys.exit(2)
     run = create_run(svc, goal=a.goal or spec.splitlines()[0].lstrip("# ").strip(), spec=spec,
-                     persona=a.persona, provider=a.provider, approved=True, budget_tokens=a.budget)
+                     persona=a.persona, provider=a.provider, approved=True, budget_tokens=a.budget, model=a.model)
     print(f"queued {run['id']}  ->  kbos monitor {run['id']}   (needs a running `kbos worker`)")
 
 
@@ -435,6 +443,97 @@ def cmd_answer(a):
     from ..runtime.scheduler import answer_task
     answer_task(_svc(), a.run_id, a.answer, task_id=a.task)
     print("answered")
+
+
+def cmd_revise(a):
+    from ..runtime.scheduler import revise_run
+    run = revise_run(_svc(), a.run_id, a.feedback)
+    print(f"revising {a.run_id} ({run['status']})  ->  kbos monitor {a.run_id}   (needs a running `kbos worker`)")
+
+
+def cmd_grade(a):
+    import os
+    from ..runtime import rubrics
+    svc = _svc()
+    if a.rubric == "list":
+        print("\n".join(rubrics.list_rubrics()))
+        return
+    if not a.target:
+        sys.exit("give a file or a run id to grade")
+    body = open(a.target, encoding="utf-8").read() if os.path.isfile(a.target) else rubrics.run_report(svc, a.target)
+    print(asyncio.run(rubrics.grade(svc, a.rubric, body, provider=a.provider)))
+
+
+def _card_line(c: dict) -> str:
+    who = f"  → {c['assignee']}" if c.get("assignee") else ""
+    labels = f"  ({', '.join(c['labels'])})" if c["labels"] else ""
+    return f"{c['id']}  {c['title'][:70]}{who}{labels}" + (f"  run {c['run_id']}" if c.get("run_id") else "")
+
+
+def cmd_board(a):
+    from ..board import STATUSES
+    cards = _svc().board.list(status=a.status, person="you" if a.mine else None)
+    for st in ([a.status] if a.status else STATUSES):
+        group = [c for c in cards if c["status"] == st]
+        if group or not a.status:
+            print(f"\n{st.upper()} ({len(group)})")
+            for c in group[: 50 if st != "done" else 10]:
+                print("  " + _card_line(c))
+
+
+def cmd_task(a):
+    from ..board import AGENT_READY, BoardError
+    b = _svc().board
+    try:
+        if a.action == "add":
+            c = b.add(" ".join(a.args), brief=a.brief or "", done_when=a.done_when or "", assignee=a.to,
+                      labels=[AGENT_READY] if a.agent else [], status="next" if a.next else "inbox")
+        elif a.action == "move":
+            c = b.move(a.args[0], a.args[1])
+        elif a.action == "comment":
+            c = b.comment(a.args[0], " ".join(a.args[1:]))
+        elif a.action == "assign":
+            c = b.assign(a.args[0], a.args[1] if len(a.args) > 1 else None)
+        elif a.action == "ready":
+            c = b.label(a.args[0], add=[AGENT_READY])
+        elif a.action == "share":
+            print(b.share_text(a.args[0]))
+            return
+        else:  # show
+            c = b.get(a.args[0])
+            if not c:
+                sys.exit(f"no card {a.args[0]}")
+    except (BoardError, IndexError) as exc:
+        sys.exit(f"task {a.action}: {exc or 'missing arguments'}")
+    print(f"[{c['status']}] " + _card_line(c))
+    if a.action == "show":
+        if c["brief"]:
+            print("\n" + c["brief"])
+        if c["done_when"]:
+            print(f"\nDone when: {c['done_when']}")
+        for x in c["comments"]:
+            print(f"\n{x['created_at'][:16]}  {x['author'] or 'kbos'} ({x['kind']}): {x['body']}")
+    elif c["comments"]:
+        print(f"  {c['comments'][-1]['body']}")
+
+
+def cmd_people(a):
+    from ..board import BoardError
+    b = _svc().board
+    try:
+        if a.action == "add":
+            p = b.add_person(a.name, kind="agent" if a.agent else "human", persona=a.agent or "", contact=a.contact or "", role=a.role)
+            print(f"added {p['name']} ({p['kind']}, {p['role']})")
+        elif a.action == "token":
+            print(f"Board token for {a.name} (shown once; it opens the board only):\n{b.issue_token(a.name)}")
+        elif a.action == "revoke":
+            b.revoke(a.name)
+            print(f"revoked {a.name}'s board token")
+        else:
+            for p in b.people():
+                print(f"{p['name']:<22} {p['kind']:<6} {p['role']:<7} {p['persona'] or ''}{'  (token)' if p['has_token'] else ''}")
+    except BoardError as exc:
+        sys.exit(str(exc))
 
 
 def cmd_cancel(a):
@@ -619,7 +718,33 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("dispatch", help="send a spec to background workers")
     s.add_argument("spec"); s.add_argument("--goal"); s.add_argument("--persona", default="researcher")
     s.add_argument("--provider"); s.add_argument("--budget", type=int, help="token budget for the run (default [runtime] default_budget_tokens)")
+    s.add_argument("--model", help="model id for this run (default: the provider's model)")
+    s.add_argument("--force", action="store_true", help="send it even if the spec misses a done-state, constraints or questions")
     s.set_defaults(fn=cmd_dispatch)
+
+    s = sub.add_parser("revise", help="rewrite a finished run's report with your feedback (re-verified; the old version stays)")
+    s.add_argument("run_id"); s.add_argument("feedback"); s.set_defaults(fn=cmd_revise)
+
+    s = sub.add_parser("board", help="the shared board: Inbox → Next → Doing → Waiting → Done, for people and agents")
+    s.add_argument("--status", choices=["inbox", "next", "doing", "waiting", "done"]); s.add_argument("--mine", action="store_true")
+    s.set_defaults(fn=cmd_board)
+
+    s = sub.add_parser("task", help="board cards: add <title> | show|move|comment|assign|ready|share <id> ...")
+    s.add_argument("action", choices=["add", "show", "move", "comment", "assign", "ready", "share"]); s.add_argument("args", nargs="+")
+    s.add_argument("--brief", help="what and why; bullets = questions; a 'Constraints:' line then bullets")
+    s.add_argument("--done-when", help="testable done-state (needed before an agent takes it)")
+    s.add_argument("--to", help="assign to a person or agent"); s.add_argument("--agent", action="store_true", help="tag agent-ready")
+    s.add_argument("--next", action="store_true", help="put it in Next (with --agent: an agent starts now)")
+    s.set_defaults(fn=cmd_task)
+
+    s = sub.add_parser("people", help="who is on the board: list | add <name> | token <name> | revoke <name>")
+    s.add_argument("action", choices=["list", "add", "token", "revoke"], nargs="?", default="list"); s.add_argument("name", nargs="?")
+    s.add_argument("--agent", metavar="PERSONA", help="add an agent that runs as this KBOS persona ('' = external AI)")
+    s.add_argument("--contact", help="email or phone for share links (stays local)")
+    s.add_argument("--role", default="member", choices=["member", "viewer"]); s.set_defaults(fn=cmd_people)
+
+    s = sub.add_parser("grade", help="grade a file or a run's report against a rubric in factory/rubrics/ (`kbos grade list`)")
+    s.add_argument("rubric"); s.add_argument("target", nargs="?"); s.add_argument("--provider"); s.set_defaults(fn=cmd_grade)
 
     s = sub.add_parser("monitor", help="watch a run live"); s.add_argument("run_id")
     s.add_argument("--no-follow", action="store_true"); s.set_defaults(fn=cmd_monitor)

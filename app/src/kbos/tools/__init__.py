@@ -139,6 +139,24 @@ async def _calendar_create(svc, args, ctx) -> dict:
     return {"summary": f"Created event: {ev['title']} ({ev['start']})", "content": json.dumps(ev)}
 
 
+async def _board_add(svc, args, ctx) -> dict:
+    """AI → AI / AI → human handoff: a follow-up card on the shared board. Lands in Inbox for you to start, unless
+    [board] agents_may_dispatch lets an agent-assigned card go straight to Next."""
+    board = svc.board
+    me = board.person(ctx.persona.name) or board.owner()
+    to = (args.get("assignee") or "").strip() or None
+    target = board.person(to) if to else None
+    if to and not target:
+        return {"summary": f"No person or agent named {to!r}", "content": ", ".join(p["name"] for p in board.people())}
+    go = bool(svc.settings.board.agents_may_dispatch and target and target["kind"] == "agent")
+    run = (ctx.run or {}).get("id")
+    card = board.add(args["title"], brief=(args.get("brief") or "") + (f"\n\n(From run {run})" if run else ""),
+                     done_when=args.get("done_when", ""), assignee=to, by=me["name"],
+                     labels=["agent-ready"] if target and target["kind"] == "agent" else [], status="next" if go else "inbox")
+    return {"summary": f"Added card {card['id']} to {card['status'].capitalize()}: {card['title']}", "content": json.dumps(
+        {k: card[k] for k in ("id", "title", "status", "assignee", "labels")})}
+
+
 async def _run_code(svc, args, ctx) -> dict:
     from .sandbox import run_code
     res = await run_code(svc, str(args.get("code", "")), int(args.get("timeout", 10)))
@@ -185,6 +203,9 @@ def build_registry(svc) -> ToolRegistry:
              personal_data=True),
         Tool("calendar_create", "create a calendar event", {"title": "text", "start": "ISO datetime", "end": "ISO datetime",
                                                              "location": "optional"}, _calendar_create, personal_data=True),
+        Tool("board_add", "hand a follow-up to another agent or a person: a card on the shared board (lands in Inbox)",
+             {"title": "short imperative", "brief": "what to do and why; bullets = questions, 'Constraints:' then bullets",
+              "done_when": "testable done-state", "assignee": "optional person or agent name"}, _board_add, personal_data=True),
         Tool("run_code", "run Python in an isolated sandbox (no internet)", {"code": "python source"}, _run_code),
         Tool("html_artifact", "save ONE self-contained HTML page (presentation/demo)", {"title": "text", "html": "full HTML document"},
              _html_artifact),

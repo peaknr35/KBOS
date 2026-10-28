@@ -12,7 +12,7 @@ plus the registry that decides whether a given agent may call them.
 ## File map
 | File | Owns |
 |---|---|
-| `__init__.py` | `Tool`, `ToolRegistry`, built-in tool functions, `build_registry()` |
+| `__init__.py` | `Tool`, `ToolRegistry`, built-in tool functions (incl. `board_add`: an agent's handoff card, Inbox by default), `build_registry()` |
 | `web_search.py` | SearXNG / Tavily / Brave search; `fetch_page` with private-address (SSRF) blocking on every redirect hop; each request goes to the exact address that was checked (no DNS rebinding) |
 | `calendar.py` | local calendar + iCal feeds + optional Google; idempotent `create_event` |
 | `sandbox.py` | client for the `app/sandbox/` container |

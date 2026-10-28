@@ -58,3 +58,27 @@ def personal_only(settings: Settings = Depends(get_settings_dep)) -> None:
     """Endpoints that persist data don't exist in public mode."""
     if settings.public:
         raise HTTPException(404, "not available in public mode (nothing is stored on this server)")
+
+
+def board_person(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    """Who is using the shared board: the owner token → you; a person's board token → that person (board routes only:
+    the rest of KBOS stays owner-only). No owner token on 127.0.0.1 → you, like every other route."""
+    if settings.public:
+        raise HTTPException(404, "not available in public mode (nothing is stored on this server)")
+    board = request.app.state.services.board
+    supplied = (authorization or "").removeprefix("Bearer ").strip() or request.query_params.get("token", "")
+    token = secret(settings.server.api_token_env)
+    if supplied and token and hmac.compare_digest(supplied, token):
+        return board.owner()
+    if supplied.startswith("kbos_board_"):
+        person = board.by_token(supplied)
+        if person:
+            return person
+        raise HTTPException(401, "unknown or revoked board token")
+    if not token:
+        return board.owner()
+    raise HTTPException(401, "missing or invalid API token")

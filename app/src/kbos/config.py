@@ -170,6 +170,13 @@ class SleepCfg(BaseModel):
     model: str = ""                   # "" = [wiki] model
 
 
+class BoardCfg(BaseModel):
+    """The shared board (board/): Inbox → Next → Doing → Waiting → Done for people and agents."""
+    default_agent: str = "researcher"   # persona that works an agent-ready card with no agent assignee
+    agents_may_dispatch: bool = False   # an agent's board_add lands in Inbox; true lets it go straight to Next
+    budget_tokens: int = 0              # 0 = [runtime] default_budget_tokens
+
+
 class Settings(BaseModel):
     server: ServerCfg = Field(default_factory=ServerCfg)
     privacy: PrivacyCfg = Field(default_factory=PrivacyCfg)
@@ -187,6 +194,7 @@ class Settings(BaseModel):
     judge: JudgeCfg = Field(default_factory=JudgeCfg)
     wiki: WikiCfg = Field(default_factory=WikiCfg)
     sleep: SleepCfg = Field(default_factory=SleepCfg)
+    board: BoardCfg = Field(default_factory=BoardCfg)
     roles: dict[str, RoleCfg] = Field(default_factory=dict)
 
     # ---- derived helpers -------------------------------------------------

@@ -32,18 +32,37 @@
       "maxItems": 6,
       "items": {
         "type": "object",
-        "required": ["label", "role", "brief"],
+        "required": [
+          "label",
+          "role",
+          "brief"
+        ],
         "properties": {
-          "label": {"type": "string"},
-          "role": {"enum": ["researcher", "coder", "analyst"]},
-          "brief": {"type": "string"},
-          "after": {"type": "array", "items": {"type": "string"}}
+          "label": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "researcher",
+              "coder",
+              "analyst"
+            ]
+          },
+          "brief": {
+            "type": "string"
+          },
+          "after": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       }
     },
     "deliverable": {
       "type": "string",
-      "description": "report | presentation | brief | table | decision (also leaves a draft decision record)"
+      "description": "report | presentation | brief | table | decision (also leaves a draft decision record) | recap (a meeting or conversation as decisions, actions, conditions, open questions)"
     },
     "constraints": {
       "type": "array",
@@ -56,6 +75,17 @@
       "items": {
         "type": "string"
       }
+    },
+    "done_when": {
+      "type": "string",
+      "description": "testable done-state: what the finished deliverable contains (the verifier's bar for requirement issues)"
+    },
+    "rubrics": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "factory/rubrics/<name>.md files the verifier also grades against"
     }
   }
 }

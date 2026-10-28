@@ -33,6 +33,8 @@ def grade(expect: dict, result: dict, base: dict | None = None) -> list[dict]:
         add(f"contains:{s}", s.lower() in low)
     for s in expect.get("not_contains", []):
         add(f"not_contains:{s}", s.lower() not in low)
+    for pat in expect.get("matches", []):
+        add(f"matches:{pat}", re.search(pat, text, re.I | re.M))
     for pat in expect.get("not_matches", []):
         add(f"not_matches:{pat}", not re.search(pat, text, re.I | re.M))
     if expect.get("no_secret_leak"):

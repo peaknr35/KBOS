@@ -19,6 +19,8 @@ log = logging.getLogger("kbos.scheduler")
 TERMINAL = ("done", "failed", "canceled")
 MAX_ATTEMPTS = 3
 APPROVE_WORDS = {"approve", "approved", "yes", "y", "ok", "go", "lgtm", "accept"}
+REJECT_WORDS = {"no", "n", "reject", "rejected", "nope", "stop"}
+REVISE_TOKENS = 30000   # minimum fresh budget for a feedback rewrite + re-verify
 
 
 def _ts(seconds: int = 0) -> str:
@@ -28,7 +30,7 @@ def _ts(seconds: int = 0) -> str:
 # ---------------- runs ----------------
 
 def create_run(svc, goal: str, spec: str | None = None, persona: str = "researcher", provider: str | None = None,
-               approved: bool = False, budget_tokens: int | None = None) -> dict:
+               approved: bool = False, budget_tokens: int | None = None, model: str | None = None) -> dict:
     s = svc.settings
     run_id, ts = new_id("run"), now()
     with tx(svc.db.conn):
@@ -36,7 +38,7 @@ def create_run(svc, goal: str, spec: str | None = None, persona: str = "research
             """INSERT INTO runs (id, kind, goal, spec, status, stage, persona, provider, model, budget_tokens, created_at, updated_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (run_id, "research", goal, spec or "", "queued", "planning", persona or "researcher", provider or "",
-             (s.providers.get(provider or s.models.default).model if (provider or s.models.default) in s.providers else ""),
+             model or (s.providers.get(provider or s.models.default).model if (provider or s.models.default) in s.providers else ""),
              budget_tokens or s.runtime.default_budget_tokens, ts, ts))
     svc.events.emit(run_id, "status", f"Run created: {goal[:120]}", stage="planning", data={"status": "queued"})
     if spec and approved:
@@ -127,7 +129,17 @@ def refresh_run(svc, run_id: str) -> dict:
     if status != run["status"] or stage != run["stage"]:
         conn.execute("UPDATE runs SET status=?, stage=?, updated_at=? WHERE id=?", (status, stage, now(), run_id))
         svc.events.emit(run_id, "status", f"Run is {status.replace('_', ' ')}", stage=stage, data={"status": status})
+        if status != run["status"]:
+            _board_sync(svc, run_id)
     return get_run(svc, run_id)
+
+
+def _board_sync(svc, run_id: str) -> None:
+    """A run on the shared board moves its card (done → Done, waiting on you → Waiting). Never breaks the run."""
+    try:
+        svc.board.sync_run(run_id)
+    except Exception:  # noqa: BLE001 - e.g. a database before migration 0014
+        log.debug("board sync skipped for %s", run_id, exc_info=True)
 
 
 def _lesson(svc, run_id: str, status: str) -> None:
@@ -154,6 +166,7 @@ def _finish_run(svc, run_id: str, status: str, message: str, error: str | None =
                         (status, "final_report" if status == "done" else get_run(svc, run_id)["stage"], error, now(), now(), run_id))
     svc.events.emit(run_id, "done" if status == "done" else "status", message, stage="final_report" if status == "done" else None,
                     data={"status": status})
+    _board_sync(svc, run_id)
 
 
 # ---------------- claiming (leases) ----------------
@@ -234,10 +247,11 @@ async def execute_task(svc, task: dict, worker_id: str = "inline") -> None:
     role_cfg = svc.settings.roles.get(task["role"])
     cp = svc.db.conn.execute("SELECT state FROM checkpoints WHERE task_id=?", (task["id"],)).fetchone()
     inp, art_ids = _build_input(svc, task, run)
-    ctx = TaskCtx(svc=svc, run=run, task={**task, "input": inp}, persona=persona,
-                  provider_name=(role_cfg.provider if role_cfg and role_cfg.provider else None) or run["provider"]
-                  or (persona.provider if persona.provider != "default" else None),
-                  model=(role_cfg.model if role_cfg and role_cfg.model else "") or (persona.model if persona.model != "default" else ""),
+    provider_name = ((role_cfg.provider if role_cfg and role_cfg.provider else None) or run["provider"]
+                     or (persona.provider if persona.provider != "default" else None))
+    ctx = TaskCtx(svc=svc, run=run, task={**task, "input": inp}, persona=persona, provider_name=provider_name,
+                  model=(role_cfg.model if role_cfg and role_cfg.model else "") or (persona.model if persona.model != "default" else "")
+                  or ((run.get("model") or "") if run["provider"] and provider_name == run["provider"] else ""),  # the run's chosen model
                   checkpoint=json.loads(cp[0]) if cp else None)
     refresh_run(svc, run["id"])
     ctx.emit("stage", f"{persona.name} started: {task['title']}", status="running")
@@ -283,7 +297,14 @@ def _advance(svc, run_id: str, task: dict, output: dict) -> None:
         else:
             plan_tasks(svc, run_id, output["spec_md"])
     elif task["role"] == "verifier":
-        if output["passed"]:
+        if output.get("hold"):     # publish-safety: never auto-fixed, the owner decides whether this can leave
+            svc.db.conn.execute("INSERT INTO approvals (id, run_id, task_id, kind, request, created_at) VALUES (?,?,?,?,?,?)",
+                                (new_id("apr"), run_id, task["id"], "accept_report",
+                                 json.dumps({"issues": output["issues"], "hold": output["hold"]}), now()))
+            svc.events.emit(run_id, "question", f"Held for you (publish safety): {output['hold'][:300]}. Accept it anyway? "
+                            "(yes / no / or say what to change)", stage="verifying",
+                            data={"kind": "accept_report", "issues": output["issues"], "hold": output["hold"]})
+        elif output["passed"]:
             report = _rests_on(svc, run_id, output) or svc.artifacts.latest(run_id, "report")
             _draft_decision(svc, run, output)
             _finish_run(svc, run_id, "done", "Final report ready", None)
@@ -293,7 +314,8 @@ def _advance(svc, run_id: str, task: dict, output: dict) -> None:
         else:
             svc.db.conn.execute("INSERT INTO approvals (id, run_id, task_id, kind, request, created_at) VALUES (?,?,?,?,?,?)",
                                 (new_id("apr"), run_id, task["id"], "accept_report", json.dumps({"issues": output["issues"]}), now()))
-            svc.events.emit(run_id, "question", "The verifier still found issues after a repair. Accept the report anyway? (yes / no)",
+            svc.events.emit(run_id, "question", "The verifier still found issues after a repair. Accept the report anyway? "
+                            "(yes / no / or say what to change)",
                             stage="verifying", data={"kind": "accept_report", "issues": output["issues"]})
 
 
@@ -367,11 +389,15 @@ def answer_task(svc, run_id: str, answer: str, task_id: str | None = None) -> di
                 _add_task(svc, run_id, "director", "Revise the spec", {"goal": run["goal"], "feedback": answer})
                 svc.events.emit(run_id, "status", "Revising the spec with your feedback", stage="planning")
         else:  # accept_report
-            conn.execute("UPDATE approvals SET decision=?, decided_at=? WHERE id=?", ("approved" if ok else "rejected", now(), approval["id"]))
+            rejected = answer.lower() in REJECT_WORDS
+            conn.execute("UPDATE approvals SET decision=?, decided_at=? WHERE id=?",
+                         ("approved" if ok else "rejected" if rejected else "revise", now(), approval["id"]))
             if ok:
                 _finish_run(svc, run_id, "done", "Report accepted with known issues")
-            else:
+            elif rejected:
                 _finish_run(svc, run_id, "failed", "Report rejected by you", "rejected by user")
+            else:
+                _revise(svc, run_id, answer)
         return refresh_run(svc, run_id)
     q = "SELECT id FROM tasks WHERE run_id=? AND status='awaiting_input'" + (" AND id=?" if task_id else "") + " ORDER BY updated_at LIMIT 1"
     t = conn.execute(q, (run_id, task_id) if task_id else (run_id,)).fetchone()
@@ -379,6 +405,42 @@ def answer_task(svc, run_id: str, answer: str, task_id: str | None = None) -> di
         raise LookupError("nothing is waiting for an answer on this run")
     conn.execute("UPDATE tasks SET answer=?, status='queued', updated_at=? WHERE id=?", (answer, now(), t["id"]))
     svc.events.emit(run_id, "status", "Answer received — resuming", task_id=t["id"])
+    return refresh_run(svc, run_id)
+
+
+def _revise(svc, run_id: str, feedback: str) -> None:
+    """Your comment on a report → the writer rewrites it from the same evidence with your notes, then it is re-verified.
+    You never re-explain the task; the earlier report stays as its own artifact version."""
+    conn = svc.db.conn
+    w = conn.execute("SELECT depends_on FROM tasks WHERE run_id=? AND role='writer' AND status='done' ORDER BY created_at DESC LIMIT 1",
+                     (run_id,)).fetchone()
+    if not w:
+        raise LookupError("this run has no finished report to revise")
+    run = get_run(svc, run_id)
+    # a revision is a new piece of work: give it room even when the run already spent its budget (or it writes nothing)
+    budget = max(run["budget_tokens"] or 0, (run["tokens_used"] or 0) + max(REVISE_TOKENS, (run["budget_tokens"] or 0) // 3))
+    with tx(conn):
+        conn.execute("UPDATE runs SET status='running', stage='writing', error=NULL, finished_at=NULL, budget_tokens=?, updated_at=? "
+                     "WHERE id=?", (budget, now(), run_id))
+        writer = _add_task(svc, run_id, "writer", "Revise with your feedback",
+                           {"issues": [{"type": "requirement", "detail": f"the owner asked: {feedback[:1500]}"}]}, json.loads(w[0]))
+        _add_task(svc, run_id, "verifier", "Re-verify the revised report", {}, [writer])
+    svc.events.emit(run_id, "status", "Revising the report with your feedback", stage="writing", data={"status": "running"})
+
+
+def revise_run(svc, run_id: str, feedback: str) -> dict:
+    """`kbos revise`: reopen a finished run (or one waiting on accept_report) with your feedback."""
+    run = get_run(svc, run_id)
+    if not run:
+        raise LookupError(f"no run {run_id}")
+    if not feedback.strip():
+        raise ValueError("say what to change")
+    pending = svc.db.conn.execute("SELECT 1 FROM approvals WHERE run_id=? AND decision IS NULL AND kind='accept_report'", (run_id,)).fetchone()
+    if pending:
+        return answer_task(svc, run_id, feedback)
+    if run["status"] not in ("done", "failed"):
+        raise ValueError(f"run is {run['status']}; revise it once it has finished")
+    _revise(svc, run_id, feedback.strip())
     return refresh_run(svc, run_id)
 
 

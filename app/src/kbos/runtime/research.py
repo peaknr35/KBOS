@@ -11,10 +11,11 @@ from ..providers import ProviderError
 from .ctx import NeedsInput, TaskCtx
 from .personas import get_persona
 from .roles import merge_evidence, run_director, run_researcher, run_verifier, run_writer
+from .schemas import parse_spec
 
 
 async def research_stream(svc, question: str, *, provider: str | None = None, byok_key: str | None = None,
-                          persona: str | None = None, budget_tokens: int = 60000) -> AsyncIterator[dict]:
+                          persona: str | None = None, budget_tokens: int = 60000, spec_md: str = "") -> AsyncIterator[dict]:
     queue: asyncio.Queue = asyncio.Queue()
     run = {"id": None, "goal": question, "budget_tokens": budget_tokens}
     started = time.perf_counter()
@@ -38,7 +39,8 @@ async def research_stream(svc, question: str, *, provider: str | None = None, by
     async def pipeline() -> None:
         try:
             stage("planning", "Planning the research")
-            d = await run_director(ctx("director", {"goal": question}))
+            d = ({"spec": parse_spec(spec_md), "spec_md": spec_md} if spec_md     # a ready spec skips the director
+                 else await run_director(ctx("director", {"goal": question})))
             queue.put_nowait({"type": "spec", "stage": "planning", "message": "Plan ready", "data": d})
 
             stage("researching", f"Researching {len(d['spec']['questions'])} question(s)")
