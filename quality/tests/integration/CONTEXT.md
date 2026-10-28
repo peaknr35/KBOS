@@ -3,6 +3,7 @@
 | File | Proves |
 |---|---|
 | `test_chat_api.py` | cited chat over SSE, abstention, archive, public mode stores nothing |
+| `test_board_brain.py` | board ↔ brain: card context from every system, spec carries deliverable/rubrics/context (no memory text), decision cards link records, Done → memory, sleep → review cards + stuck-card insights, brain view, teammate isolation |
 | `test_board_flow.py` | card → run → Done → comment revises; `board_add` handoffs; MCP board tools; a board token opens only the board; WhatsApp `/task` `/agent` |
 | `test_runtime.py` | full research run, spec approval, dead-worker recovery, budget, tool approvals, cancel, rubric repair, publish-safety hold, revise |
 | `test_runs_api.py` | runs API, SSE replay, HTML CSP, research stream (BYOK), compare, brainstorm |

@@ -155,8 +155,23 @@ export interface BoardCard {
   assignee_kind: string | null;
   run_id: string | null;
   run_status: string | null;
+  deliverable: string;
+  rubrics: string[];
+  project: string;
+  origin: string;
+  decision_id: string | null;
+  memory_id: string | null;
   comment_count: number;
   updated_at: string;
   comments?: BoardComment[];
 }
-export interface BoardData { statuses: string[]; cards: BoardCard[]; people: BoardPerson[]; waiting_on_you: number }
+export interface BoardData { statuses: string[]; deliverables: string[]; rubrics: string[]; cards: BoardCard[]; people: BoardPerson[]; waiting_on_you: number }
+export interface BoardContext {
+  query: string; project: string;
+  notes: { title: string; location: string; project: string; snippet: string; document_id: string }[];
+  wiki: { title: string; document_id: string }[];
+  memories: { id: string; kind: string; content: string }[];
+  decisions: { id: string; title: string; conclusion: string; status: string; review_on: string | null }[];
+  cards: { id: string; title: string; status: string }[];
+  runs: { id: string; goal: string; status: string }[];
+}

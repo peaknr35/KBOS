@@ -17,6 +17,7 @@ Schema source of truth: `app/src/kbos/storage/migrations/*.sql`. This page says 
 | `events` | run records | `runtime/events.py` | integer id = SSE id for replay |
 | `people` | board | `board/` | migration 0014; you (owner), agents (persona; '' = external AI over MCP), people (member · viewer); `token_hash` = sha256 of a board-only token |
 | `board_tasks` | board | `board/` | inbox · next · doing · waiting · done; `labels` JSON (agent-ready, waiting-on:<name>, waiting-external); `run_id` set once at dispatch |
+| `board_tasks` (0015) | board | `board/` | + `deliverable`, `rubrics` (JSON), `origin` (insight:/decision:/run:), `memory_id` (what Done taught the brain), `decision_id` |
 | `board_comments` | board | `board/` | the card's thread: comment · status · result · system |
 | `approvals` | run records | `runtime/scheduler.py` | spec approval, accept-report decisions |
 | `artifacts` | run records | `runtime/artifacts.py` | index of files under `data/runs/<run>/` (spec, evidence, report, verification, manifest, html) |

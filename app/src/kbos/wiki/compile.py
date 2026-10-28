@@ -11,6 +11,7 @@ import json
 import re
 import time
 
+from ..budget import over as over_budget
 from ..providers.base import ChatRequest
 from ..storage import activity
 
@@ -259,6 +260,9 @@ async def build(svc, max_cost: float = 5.0, phases: str = "AB", per_project: int
                     if spent >= max_cost:
                         job.log(f"stopped at the ${max_cost:.2f} limit")
                         return {"compiled": compiled, "failed": failed, "cost_usd": round(spent, 4), "stopped": "max_cost"}
+                    if (why := over_budget(svc)):
+                        job.log(f"stopped: {why}")
+                        return {"compiled": compiled, "failed": failed, "cost_usd": round(spent, 4), "stopped": "daily_budget"}
                     job.progress(n, current=f"{project} · {title}", force=True)
                     await one(job, doc_id, title, hint)
                     n += 1
@@ -301,7 +305,7 @@ async def build(svc, max_cost: float = 5.0, phases: str = "AB", per_project: int
                 async with sem:
                     await take_turns()
                     await resume.wait()
-                    if spent >= max_cost:
+                    if spent >= max_cost or over_budget(svc):
                         return
                     job.progress(done_n, current=f"{r['project']} · {r['title']}")
                     in_flight[0] += 1
@@ -314,5 +318,7 @@ async def build(svc, max_cost: float = 5.0, phases: str = "AB", per_project: int
             job.progress(done_n, force=True)
             if spent >= max_cost:
                 job.log(f"stopped at the ${max_cost:.2f} limit — run again to continue")
+            elif (why := over_budget(svc)):
+                job.log(f"stopped: {why} — run again later to continue")
     svc.wiki.rebuild_index()
     return {"compiled": compiled, "failed": failed, "cost_usd": round(spent, 4)}

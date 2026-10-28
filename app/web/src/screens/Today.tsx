@@ -26,6 +26,17 @@ export function Today() {
           {b.handoff && <div className="small" style={{ marginTop: 6 }}><MoonStar size={13} style={{ verticalAlign: -2 }} /> Your handoff ({ago(b.handoff.at)}): {b.handoff.note}</div>}
         </div>
 
+        {(b.board_waiting?.length > 0 || b.board_done_by_agents > 0) && (
+          <div className="card">
+            <h3><ListTodo size={15} /> Board · {b.board_waiting?.length || 0} waiting on you · {b.board_done_by_agents || 0} done by agents since yesterday</h3>
+            <div className="list">{(b.board_waiting || []).slice(0, 8).map((c: any) => (
+              <div key={c.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => nav("/board")}>
+                <span className="badge badge-warn">waiting</span><div>{c.title}</div>
+              </div>
+            ))}</div>
+          </div>
+        )}
+
         {(b.insights?.length > 0 || b.claims_to_review?.length > 0) && (
           <div className="grid grid-2">
             <div className="card">
@@ -33,7 +44,12 @@ export function Today() {
               {!b.insights?.length ? <div className="muted small">Nothing new from the last sleep.</div> : (
                 <div className="list">{b.insights.map((i: any) => (
                   <div key={i.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => nav("/memory")}>
-                    <span className="badge badge-accent">{i.kind}</span><div><div>{i.title}</div><div className="small muted">{i.body}</div></div>
+                    <span className="badge badge-accent">{i.kind}</span><div style={{ flex: 1 }}><div>{i.title}</div><div className="small muted">{i.body}</div></div>
+                    <button className="btn btn-sm btn-ghost" title="Put this on the board" onClick={(e) => {
+                      e.stopPropagation();
+                      api(`/api/board/from-insight/${i.id}`, { method: "POST" }).then(() => { toast("Added to the board Inbox"); nav("/board"); })
+                        .catch((err) => toast(err.message, "bad"));
+                    }}><Plus size={13} /> Card</button>
                   </div>
                 ))}</div>
               )}

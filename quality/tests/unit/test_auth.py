@@ -44,6 +44,17 @@ def test_refuses_to_start_exposed_without_token(tmp_path, monkeypatch):
         client(tmp_path, server={"host": "0.0.0.0"})
 
 
+def test_refuses_a_tunnel_domain_without_token(tmp_path, monkeypatch):
+    """A tunnel forwards to 127.0.0.1: localhost binding alone doesn't keep the brain private."""
+    monkeypatch.delenv("KBOS_API_TOKEN", raising=False)
+    for hosts in (["kbos.example.com"], ["*"]):
+        with pytest.raises(RuntimeError, match="allowed_hosts"):
+            client(tmp_path, server={"allowed_hosts": hosts})
+    assert client(tmp_path, server={"allowed_hosts": ["localhost", "app.localhost"]}).get("/api/config").status_code == 200
+    monkeypatch.setenv("KBOS_API_TOKEN", "t")
+    client(tmp_path, server={"allowed_hosts": ["kbos.example.com"]})            # with a token it starts
+
+
 def test_public_mode_has_no_token_and_hides_server_keys(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-server-secret-aaaaaaaaaaaa")
     c = client(tmp_path, server={"mode": "public", "host": "0.0.0.0"})

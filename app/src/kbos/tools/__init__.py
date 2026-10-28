@@ -32,11 +32,16 @@ class Tool:
     approval_if: Callable[[dict], bool] | None = None   # per-call approval (e.g. HTTP POST yes, GET no)
 
 
+COMPUTER_LEVELS = {"read": 0, "commands": 1, "full": 2}
+
+
 @dataclass
 class ToolRegistry:
     tools: dict[str, Tool] = field(default_factory=dict)
     privacy_level: str = "hybrid"
     public: bool = False
+    settings: Any = None                 # for connectors and the [computer] access level (both can change while running)
+    perms: dict = field(default_factory=dict)
 
     def add(self, tool: Tool) -> None:
         self.tools[tool.name] = tool
@@ -50,19 +55,44 @@ class ToolRegistry:
             t.plugin = True
             self.tools[t.name] = t
 
+    def refresh_connectors(self) -> None:
+        """Connector tools from their cached tool lists (connectors/): added, removed or switched off without a restart."""
+        if self.settings is None:
+            return
+        from ..connectors import tools as connector_tools
+        for name in [n for n, t in self.tools.items() if getattr(t, "connector", None)]:
+            del self.tools[name]
+        for t in connector_tools(self.settings, self.perms):
+            self.tools[t.name] = t
+
     def _allows(self, name: str, allowed: list[str]) -> bool:
-        # "plugins" in a persona's allowed_tools = every enabled plugin tool
-        return name in allowed or ("plugins" in allowed and getattr(self.tools.get(name), "plugin", False))
+        # "plugins" / "connectors" in a persona's allowed_tools = every enabled plugin / connector tool; "<prefix>_*" = a family
+        t = self.tools.get(name)
+        return (name in allowed or ("plugins" in allowed and getattr(t, "plugin", False))
+                or ("connectors" in allowed and bool(getattr(t, "connector", None)))
+                or any(a.endswith("*") and name.startswith(a[:-1]) for a in allowed))
+
+    def computer_ok(self, t: Tool) -> bool:
+        level = getattr(t, "computer_level", None)
+        if level is None:
+            return True
+        have = (self.settings.computer.access if self.settings is not None else "read")
+        return COMPUTER_LEVELS.get(have, 0) >= COMPUTER_LEVELS[level]
 
     def needs_approval(self, name: str, args: dict) -> bool:
         t = self.tools[name]
         return t.requires_approval or bool(t.approval_if and t.approval_if(args))
 
     def check(self, name: str, allowed: list[str]) -> tuple[bool, str]:
+        if name not in self.tools and ("connectors" in allowed or any(a.endswith("*") for a in allowed)):
+            self.refresh_connectors()
         if name not in self.tools:
             return False, f"unknown tool '{name}'"
         if not self._allows(name, allowed):
             return False, f"tool '{name}' is not allowed for this agent"
+        if not self.computer_ok(self.tools[name]):
+            return False, (f"tool '{name}' needs [computer] access = \"{self.tools[name].computer_level}\" "
+                           f"(it is \"{self.settings.computer.access}\"; the owner sets it with `kbos computer access`)")
         if self.tools[name].network and self.privacy_level == "local":
             return False, f"tool '{name}' needs the network and privacy level is 'local'"
         if self.tools[name].personal_data and self.public:
@@ -70,12 +100,17 @@ class ToolRegistry:
         return True, ""
 
     def usable(self, t: Tool) -> bool:
-        return not (t.network and self.privacy_level == "local") and not (t.personal_data and self.public)
+        return (not (t.network and self.privacy_level == "local") and not (t.personal_data and self.public)
+                and self.computer_ok(t))
 
     def describe(self, allowed: list[str]) -> str:
         if "plugins" in allowed:
             self.refresh_plugins()
             allowed = [a for a in allowed if a != "plugins"] + [n for n, t in self.tools.items() if getattr(t, "plugin", False)]
+        if "connectors" in allowed or any(a.endswith("*") for a in allowed):
+            self.refresh_connectors()
+            allowed = list(dict.fromkeys([a for a in allowed if a != "connectors" and not a.endswith("*")]
+                                         + [n for n in self.tools if self._allows(n, allowed) and n not in allowed]))
         lines = []
         for name in allowed:
             t = self.tools.get(name)
@@ -193,7 +228,7 @@ def _alphaxiv(name: str):
 
 def build_registry(svc) -> ToolRegistry:
     perms = _load_permissions()
-    reg = ToolRegistry(privacy_level=svc.settings.privacy.level, public=svc.settings.public)
+    reg = ToolRegistry(privacy_level=svc.settings.privacy.level, public=svc.settings.public, settings=svc.settings, perms=perms)
     specs = [
         Tool("kb_search", "search the user's notes, PDFs and Notion pages", {"query": "keywords"}, _kb_search, personal_data=True),
         Tool("recall_memory", "recall what is known about the user", {"query": "topic"}, _recall_memory, personal_data=True),
@@ -234,6 +269,8 @@ def build_registry(svc) -> ToolRegistry:
         Tool("paper_save", "save papers to the user's alphaXiv library", {"papers": "list of arXiv ids or URLs",
              "folder_id": "optional (default: Want to read)"}, _alphaxiv("paper_save"), requires_approval=True, network=True),
     ]
+    from ..computer.actions import computer_tools
+    specs += computer_tools()            # gated by [computer] access at call time (ToolRegistry.computer_ok)
     for t in specs:
         p = perms.get(t.name, {})
         t.requires_approval = bool(p.get("requires_approval", t.requires_approval))
@@ -242,5 +279,9 @@ def build_registry(svc) -> ToolRegistry:
     try:
         reg.refresh_plugins()
     except Exception:  # noqa: BLE001 - plugins are optional; a broken one is reported by `kbos plugins`
+        pass
+    try:
+        reg.refresh_connectors()
+    except Exception:  # noqa: BLE001 - a broken connector is reported by `kbos connect list`
         pass
     return reg

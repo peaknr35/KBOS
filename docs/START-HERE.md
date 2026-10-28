@@ -23,12 +23,14 @@ Something off? `kbos doctor` checks every part and tells you the fix.
 ## Where to go next
 | You want to | Read |
 |---|---|
+| Connect KBOS to your services, computer and business | [connect/connectors.md](connect/connectors.md), [concepts/computer.md](concepts/computer.md) |
 | Work one task list with your people and your agents | [concepts/board.md](concepts/board.md) |
 | Understand what a second brain is and how to grow yours | [concepts/second-brain.md](concepts/second-brain.md) |
 | Understand what each part does (knowledge, memory, brain, wiki, research) | [concepts/](concepts/CONTEXT.md) |
 | Keep folders in sync nightly, back up, fix problems | [operations/](operations/CONTEXT.md) |
 | Use KBOS from Claude, Cursor, Codex, any OpenAI app, or code | [connect/](connect/CONTEXT.md) |
 | Change the code | [../CLAUDE.md](../CLAUDE.md) → the folder's `CONTEXT.md` |
+| Understand exactly how it works under the hood (and explain it) | [under-the-hood.md](under-the-hood.md) |
 | Know why it's built this way | [architecture.md](architecture.md), [decisions/](decisions/CONTEXT.md) |
 
 ## For AI agents reading this

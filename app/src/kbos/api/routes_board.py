@@ -6,7 +6,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from ..board import STATUSES, BoardError, Forbidden
+from ..board import DELIVERABLES, STATUSES, BoardError, Forbidden
 from .auth import board_person
 
 router = APIRouter(prefix="/api/board")
@@ -21,6 +21,8 @@ class CardIn(BaseModel):
     status: str = "inbox"
     project: str = ""
     due_on: str | None = None
+    deliverable: str = "report"
+    rubrics: list[str] = []
 
 
 class EditIn(BaseModel):
@@ -29,6 +31,8 @@ class EditIn(BaseModel):
     done_when: str | None = None
     project: str | None = None
     due_on: str | None = None
+    deliverable: str | None = None
+    rubrics: list[str] | None = None
 
 
 class MoveIn(BaseModel):
@@ -70,6 +74,16 @@ def _do(fn, *a, **k):
     return out
 
 
+def _visible(b, me: dict, card_id: str) -> dict:
+    """A teammate sees only their own cards: agent results quote the owner's notes."""
+    c = b.get(card_id)
+    if not c:
+        raise HTTPException(404, "no such card")
+    if me["role"] != "owner" and not b.visible_to(me, c):
+        raise HTTPException(404, "no such card")
+    return c
+
+
 def _owner(me: dict) -> None:
     if me["role"] != "owner":
         raise HTTPException(403, "only the owner manages people")
@@ -83,8 +97,9 @@ def me(person: dict = Depends(board_person)):
 @router.get("")
 def board(request: Request, status: str | None = None, mine: bool = False, person: dict = Depends(board_person)):
     b = _board(request)
-    cards = b.list(status=status, person=person["name"] if mine else None)
-    return {"statuses": list(STATUSES), "cards": cards, "people": [{k: p[k] for k in ("id", "name", "kind", "role", "persona")}
+    cards = b.list(status=status, person=person["name"] if mine or person["role"] != "owner" else None)
+    from ..runtime.rubrics import list_rubrics
+    return {"statuses": list(STATUSES), "deliverables": list(DELIVERABLES), "rubrics": list_rubrics(), "cards": cards, "people": [{k: p[k] for k in ("id", "name", "kind", "role", "persona")}
                                                                    for p in b.people()],
             "waiting_on_you": len(b.waiting_on_owner()) if person["role"] == "owner" else 0}
 
@@ -92,15 +107,30 @@ def board(request: Request, status: str | None = None, mine: bool = False, perso
 @router.post("/cards")
 def add(body: CardIn, request: Request, person: dict = Depends(board_person)):
     return _do(_board(request).add, body.title, brief=body.brief, done_when=body.done_when, assignee=body.assignee,
-               by=person["id"], labels=body.labels, status=body.status, project=body.project, due_on=body.due_on)
+               by=person["id"], labels=body.labels, status=body.status, project=body.project, due_on=body.due_on,
+               deliverable=body.deliverable, rubrics=body.rubrics)
 
 
 @router.get("/cards/{card_id}")
-def get(card_id: str, request: Request, _: dict = Depends(board_person)):
-    c = _board(request).get(card_id)
-    if not c:
-        raise HTTPException(404, "no such card")
-    return c
+def get(card_id: str, request: Request, person: dict = Depends(board_person)):
+    return _visible(_board(request), person, card_id)
+
+
+@router.get("/cards/{card_id}/context")
+def context(card_id: str, request: Request, person: dict = Depends(board_person)):
+    """What the rest of KBOS knows about this card: notes, memories, wiki, decisions, related cards, past runs.
+    Your second brain, so the owner only: a teammate's board token sees the card, not your notes."""
+    if person["role"] != "owner":
+        raise HTTPException(403, "context comes from the owner's notes and memory")
+    return _do(_board(request).context, card_id)
+
+
+@router.post("/from-insight/{insight_id}")
+def from_insight(insight_id: int, request: Request, person: dict = Depends(board_person)):
+    """Turn a sleep insight (theme, stale thread, due decision) into an Inbox card, once."""
+    if person["role"] != "owner":
+        raise HTTPException(403, "only the owner turns insights into cards")
+    return _do(_board(request).from_insight, insight_id, by=person["id"])
 
 
 @router.patch("/cards/{card_id}")
@@ -129,17 +159,18 @@ def assign(card_id: str, body: AssignIn, request: Request, person: dict = Depend
 
 
 @router.get("/cards/{card_id}/share")
-def share(card_id: str, request: Request, _: dict = Depends(board_person)):
+def share(card_id: str, request: Request, person: dict = Depends(board_person)):
     """The message to send a person yourself (copy, email or WhatsApp link). KBOS sends nothing."""
     b = _board(request)
-    c = _do(b._need_card, card_id)
+    c = _visible(b, person, card_id)
     who = b.person(c["assignee_id"]) if c["assignee_id"] else None
     return {"text": b.share_text(card_id), "to": who["name"] if who else None, "contact": who["contact"] if who else ""}
 
 
 @router.get("/people")
-def people(request: Request, _: dict = Depends(board_person)):
-    return _board(request).people()
+def people(request: Request, person: dict = Depends(board_person)):
+    out = _board(request).people()
+    return out if person["role"] == "owner" else [{k: p[k] for k in ("id", "name", "kind", "role")} for p in out]   # no contacts
 
 
 @router.post("/people")

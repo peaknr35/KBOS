@@ -20,9 +20,12 @@ to each other, and capture takes seconds.
 - `kbos board`, `kbos task …`, `kbos people …`; WhatsApp `/task`, `/agent`, `/board`; briefing line.
 - Dashboard Board screen (`app/web/src/screens/Board.tsx`), nav badge.
 - `docs/concepts/board.md`.
+- Wired into the brain (migration `0015_board_context.sql`): card context from notes, memory, wiki, decisions, cards and
+  runs; deliverable + rubrics + context in the run spec; Done → memory; decision cards link records; sleep → review
+  cards for due decisions and insights for stuck cards; insights → cards; board in the brain view; teammate isolation.
 
 ## Acceptance test
-- `quality/tests/unit/test_board.py`, `quality/tests/integration/test_board_flow.py` pass.
+- `quality/tests/unit/test_board.py`, `quality/tests/integration/test_board_flow.py`, `test_board_brain.py` pass.
 - `kbos eval run` passes on the stub (case `board-bounce-vague-task`).
 
 ## Human check

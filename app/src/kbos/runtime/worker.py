@@ -35,6 +35,9 @@ async def _run_with_heartbeat(svc, task: dict, worker_id: str) -> None:
 async def worker_main(svc, once: bool = False, poll: float = 1.0, worker_id: str | None = None) -> None:
     worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
     log.info("worker %s started", worker_id)
+    if not once:   # connectors' tool lists: refresh missing or day-old ones in the background (never blocks claiming)
+        from ..connectors import refresh_stale
+        refresher = asyncio.create_task(refresh_stale(svc.settings))   # noqa: F841 - held for the worker's lifetime
     running: set[asyncio.Task] = set()
     while True:
         while len(running) < svc.settings.runtime.max_parallel_tasks:

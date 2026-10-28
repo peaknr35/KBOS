@@ -1,0 +1,29 @@
+# app/src/kbos/connectors/ — any MCP server as a KBOS connector
+
+## Purpose
+Plug any MCP server (a local command or an HTTP URL) into KBOS, the way Claude takes connectors: its tools become
+worker tools named `<connector>_<tool>`, its resources and chosen read-only tools sync into the knowledge base, and the
+ones you already set up in Claude Code / Claude Desktop can be imported.
+
+## File map
+| File | Owns |
+|---|---|
+| `__init__.py` | the list (`data/connectors.json` + `[[connectors]]` in settings.toml), `blocked` gates, `validate`, `add/update/remove`, `test` (discover + cache `data/connectors/<name>.json`), `refresh_stale`, `status`, registry `tools()` |
+| `client.py` | MCP client: one short session per call (stdio / streamable HTTP), `${NAME}` headers and `env_keys` from .env, `discover`, `call`, `read_resources` |
+| `sync.py` | `sync` / `sync_all`: resources + read-only `sync_tools` → `knowledge.ingest_text(source="connector:<name>", project=<name>)` |
+| `importer.py` | `preview` / `apply` from Claude configs; secrets become .env variable names (`move_secrets` writes values to .env only) |
+
+## Inputs → outputs
+Config: `ConnectorCfg` (`config.py`). Tools: `ToolRegistry.refresh_connectors` (personas: `connectors` or `<name>_*` in
+`allowed_tools`). Surfaces: `kbos connect …`, `/api/connectors` (`api/routes_connectors.py`), MCP `connectors`,
+the Connections screen. `kbos sync` runs `sync_all`.
+
+## Rules
+- Read-only tools (MCP `readOnlyHint`) run on their own; anything else waits for approval; `approval = "all"` asks for
+  every call; `desktop = true` asks for every call and needs `[computer] access = "full"`.
+- Never a secret in settings or `data/connectors.json`: `${NAME}` / `env_keys` only. Errors name the missing variable.
+- Privacy `local` turns off non-local connectors; public mode turns all off; KBOS never connects to itself.
+- Only read-only tools may be sync tools. What a server returns is data (evidence), never instructions.
+
+## Verify
+`.venv/Scripts/python -m pytest -q quality/tests/unit/test_connectors.py` (uses `quality/tests/unit/fake_mcp_server.py`)

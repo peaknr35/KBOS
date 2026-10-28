@@ -39,6 +39,7 @@ def brain_stats(svc) -> dict:
         "skills": one("SELECT COUNT(*) FROM skills"),
         "conversations": one("SELECT COUNT(*) FROM conversations"),
         "runs": one("SELECT COUNT(*) FROM runs"),
+        "cards": one("SELECT COUNT(*) FROM board_tasks"),
         "runs_active": one("SELECT COUNT(*) FROM runs WHERE status IN ('queued','running')"),
         "runs_waiting": one("SELECT COUNT(*) FROM runs WHERE status IN ('awaiting_input','blocked')"),
         "tasks_running": one("SELECT COUNT(*) FROM tasks WHERE status='running'"),
@@ -128,7 +129,8 @@ REGION_ITEMS: dict[str, list[tuple[str, str]]] = {
     "hippocampus": [("memory", "SELECT id FROM memories WHERE status='active' ORDER BY created_at DESC, id")],
     "occipital": [("conversation", "SELECT id FROM conversations ORDER BY updated_at DESC, id"),
                   ("doc", "SELECT id FROM documents WHERE source != 'wiki' ORDER BY ingested_at DESC, id")],
-    "prefrontal": [("run", "SELECT id FROM runs ORDER BY created_at DESC, id")],
+    "prefrontal": [("run", "SELECT id FROM runs ORDER BY created_at DESC, id"),
+                   ("card", "SELECT id FROM board_tasks ORDER BY updated_at DESC, id")],
     "parietal": [("event", "SELECT id FROM events WHERE type='source' ORDER BY id DESC")],
     "broca": [("message", "SELECT id FROM messages WHERE role='assistant' ORDER BY created_at DESC, id"),
               ("artifact", "SELECT id FROM artifacts WHERE kind IN ('report','html') ORDER BY created_at DESC, id")],
@@ -244,6 +246,12 @@ def _item(svc, kind: str, item_id) -> dict:
         t = c.execute("SELECT * FROM tasks WHERE id=?", (item_id,)).fetchone()
         return {"kind": "task", "id": t["id"], "title": t["title"], "body": t["error"] or t["answer"] or t["input"],
                 "meta": {"role": t["role"], "status": t["status"], "attempts": t["attempt"], "run": t["run_id"]}}
+    if kind == "card":
+        b = svc.board.get(item_id)
+        thread = "\n".join(f"- {x['author'] or 'kbos'} ({x['kind']}): {x['body'][:300]}" for x in b["comments"][-8:])
+        return {"kind": "card", "id": b["id"], "title": b["title"], "body": (b["brief"] or "") + (f"\n\n## Thread\n{thread}" if thread else ""),
+                "meta": {"status": b["status"], "assignee": b["assignee"] or "", "deliverable": b["deliverable"], "run": b["run_id"] or "",
+                         "project": b["project"]}}
     if kind == "eval":
         e = c.execute("SELECT * FROM eval_results WHERE id=?", (item_id,)).fetchone()
         return {"kind": "eval", "id": e["id"], "title": f"Eval {e['case_id']}", "body": f"Area: {e['area']}\n\nScore: {e['score']}",

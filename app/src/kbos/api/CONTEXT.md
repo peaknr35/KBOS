@@ -7,10 +7,11 @@ Validate requests (Pydantic), authenticate (`auth.py`), call services, stream ev
 | File | Routes |
 |---|---|
 | `app.py` | `create_app()`; trusted-host check in personal mode (`[server] allowed_hosts`; the WhatsApp webhook is exempt); provider-error mapping; `/mcp` (Claude bridge, personal mode, `kbos.mcp`); mounts `app/web/dist` with SPA fallback |
-| `auth.py` | `caller` dependency (personal bearer token / public BYOK headers), `personal_only`, startup refusal, `board_person` (board routes only) |
+| `auth.py` | `caller` dependency (personal bearer token / public BYOK headers), `personal_only`, startup refusal (exposed host or a tunnel domain in `allowed_hosts` without a token), `board_person` (board routes only) |
 | `sse.py` | `sse()` formatter, `stream()` response |
 | `snapshot.py` | `Snapshot`: `/api/brain` + `/api/knowledge` counts stay exact while fast; once slow (big library, busy disk) the last one is served at once and refreshed in the background (`data/cache/<name>.json`) |
-| `routes_board.py` | `/api/board` cards, move, labels, assign, comments, share text, people + board tokens; auth `board_person` (owner token or a board-only person token) |
+| `routes_connectors.py` | `/api/connectors` (list, add, test, tools, enable, remove, sync, import preview/apply), `/api/computer` (profile, scan, suggest, access); owner only |
+| `routes_board.py` | `/api/board` cards, move, labels, assign, comments, share text, `context`, `from-insight`, people + board tokens (teammates see only their cards); auth `board_person` (owner token or a board-only person token) |
 | `routes_system.py` | `/healthz`, `/readyz`, `/api/config` |
 | `routes_chat.py` | `POST /api/chat` (SSE), `/api/conversations` |
 | `routes_knowledge.py` | `/api/knowledge` list, search, notes, upload, ingest-path, delete |

@@ -44,14 +44,15 @@ def test_same_name_upload_does_not_overwrite(tmp_path):
     assert (src / "notes-2.md").read_bytes() == b"# B\n\nsecond version"
 
 
-def test_unknown_host_is_refused_in_personal_mode(tmp_path):
+def test_unknown_host_is_refused_in_personal_mode(tmp_path, monkeypatch):
     c = client(tmp_path)
     assert c.get("/api/config", headers={"Host": "127.0.0.1:8787"}).status_code == 200
     assert c.get("/api/config", headers={"Host": "localhost:8787"}).status_code == 200
     r = c.get("/api/config", headers={"Host": "evil.example.com"})
     assert r.status_code == 400 and "allowed_hosts" in r.json()["error"]
+    monkeypatch.setenv("KBOS_API_TOKEN", "t")       # a tunnel domain needs a token (test_auth: refused without one)
     assert client(tmp_path, server={"allowed_hosts": ["kbos.example.com"]}).get(
-        "/api/config", headers={"Host": "kbos.example.com"}).status_code == 200
+        "/api/config", headers={"Host": "kbos.example.com", "Authorization": "Bearer t"}).status_code == 200
 
 
 def test_fetch_goes_to_the_address_that_was_checked(monkeypatch):

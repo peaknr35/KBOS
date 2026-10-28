@@ -2,7 +2,7 @@
 
 | File | Read by | Controls |
 |---|---|---|
-| `permissions.yaml` | `app/src/kbos/tools/__init__.py` | which tools need your approval, which use the network |
+| `permissions.yaml` | `app/src/kbos/tools/__init__.py`, `app/src/kbos/computer/actions.py` | which tools need your approval, which use the network; `computer:` commands that run on their own and the deny-list |
 | `retention.yaml` | `app/src/kbos/runtime/maintenance.py` (`kbos maintenance`) | how long events, conversations, forgotten memories are kept |
 
 Memory admission rules are code (`app/src/kbos/memory/policy.py`) + `[memory]` in settings — see `docs/concepts/memory.md`.

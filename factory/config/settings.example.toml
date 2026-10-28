@@ -174,6 +174,39 @@ source_budget_tokens = 6000
 max_pages_per_ingest = 8
 max_tokens = 16000
 
+[budget]
+# A daily cap on background model use: research runs, board cards, the wiki build and sleep's synthesis. Counted from
+# every model call over the last 24 h. When reached, that work pauses (queued tasks wait, nothing is lost) and resumes by
+# itself; chat keeps working. Tokens count too, because a provider without `prices` costs $0 on paper. 0 = no cap.
+daily_usd = 0
+daily_tokens = 0
+
+[computer]
+# What KBOS may do on this computer (kbos computer access read|commands|full; kbos doctor shows it):
+#   read     = learn only: the computer profile (kbos computer scan) and reading files inside your synced folders
+#   commands = + shell commands: read-only ones (git status, dir, --version…) run; anything else waits for your approval,
+#              and a deny-list (format, rm -rf /, reg delete, shutdown, elevation…) is refused even then
+#   full     = + desktop-control connectors (mouse/keyboard/apps); every action waits for your approval
+access = "read"
+command_timeout = 60
+max_output = 8000
+
+# ---- connectors: any MCP server, the way Claude takes connectors (kbos connect import | add; the Connections screen) ----
+# `kbos connect` keeps its list in data/connectors.json; you can also write them here. Never put a secret here:
+# ${NAME} and env_keys name variables in .env. Read-only tools run on their own, others wait for you (approval = "all": every call).
+# [[connectors]]
+# name = "crm"
+# transport = "http"
+# url = "https://mcp.example.com/mcp"
+# headers = { Authorization = "Bearer ${CRM_TOKEN}" }
+# sync_tools = [{ tool = "open_deals", title = "Open deals" }]   # read-only results saved into your knowledge on `kbos sync`
+#
+# [[connectors]]
+# name = "files"
+# command = "npx"
+# args = ["-y", "@modelcontextprotocol/server-filesystem", "E:/Projects"]
+# sync_resources = ["*"]
+
 [board]
 # The shared board: people and agents work one list (Inbox → Next → Doing → Waiting → Done). A card tagged agent-ready
 # and moved to Next becomes a research run; the run's result comes back to the card. `kbos board`, the Board screen.

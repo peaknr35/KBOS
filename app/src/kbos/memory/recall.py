@@ -17,6 +17,7 @@ PROFILE_KINDS = {
     "answer": ("preference", "fact", "decision", "thread", "commitment", "note"),
     "act": ("preference", "commitment"),
 }
+PREFERENCE_FLOOR = 3   # newest preferences always included; the rest only when they match the request (pin one to always send it)
 
 
 @dataclass
@@ -34,11 +35,16 @@ def recall(conn: sqlite3.Connection, query: str, profile: str = "answer", budget
     marks = ",".join("?" * len(kinds))
     found: dict[str, dict] = {}
 
-    # Always: pinned memories and preferences (they shape every answer), newest first.
+    # Always: pinned memories, plus a floor of the newest few preferences (they shape tone and format). Every other
+    # preference has to match the request like any memory, or hundreds of them would fill the budget every time.
     for m in rows(conn.execute(
-            f"SELECT * FROM memories WHERE status='active' AND kind IN ({marks}) AND (pinned=1 OR kind='preference') "
-            "ORDER BY pinned DESC, updated_at DESC LIMIT ?", (*kinds, limit)).fetchall()):
+            f"SELECT * FROM memories WHERE status='active' AND kind IN ({marks}) AND pinned=1 ORDER BY updated_at DESC LIMIT ?",
+            (*kinds, limit)).fetchall()):
         found[m["id"]] = m
+    if "preference" in kinds:
+        for m in rows(conn.execute("SELECT * FROM memories WHERE status='active' AND kind='preference' AND pinned=0 "
+                                   "ORDER BY updated_at DESC LIMIT ?", (PREFERENCE_FLOOR,)).fetchall()):
+            found.setdefault(m["id"], m)
 
     terms = key_terms(query)
     if terms:

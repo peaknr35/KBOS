@@ -144,9 +144,20 @@ async def consolidate(svc, use_llm: bool | None = None) -> dict:
                        + f". How did it turn out? Record it with `kbos decide outcome {d['id']} \"…\"`.",
                        ids, f"{d['id']}-{date.today().isocalendar()[1]}"):
                 insights += 1
-        job.progress(4, current="themes + stale threads + due decisions", force=True)
+        try:                                           # the shared board (board/): review cards for due decisions, stuck cards
+            svc.board.review_due_decisions()
+            for c in svc.board.stale():
+                days = (datetime.now(timezone.utc) - datetime.fromisoformat(c["updated_at"])).days
+                if insight(conn, "stale", f"Card stuck in {c['status'].capitalize()} for {days} days",
+                           f"“{c['title'][:160]}” ({c['id']}) hasn't moved in {days} days. Comment, reassign, or move it on.",
+                           [], f"card-{c['id']}-{days // 7}"):
+                    insights += 1
+        except sqlite3.OperationalError:               # database from before migration 0014/0015
+            pass
+        job.progress(4, current="themes + stale threads + due decisions + board", force=True)
 
-        if use_llm and len(mems) >= 5:                 # 5. optional cheap-model synthesis
+        from ..budget import over as over_budget
+        if use_llm and len(mems) >= 5 and not over_budget(svc):   # 5. optional cheap-model synthesis (not past the daily cap)
             insights += await _synthesis(svc, mems, counts, by_id)
         job.progress(5, current="synthesis" if use_llm else "synthesis skipped", force=True)
 

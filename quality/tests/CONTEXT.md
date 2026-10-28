@@ -12,6 +12,8 @@ Run all: `.venv/Scripts/python -m pytest -q` (Windows) or `make test`. No networ
 | `unit/test_memory.py` | admission policy, Memory Echo, conflicts, corrections + lineage, recall profiles/budget, today |
 | `unit/test_tools.py` | calendar idempotency, sandbox client, HTML sanitizing, SSRF guard, Docs export, Notion, WhatsApp |
 | `integration/test_chat_api.py` | cited chat over SSE, abstention, archive, public mode stores nothing |
+| `unit/test_connectors.py` / `unit/test_computer.py` | connectors (real stdio MCP fixture) and this computer's access levels |
+| `integration/test_board_brain.py` | the board wired into memory, knowledge, decisions, sleep and the brain view |
 | `integration/test_board_flow.py` | shared board end to end, board tokens, WhatsApp capture |
 | `integration/test_runtime.py` | full run, spec approval, dead-worker recovery, budget, tool gates + approvals, cancel, stateless stream, rubrics, revise |
 | `integration/test_runs_api.py` | runs API, SSE replay, HTML CSP, research stream (BYOK), compare, brainstorm |

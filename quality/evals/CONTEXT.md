@@ -3,10 +3,11 @@
 ## Purpose
 A small regression suite you run after changing a prompt, model, persona, or retrieval setting.
 Each case runs against a **fresh temporary database** (your real data is never touched) and is scored on quality
-*and* cost: pass/fail per grader, tokens, latency, USD.
+*and* cost: pass/fail per grader, tokens, latency, USD. The **golden set** is the exception: your own questions in
+`data/evals/golden.yaml` (private), answered from your real library read-only (no web, nothing archived or remembered).
 
 ## Run
-`kbos eval run` (default provider) · `kbos eval run --provider openai --label "gpt after prompt v2"` · `--only memory`
+`kbos eval run --golden` (your own questions on your own library; data/evals/golden.yaml, private) · `kbos eval run` (default provider) · `kbos eval run --provider openai --label "gpt after prompt v2"` · `--only memory`
 Dashboard: Evals screen (runs, per-case detail, fixed/regressed vs the previous run).
 
 ## Cases (`cases/*.yaml`, copy `factory/templates/eval-case.yaml`)

@@ -121,6 +121,13 @@ def _server(r: Report, s) -> None:
         ok = False
     r.add(OK if ok else WARN, "server", f"running at http://127.0.0.1:{s.server.port}" if ok else "not running",
           "START.bat / ./start.sh / kbos up")
+    from ..api.auth import exposed_names
+    from ..config import secret
+    names = exposed_names(s)
+    if names:
+        has = bool(secret(s.server.api_token_env))
+        r.add(OK if has else FAIL, "exposure", f"reachable as {', '.join(names)} ({'token set' if has else 'NO TOKEN'})",
+              f"set {s.server.api_token_env} in .env: without it anyone with that address reads your second brain")
     from ..jobs import busy
 
     class _Svc:  # busy() only needs settings
@@ -180,6 +187,42 @@ def _nightly(r: Report, s) -> None:
           ("found" if found else "missing"), "see docs/operations/sync.md to schedule SYNC.bat")
 
 
+def _budget(r: Report, s) -> None:
+    from ..budget import spent
+    from ..storage import Database
+    try:
+        db = Database(s.db_path)
+        sp = spent(db.conn)
+        db.close()
+    except Exception:  # noqa: BLE001 - the database check above reports a broken database
+        return
+    b = s.budget
+    if not (b.daily_usd or b.daily_tokens):
+        r.add(WARN, "daily budget", f"no cap (${sp['cost_usd']:.2f} and {sp['tokens']:,} tokens in the last 24 h)",
+              "set [budget] daily_usd (and/or daily_tokens) in settings.toml so a runaway job can't burn money")
+        return
+    over = (b.daily_usd and sp["cost_usd"] >= b.daily_usd) or (b.daily_tokens and sp["tokens"] >= b.daily_tokens)
+    r.add(WARN if over else OK, "daily budget", f"${sp['cost_usd']:.2f}" + (f" of ${b.daily_usd:.2f}" if b.daily_usd else "")
+          + f" · {sp['tokens']:,}" + (f" of {b.daily_tokens:,}" if b.daily_tokens else "") + " tokens in 24 h"
+          + (" — background work paused" if over else ""), "wait for the window to move, or raise the cap")
+
+
+def _connections(r: Report, s) -> None:
+    from ..connectors import status
+    level = s.computer.access
+    r.add(OK if level in ("read", "commands", "full") else FAIL, "computer access",
+          {"read": "read (learns only)", "commands": "commands (safe ones run; the rest ask you)",
+           "full": "full (commands + desktop control; every action asks you)"}.get(level, level),
+          "kbos computer access read|commands|full")
+    rows = status(s)
+    broken = [x for x in rows if x["enabled"] and (x["error"] or not x["checked_at"])]
+    if not rows:
+        r.add(OK, "connectors", "none yet (kbos connect import / add)")
+    else:
+        r.add(WARN if broken else OK, "connectors", f"{len(rows)} connected, {sum(x['tools'] for x in rows)} tools"
+              + (f"; not working: {', '.join(x['name'] for x in broken)}" if broken else ""), "kbos connect test <name>")
+
+
 def run_doctor(skip_mcp: bool = False) -> int:
     print("KBOS doctor\n")
     r = Report()
@@ -193,6 +236,8 @@ def run_doctor(skip_mcp: bool = False) -> int:
     if not skip_mcp:
         _mcp(r)
     _nightly(r, s)
+    _budget(r, s)
+    _connections(r, s)
     bad = sum(1 for x in r.rows if x[0] == FAIL)
     warn = sum(1 for x in r.rows if x[0] == WARN)
     print(f"\n{bad} problem(s), {warn} warning(s)." + ("" if bad or warn else " Everything looks healthy."))

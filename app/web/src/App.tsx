@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BookOpenText, Bot, Brain, CalendarCheck, Columns3, FlaskConical, FolderKanban, FolderLock, FlaskRound, Library, MessageSquare, Settings as Cog, Users, X } from "lucide-react";
+import { Activity, BookOpenText, Bot, Brain, Cable, CalendarCheck, Columns3, FlaskConical, FolderKanban, FolderLock, FlaskRound, Library, MessageSquare, Settings as Cog, Users, X } from "lucide-react";
 import { api, loadConfig } from "./lib/api";
 import { useSettings } from "./store/settings";
 import { Toasts } from "./components/ui";
@@ -25,6 +25,7 @@ import { Evals } from "./screens/Evals";
 import { Settings } from "./screens/Settings";
 import { Files } from "./screens/Files";
 import { Board } from "./screens/Board";
+import { Connections } from "./screens/Connections";
 
 // Each nav item is tied to the brain region it lives in (hover shows it; the region lights up).
 const NAV = [
@@ -41,6 +42,7 @@ const NAV = [
   { to: "/evals", label: "Evals", icon: FlaskRound, region: "cingulate", personal: true },
   { to: "/jobs", label: "Jobs", icon: Activity, region: "occipital", personal: true, jobs: true },
   { to: "/files", label: "Files", icon: FolderLock, region: "hippocampus", personal: true },
+  { to: "/connections", label: "Connections", icon: Cable, region: "thalamus", personal: true },
 ] as const;
 
 export function App() {
@@ -144,6 +146,7 @@ export function App() {
             <Route path="/research" element={<Research />} />
             <Route path="/compare" element={<Compare />} />
             <Route path="/board" element={<Board />} />
+            <Route path="/connections" element={<Connections />} />
             <Route path="/workers" element={<Workers />} />
             <Route path="/today" element={<Today />} />
             <Route path="/knowledge" element={<Knowledge />} />

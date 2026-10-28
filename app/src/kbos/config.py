@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 # Every location lives in paths.py; ROOT is re-exported here for older imports (`from kbos.config import ROOT`).
 from .paths import ENV_FILE, ROOT, SETTINGS_EXAMPLE, settings_file  # noqa: E402
@@ -170,6 +170,42 @@ class SleepCfg(BaseModel):
     model: str = ""                   # "" = [wiki] model
 
 
+class ConnectorCfg(BaseModel):
+    """Any MCP server as a KBOS connector (connectors/): its tools become `<name>_<tool>`, its data can sync into knowledge.
+    Secrets are never written here: `headers` and `env_keys` name variables in .env."""
+    name: str
+    transport: str = "stdio"             # stdio | http
+    command: str = ""                    # stdio
+    args: list[str] = Field(default_factory=list)
+    url: str = ""                        # http (streamable HTTP)
+    headers: dict[str, str] = Field(default_factory=dict)   # {"Authorization": "Bearer ${NOTION_TOKEN}"}: ${NAME} from .env
+    env_keys: list[str] = Field(default_factory=list)       # .env names handed to a stdio server
+    enabled: bool = True
+    local: bool | None = None            # None = stdio is local, http is not (privacy level 'local' turns non-local off)
+    approval: str = "auto"               # auto = read-only tools run, others wait for you · all = every call waits
+    desktop: bool = False                # controls mouse/keyboard/apps: only with [computer] access = "full", every call approved
+    description: str = ""
+    sync_resources: list[str] = Field(default_factory=list)   # ["*"] or URI prefixes: read into knowledge on sync
+    sync_tools: list[dict] = Field(default_factory=list)      # [{"tool": "open_deals", "args": {}, "title": "Open deals"}]
+
+    @property
+    def is_local(self) -> bool:
+        return self.transport == "stdio" if self.local is None else self.local
+
+
+class BudgetCfg(BaseModel):
+    """Daily cap on background model use (budget.py): runs, board cards, wiki build, sleep. 0 = no cap."""
+    daily_usd: float = 0.0
+    daily_tokens: int = 0
+
+
+class ComputerCfg(BaseModel):
+    """What KBOS may do on this computer (computer/). Every level is approval-gated beyond reading."""
+    access: str = "read"                 # read | commands | full
+    command_timeout: int = 60
+    max_output: int = 8000
+
+
 class BoardCfg(BaseModel):
     """The shared board (board/): Inbox → Next → Doing → Waiting → Done for people and agents."""
     default_agent: str = "researcher"   # persona that works an agent-ready card with no agent assignee
@@ -178,6 +214,7 @@ class BoardCfg(BaseModel):
 
 
 class Settings(BaseModel):
+    _source: Path | None = PrivateAttr(default=None)   # the settings.toml these came from (None: example, tests, demos)
     server: ServerCfg = Field(default_factory=ServerCfg)
     privacy: PrivacyCfg = Field(default_factory=PrivacyCfg)
     paths: PathsCfg = Field(default_factory=PathsCfg)
@@ -195,6 +232,9 @@ class Settings(BaseModel):
     wiki: WikiCfg = Field(default_factory=WikiCfg)
     sleep: SleepCfg = Field(default_factory=SleepCfg)
     board: BoardCfg = Field(default_factory=BoardCfg)
+    computer: ComputerCfg = Field(default_factory=ComputerCfg)
+    budget: BudgetCfg = Field(default_factory=BudgetCfg)
+    connectors: list[ConnectorCfg] = Field(default_factory=list)   # hand-written ones; `kbos connect` keeps data/connectors.json
     roles: dict[str, RoleCfg] = Field(default_factory=dict)
 
     # ---- derived helpers -------------------------------------------------
@@ -274,7 +314,10 @@ def load_settings(path: Path | None = None) -> Settings:
     if path is not None:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     _apply_env_overrides(data)
-    return Settings.model_validate(data)
+    s = Settings.model_validate(data)
+    if path is not None and path != SETTINGS_EXAMPLE:
+        s._source = path
+    return s
 
 
 @lru_cache

@@ -27,3 +27,35 @@ tools:
   researcher_lookup: { requires_approval: false, network: true }
   paper_save:        { requires_approval: true,  network: true }
   # app/plugins/ tools take approval from their manifest ("side_effect": true)
+
+# ---- this computer (computer/actions.py), by [computer] access level ----
+# commands: these run without asking (no chaining, no path that could leave the synced folder, nothing private);
+# anything else waits for your approval with the exact command shown. `deny` is refused even after approval.
+computer:
+  read_only_commands:
+    - 'git (status|log|diff|branch|remote -v|show)\b'
+    - '(dir|ls|Get-ChildItem|gci|tree)\b'
+    - '\w[\w.-]* (--version|-v|version)$'
+    - '(systeminfo|hostname|whoami|ver)$'
+    - '(Get-Process|tasklist|Get-Service)\b'
+    - '(docker|podman) (ps|images)\b'
+    - '(where|which|Get-Command) \S+$'
+    - '(python|py) -m pip list$'
+    - 'npm (ls|list)\b'
+  deny:
+    - '\bformat(\.com)?\b\s+[a-z]:'
+    - '\brm\s+-[a-z]*r[a-z]*f?\s+(/|~|[a-z]:\\?)\s*$'
+    - '\b(del|erase|rd|rmdir)\b.*\s/s\b.*[a-z]:\\?\s*$'
+    - '\breg(\.exe)?\s+(delete|add)\b'
+    - '\b(shutdown|restart-computer|stop-computer)\b'
+    - '\bdiskpart\b'
+    - '\bbcdedit\b'
+    - '\bcipher\s+/w\b'
+    - 'Set-MpPreference|Disable-WindowsDefender|netsh\s+advfirewall\s+set'
+    - '\bmimikatz\b|\blsass\b|sekurlsa'
+    - '\b(runas|sudo|gsudo)\b'
+    - 'Start-Process\b.*-Verb\s+RunAs'
+    - '\bvssadmin\s+delete\b'
+    - '\bwmic\s+shadowcopy\b'
+# connector tools are named <connector>_<tool>; pin one here like any tool, e.g.
+#   crm_create_deal: { requires_approval: true }

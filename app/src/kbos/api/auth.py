@@ -22,13 +22,30 @@ class Caller:
     byok_key: str | None = None      # X-Provider-Key — never logged, never stored
 
 
+LOCAL_NAMES = {"localhost", "127.0.0.1", "::1", "testserver"}
+
+
+def exposed_names(settings: Settings) -> list[str]:
+    """Host names KBOS answers to beyond this machine: a tunnel or proxy domain in allowed_hosts (or "*" = any)."""
+    return [h for h in settings.server.allowed_hosts if h.strip().lower() not in LOCAL_NAMES and not h.endswith(".localhost")]
+
+
 def startup_check(settings: Settings) -> None:
     if settings.public:
         return
-    if not secret(settings.server.api_token_env) and settings.server.host not in ("127.0.0.1", "localhost"):
+    env = settings.server.api_token_env
+    if secret(env):
+        return
+    if settings.server.host not in ("127.0.0.1", "localhost"):
         raise RuntimeError(
-            f"KBOS is bound to {settings.server.host} in personal mode without {settings.server.api_token_env}. "
+            f"KBOS is bound to {settings.server.host} in personal mode without {env}. "
             "Set a token in .env (anyone who can reach this port could read your data)."
+        )
+    names = exposed_names(settings)
+    if names:   # a tunnel forwards to 127.0.0.1, so "bound to localhost" no longer means "only this machine"
+        raise RuntimeError(
+            f"[server] allowed_hosts lets {', '.join(names)} reach KBOS (a tunnel or proxy) but {env} is not set. "
+            f"Anyone with that address could read your whole second brain: set {env} in .env, or remove the host."
         )
 
 
@@ -70,7 +87,8 @@ def board_person(
     if settings.public:
         raise HTTPException(404, "not available in public mode (nothing is stored on this server)")
     board = request.app.state.services.board
-    supplied = (authorization or "").removeprefix("Bearer ").strip() or request.query_params.get("token", "")
+    # header only: a token in the URL leaks into logs, history and Referer headers (the board needs no SSE)
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
     token = secret(settings.server.api_token_env)
     if supplied and token and hmac.compare_digest(supplied, token):
         return board.owner()

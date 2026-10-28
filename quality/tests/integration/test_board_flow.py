@@ -91,6 +91,8 @@ def test_a_board_token_opens_the_board_and_nothing_else(tmp_path, monkeypatch):
     token = c.post("/api/board/people/Dev/token", headers=owner).json()["token"]
     dev = {"Authorization": f"Bearer {token}"}
     assert c.get("/api/board/me", headers=dev).json()["name"] == "Dev"
+    assert c.get(f"/api/board/me?token={token}").status_code == 401             # never from the URL
+    assert c.get("/api/board/me?token=owner-secret").status_code == 401
     mine = c.post("/api/board/cards", json={"title": "Check captions"}, headers=dev).json()
     theirs = c.post("/api/board/cards", json={"title": "Owner only"}, headers=owner).json()
     assert c.post(f"/api/board/cards/{mine['id']}/comments", json={"body": "on it"}, headers=dev).status_code == 200

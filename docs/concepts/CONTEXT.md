@@ -4,6 +4,7 @@ Plain-language explanations for people; each links to the code folder whose `CON
 
 | Page | Explains | Code |
 |---|---|---|
+| [computer.md](computer.md) | what KBOS learns about this computer and the three access levels (read, commands, full) with their hard limits | `app/src/kbos/computer/` |
 | [board.md](board.md) | the shared board: people and agents on one list, agent-ready + Next, comments revise, capture, board tokens | `app/src/kbos/board/` |
 | [second-brain.md](second-brain.md) | context layer vs graveyard, start from pain, the layer ladder, scope and verify (dispatch gate, rubrics, revise) | `factory/rubrics/`, `app/src/kbos/runtime/` |
 | [knowledge.md](knowledge.md) | importing files, smart import, projects, collections, cited answers | `app/src/kbos/knowledge/` |

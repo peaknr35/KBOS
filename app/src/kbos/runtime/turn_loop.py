@@ -115,7 +115,10 @@ async def run_turn_loop(ctx: TaskCtx, task_text: str, output_shape: str, memory_
         elif svc.tools.needs_approval(tool, args):
             state["pending"] = {"kind": "approval", "tool": tool, "args": args}
             ctx.save_checkpoint(state)
-            raise NeedsInput(f"Approve {tool} with {json.dumps(args)[:300]}? (approve / deny)", kind="approval")
+            ask = (f"Approve running this on your computer: `{str(args.get('command', ''))[:300]}`"   # "Approve…" = the dashboard's buttons
+                   + (f" in {args['cwd']}" if args.get("cwd") else " (in your first synced folder)") + "? (approve / deny)"
+                   if tool == "shell_run" else f"Approve {tool} with {json.dumps(args)[:300]}? (approve / deny)")
+            raise NeedsInput(ask, kind="approval")
         else:
             await _execute(ctx, state, tool, args)
         ctx.save_checkpoint(state)

@@ -18,7 +18,7 @@ export interface Region {
 }
 
 export const REGIONS: Region[] = [
-  { id: "prefrontal", name: "Prefrontal cortex", role: "Director", does: "Turns goals into specs, plans the work, waits for your approval.", color: "#a78bfa", center: [0, 0.32, 0.92], route: "/research" },
+  { id: "prefrontal", name: "Prefrontal cortex", role: "Director", does: "Turns goals into specs, plans the work on the shared board, waits for your approval.", color: "#a78bfa", center: [0, 0.32, 0.92], route: "/research" },
   { id: "motor", name: "Motor cortex", role: "Tools", does: "Acts in the world: calendar, code sandbox, HTML artifacts, exports.", color: "#f472b6", center: [0, 0.78, 0.18], route: "/agents" },
   { id: "parietal", name: "Parietal lobe", role: "Researchers", does: "Gathers evidence — searches your notes and the web, reads pages.", color: "#fb923c", center: [0, 0.62, -0.55], route: "/workers" },
   { id: "occipital", name: "Occipital lobe", role: "Input", does: "Perceives: your questions, uploads, Obsidian, Notion, WhatsApp.", color: "#22d3ee", center: [0, 0.18, -1.0], route: "/knowledge" },
@@ -64,12 +64,12 @@ export const UNITS: Record<RegionId, string> = {
 };
 
 export function regionCounts(s: {
-  passages: number; memories: number; documents: number; wiki_pages?: number; conversations: number; runs: number; sources_gathered: number;
+  passages: number; memories: number; documents: number; wiki_pages?: number; conversations: number; runs: number; cards?: number; sources_gathered: number;
   messages: number; artifacts: number; verifications: number; eval_results: number; tool_calls: number; tasks_done: number;
   manifests: number; model_calls_24h: number; judge_calls: number;
 }): Record<RegionId, number> {
   return {
-    temporal: (s.wiki_pages ?? 0) + s.documents, hippocampus: s.memories, occipital: s.documents + s.conversations, prefrontal: s.runs,
+    temporal: (s.wiki_pages ?? 0) + s.documents, hippocampus: s.memories, occipital: s.documents + s.conversations, prefrontal: s.runs + (s.cards ?? 0),
     parietal: s.sources_gathered, broca: Math.ceil(s.messages / 2) + s.artifacts, cingulate: s.verifications + s.eval_results,
     motor: s.tool_calls, cerebellum: s.tasks_done, thalamus: s.manifests, brainstem: s.model_calls_24h, basal_ganglia: s.judge_calls,
   };
@@ -119,6 +119,9 @@ export function eventToActions(e: RunEvent): BrainAction[] {
       }
     case "context":
       return [fire("thalamus", 0.4), sig(home, "thalamus", 2)];
+    case "board":       // the shared board: planning a card (prefrontal); an agent taking one starts motor work
+      return e.data?.agent ? [sig("prefrontal", "motor", 4), fire("prefrontal", 0.5), fire("motor", 0.4), fire("cerebellum", 0.2)]
+        : [sig("thalamus", "prefrontal", 3), fire("prefrontal", 0.45)];
     case "tool": {
       if (msg.startsWith("mcp:")) { // an outside AI (Claude Code, Cursor…) using KBOS over MCP
         const t = msg.slice(4);

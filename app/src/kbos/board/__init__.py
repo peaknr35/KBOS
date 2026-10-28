@@ -36,10 +36,14 @@ def waiting_on(person: str) -> str:
     return f"waiting-on:{person}"
 
 
+DELIVERABLES = ("report", "brief", "table", "presentation", "decision", "recap")
+
+
 def _card(r: dict | None) -> dict | None:
     if r is None:
         return None
     r["labels"] = json.loads(r.get("labels") or "[]")
+    r["rubrics"] = json.loads(r.get("rubrics") or "[]")
     return r
 
 
@@ -161,16 +165,25 @@ class Board:
         q += " ORDER BY CASE t.status WHEN 'done' THEN 1 ELSE 0 END, t.position, t.created_at LIMIT ?"
         return [_card(r) for r in rows(self.conn.execute(q, p + [limit]).fetchall())]
 
+    def visible_to(self, person: dict, card: dict) -> bool:
+        return (person["role"] == "owner" or person["id"] in (card["assignee_id"], card["created_by"])
+                or waiting_on(person["name"]) in card["labels"])
+
     def waiting_on_owner(self) -> list[dict]:
         return [c for c in self.list(status="waiting") if waiting_on(self.owner()["name"]) in c["labels"]]
 
     def add(self, title: str, *, brief: str = "", done_when: str = "", assignee: str | None = None, by: str | None = None,
-            labels=(), status: str = "inbox", project: str = "", due_on: str | None = None) -> dict:
+            labels=(), status: str = "inbox", project: str = "", due_on: str | None = None, deliverable: str = "report",
+            rubrics=(), origin: str = "") -> dict:
         title = title.strip()
         if not title:
             raise BoardError("a card needs a title")
         if status not in STATUSES:
             raise BoardError(f"status is one of {', '.join(STATUSES)}")
+        if deliverable not in DELIVERABLES:
+            raise BoardError(f"deliverable is one of {', '.join(DELIVERABLES)}")
+        if origin and self.conn.execute("SELECT id FROM board_tasks WHERE origin=?", (origin,)).fetchone():
+            return self.get(self.conn.execute("SELECT id FROM board_tasks WHERE origin=?", (origin,)).fetchone()[0])  # once per source
         author = self._need_person(by)
         self._may_write(author, None)
         who = self._need_person(assignee) if assignee else None
@@ -178,9 +191,10 @@ class Board:
         pos = (self.conn.execute("SELECT MAX(position) FROM board_tasks WHERE status=?", ("inbox",)).fetchone()[0] or 0) + 1
         self.conn.execute(
             "INSERT INTO board_tasks (id, title, brief, done_when, status, labels, assignee_id, created_by, project, due_on, position, "
-            "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "deliverable, rubrics, origin, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (tid, title[:200], brief.strip(), done_when.strip(), "inbox", json.dumps(sorted(set(labels))), who["id"] if who else None,
-             author["id"], project.strip(), due_on, pos, now(), now()))
+             author["id"], project.strip(), due_on, pos, deliverable,
+             json.dumps(self._rubrics(rubrics)), origin, now(), now()))
         self._note(tid, author, "status", f"{author['name']} added this to Inbox")
         activity(self.conn, "board", f"card · {title[:100]}", {"id": tid, "by": author["name"]})
         if status != "inbox":
@@ -195,6 +209,10 @@ class Board:
         if card["status"] != status:
             self._set(tid, status=status, done_at=now() if status == "done" else None)
             self._note(tid, who, "status", f"{who['name']} moved this to {status.capitalize()}")
+            activity(self.conn, "board", f"card → {status} · {card['title'][:90]}", {"id": tid, "status": status, "by": who["name"],
+                                                                                  "agent": who["kind"] == "agent"})
+            if status == "done" and not card["run_id"]:     # a person finished it: the brain still learns it happened
+                self._learn(card, f"Board card done by {who['name']}: {card['title']}." + (f" {card['brief'][:400]}" if card["brief"] else ""))
         if status == "next" and AGENT_READY in card["labels"]:
             self._dispatch(self.get(tid), who)
         return self.get(tid)
@@ -220,6 +238,12 @@ class Board:
         card, who = self._need_card(tid), self._need_person(by)
         self._may_write(who, card)
         keep = {k: str(v).strip() for k, v in fields.items() if k in ("title", "brief", "done_when", "project", "due_on") and v is not None}
+        if fields.get("deliverable") is not None:
+            if fields["deliverable"] not in DELIVERABLES:
+                raise BoardError(f"deliverable is one of {', '.join(DELIVERABLES)}")
+            keep["deliverable"] = fields["deliverable"]
+        if fields.get("rubrics") is not None:
+            keep["rubrics"] = json.dumps(self._rubrics(fields["rubrics"]))
         if keep:
             self._set(tid, **keep)
         return self.get(tid)
@@ -230,6 +254,8 @@ class Board:
         card, who = self._need_card(tid), self._need_person(by)
         if who["role"] == "viewer":
             raise Forbidden("viewers can read the board, not write to it")
+        if who["kind"] == "human" and not self.visible_to(who, card):
+            raise Forbidden("you can comment on cards assigned to you, added by you, or waiting on you")
         body = body.strip()
         if not body:
             raise BoardError("empty comment")
@@ -294,13 +320,143 @@ class Board:
                 into.append(s[1:].strip())
             elif s:
                 prose.append(s)
-        lines = [f"# {card['title']}", "", f"**Objective:** {' '.join(prose) or card['title']}", "", "**Deliverable:** report", ""]
+        lines = [f"# {card['title']}", "", f"**Objective:** {' '.join(prose) or card['title']}", "",
+                 f"**Deliverable:** {card.get('deliverable') or 'report'}", ""]
         if card["done_when"]:
             lines += [f"**Done when:** {card['done_when']}", ""]
+        if card.get("rubrics"):
+            lines += [f"**Rubrics:** {', '.join(card['rubrics'])}", ""]
         lines += ["## Research questions"] + [f"- {q}" for q in (questions or [card["title"]])]
         if constraints:
             lines += ["", "## Constraints"] + [f"- {c}" for c in constraints]
+        brain = self.context_brief(card) if card.get("id") else ""
+        if brain:
+            lines += ["", "## Context from your brain", brain]
         return "\n".join(lines) + "\n"
+
+    # ---------------- context: what the rest of KBOS knows about a card ----------------
+
+    def context(self, card_or_id, limit: int = 5) -> dict:
+        """Every angle on a card: your notes, memories (and approved claims), wiki pages, decisions, other cards and past
+        runs on the same subject, plus the project it belongs to. Read-only; ingested text stays data."""
+        from ..knowledge.search import key_terms
+        card = self._need_card(card_or_id) if isinstance(card_or_id, str) else card_or_id
+        query = f"{card['title']} {card['brief'][:300]}".strip()
+        terms = key_terms(query)[:8]
+        out: dict = {"query": query, "project": card.get("project") or "", "notes": [], "wiki": [], "memories": [],
+                     "decisions": [], "cards": [], "runs": []}
+        if not terms:
+            return out
+        try:
+            hits = self.svc.knowledge.search(query, limit=limit * 3)
+        except Exception:  # noqa: BLE001 - an empty or old index must not break the board
+            hits = []
+        for h in hits:
+            item = {"title": h.title, "location": h.location, "project": h.project, "snippet": h.text[:240], "document_id": h.document_id}
+            bucket = out["wiki"] if h.source == "wiki" else out["notes"]
+            if len(bucket) < limit and all(x["document_id"] != h.document_id for x in bucket):
+                bucket.append(item)
+        if not out["project"] and (guess := self._top_project(hits)):
+            out["project"] = guess
+            if card.get("id"):       # remembered on the card, so capture stays instant (searching a big library isn't)
+                self._set(card["id"], project=guess)
+        try:
+            packet = self.svc.memory.recall(query)
+            out["memories"] = [{"id": m["id"], "kind": m["kind"], "content": m["content"][:240]} for m in packet.items[:limit]]
+        except Exception:  # noqa: BLE001
+            pass
+        # cards, runs and decisions match on the card's own title words (the brief's filler words match everything)
+        like = [f"%{t}%" for t in (key_terms(card["title"]) or terms)[:4]]
+        any_of = lambda cols: " OR ".join(f"{c} LIKE ?" for c in cols for _ in like)  # noqa: E731
+        params = lambda cols: [x for _ in cols for x in like]  # noqa: E731
+        try:
+            out["decisions"] = rows(self.conn.execute(
+                f"SELECT id, title, conclusion, status, review_on FROM decisions WHERE ({any_of(('title', 'question', 'conclusion'))}) "
+                "ORDER BY updated_at DESC LIMIT ?", params(("title", "question", "conclusion")) + [limit]).fetchall())
+        except Exception:  # noqa: BLE001 - database from before migration 0013
+            pass
+        out["cards"] = rows(self.conn.execute(
+            f"SELECT id, title, status FROM board_tasks WHERE id != ? AND ({any_of(('title', 'brief'))}) ORDER BY updated_at DESC LIMIT ?",
+            [card["id"]] + params(("title", "brief")) + [limit]).fetchall())
+        out["runs"] = rows(self.conn.execute(
+            f"SELECT id, goal, status, finished_at FROM runs WHERE id != ? AND status='done' AND ({any_of(('goal',))}) "
+            "ORDER BY created_at DESC LIMIT ?", [card.get("run_id") or ""] + params(("goal",)) + [limit]).fetchall())
+        return out
+
+    def context_brief(self, card: dict) -> str:
+        """Pointers an agent should start from, short enough to sit in the spec. Only names and ids: memory and note
+        text is never pasted here (the spec reads as instructions); workers recall it themselves inside <memory>/<evidence>."""
+        ctx = self.context(card, limit=4)
+        lines = []
+        if ctx["project"]:
+            lines.append(f"- Project: {ctx['project']}")
+        lines += [f"- Decision {d['id']} ({d['status']}): {d['title']}" + (f": {d['conclusion'][:160]}" if d["conclusion"] else "")
+                  for d in ctx["decisions"][:3]]
+        lines += [f"- Earlier run {r['id']}: {r['goal'].splitlines()[0][:120]}" for r in ctx["runs"][:3]]
+        lines += [f"- Related note: {n['title']}" for n in ctx["notes"][:4]]
+        if ctx["memories"]:
+            lines.append(f"- {len(ctx['memories'])} related memories: recall them with kb_search / your memory context")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _top_project(hits) -> str:
+        from collections import Counter
+        counts = Counter(h.project for h in hits if getattr(h, "project", "") and h.source != "wiki")
+        return counts.most_common(1)[0][0] if counts else ""
+
+    @staticmethod
+    def _rubrics(names) -> list[str]:
+        from ..runtime.rubrics import list_rubrics
+        have = set(list_rubrics())
+        bad = [n for n in names if n not in have]
+        if bad:
+            raise BoardError(f"no rubric {', '.join(bad)}; have: {', '.join(sorted(have))}")
+        return sorted(set(names))
+
+    # ---------------- the brain → the board ----------------
+
+    def from_insight(self, insight_id: int, by: str | None = None) -> dict:
+        """Turn a sleep insight (a theme, a stale thread, a due decision) into a card, once."""
+        r = row(self.conn.execute("SELECT id, kind, title, body FROM insights WHERE id=?", (insight_id,)).fetchone())
+        if not r:
+            raise BoardError(f"no insight {insight_id}")
+        c = self.add(r["title"], brief=r["body"], by=by, origin=f"insight:{r['id']}")
+        self.conn.execute("UPDATE insights SET status='seen' WHERE id=? AND status='new'", (insight_id,))
+        return c
+
+    def review_due_decisions(self) -> int:
+        """Each decision past its review date gets one Inbox card: how did it turn out? (sleep calls this)."""
+        n = 0
+        for d in self.svc.decisions.due():
+            if self.conn.execute("SELECT 1 FROM board_tasks WHERE origin=?", (f"decision:{d['id']}",)).fetchone():
+                continue
+            c = self.add(f"Review decision: {d['title'][:120]}", origin=f"decision:{d['id']}",
+                         brief=f"You decided: {d['conclusion'] or d['title']}"
+                               + (f"\nAssumed: {'; '.join(d['assumptions'])}" if d["assumptions"] else "")
+                               + f"\nRecord how it turned out: kbos decide outcome {d['id']} \"...\"")
+            self._set(c["id"], decision_id=d["id"])
+            n += 1
+        return n
+
+    def stale(self, days: int = 7) -> list[dict]:
+        """Cards stuck in Doing or Waiting with no change for `days` (sleep raises an insight for each)."""
+        from datetime import datetime, timedelta, timezone
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+        return [_card(r) for r in rows(self.conn.execute(
+            "SELECT * FROM board_tasks WHERE status IN ('doing','waiting') AND updated_at < ? ORDER BY updated_at", (cutoff,)).fetchall())]
+
+    # ---------------- the board → the brain ----------------
+
+    def _learn(self, card: dict, text: str) -> None:
+        """A finished card leaves one memory, so recall, sleep and the next card know what was done."""
+        if card.get("memory_id"):
+            return
+        try:
+            d = self.svc.memory.remember(text[:1200], kind="note", source=("kbos", f"board:{card['id']}"))
+        except Exception:  # noqa: BLE001 - the brain is best-effort here, never blocks the board
+            return
+        if getattr(d, "memory_id", None):
+            self._set(card["id"], memory_id=d.memory_id)
 
     def _dispatch(self, card: dict, who: dict) -> None:
         from ..runtime import scheduler
@@ -338,6 +494,8 @@ class Board:
         self._set(card["id"], run_id=run["id"], status="doing", labels=json.dumps(sorted(labels)))
         agent = self.person(persona) or {"id": None, "name": persona}
         self._note(card["id"], agent, "status", f"{agent['name']} started on this (run {run['id']})")
+        activity(self.conn, "board", f"card → agent · {card['title'][:90]}", {"id": card["id"], "status": "doing", "run_id": run["id"],
+                                                                             "agent": True})
 
     def sync_run(self, run_id: str) -> None:
         """A run changed state → its card follows: done → Done with the result; waiting on you → Waiting; failed → Waiting."""
@@ -353,7 +511,14 @@ class Board:
         mine = waiting_on(owner["name"])
         if run["status"] == "done" and card["status"] != "done":
             self._set(card["id"], status="done", done_at=now(), labels=json.dumps(sorted(set(card["labels"]) - {mine})))
-            self._note(card["id"], agent, "result", self._result(run_id))
+            result = self._result(run_id)
+            self._note(card["id"], agent, "result", result)
+            dec = self.conn.execute("SELECT id FROM decisions WHERE run_id=? ORDER BY created_at DESC LIMIT 1", (run_id,)).fetchone() \
+                if card.get("deliverable") == "decision" else None
+            if dec:   # a decision card drafts a decision record (scheduler._draft_decision): link it to the card
+                self._set(card["id"], decision_id=dec[0])
+                self._note(card["id"], None, "system", f"Draft decision {dec[0]} saved. Confirm it with `kbos decide confirm {dec[0]}`.")
+            self._learn(self.get(card["id"]), f"Board card done: {card['title']}. {result.split(chr(10) + chr(10), 1)[-1]}")
         elif run["status"] in ("blocked", "awaiting_input") and card["status"] != "waiting":
             self._set(card["id"], status="waiting", labels=json.dumps(sorted(set(card["labels"]) | {mine})))
             q = self.conn.execute("SELECT message FROM events WHERE run_id=? AND type='question' ORDER BY id DESC LIMIT 1", (run_id,)).fetchone()

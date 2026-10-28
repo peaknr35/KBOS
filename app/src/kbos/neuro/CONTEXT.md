@@ -7,7 +7,7 @@ replays memories and builds structure; **neuromodulators** are four honest gauge
 ## File map
 | File | Owns |
 |---|---|
-| `sleep.py` | `consolidate()` as a `Job` "Sleep": auto-tag (tags only), synapses (shared concepts; semantic when embeddings exist), near-duplicate / link / theme / stale-thread insights, optional cheap-model synthesis (cited ids, evidence-wrapped), then `memory.build_claims()` + release. `sleep_loop()` runs it from the server when idle (settings `[sleep]`) |
+| `sleep.py` | `consolidate()` as a `Job` "Sleep": auto-tag (tags only), synapses (shared concepts; semantic when embeddings exist), near-duplicate / link / theme / stale-thread insights, board (review cards for due decisions, stuck-card insights), optional cheap-model synthesis (cited ids, evidence-wrapped), then `memory.build_claims()` + release. `sleep_loop()` runs it from the server when idle (settings `[sleep]`) |
 | `modulators.py` | DA (wins vs setbacks 2 h), ACh (focus on one run 10 min), NE (running + waiting + errors), 5HT (calm) — each with a `why` line, from real tables only |
 
 Synapses (`associations`) are also used by `memory/recall.py`: strongly linked memories come along with results

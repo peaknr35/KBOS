@@ -72,6 +72,7 @@ def build_briefing(mem) -> dict:
         "decisions_due": decisions_due,
         "board_waiting": board_waiting,
         "board_done_by_agents": board_done,
+        "spend": _spend(mem),
         "open_threads": threads,
         "pending_questions": questions,
         "needs_review": conflicts,
@@ -99,6 +100,12 @@ def render_briefing(b: dict) -> str:
     section("Claims waiting for your review:", b.get("claims_to_review", []), lambda c: f"{c['id']}  {c['statement'][:90]}")
     section(f"{len(b.get('decisions_due', []))} decision(s) due for review (how did it turn out?):", b.get("decisions_due", []),
             lambda d: f"{d['id']}  {d['title'][:90]}")
+    sp = b.get("spend") or {}
+    if sp.get("cost_usd") or sp.get("tokens"):
+        cap = f" of ${sp['daily_usd']:.2f}" if sp.get("daily_usd") else ""
+        out += [f"Spend (24 h): ${sp['cost_usd']:.2f}{cap} · {sp['tokens']:,} tokens"
+                + (f" — background work PAUSED ({sp['over']})" if sp.get("over") else "")
+                + ("" if sp.get("daily_usd") or sp.get("daily_tokens") else " (no daily cap: [budget] in settings.toml)"), ""]
     if b.get("board_waiting") or b.get("board_done_by_agents"):
         out += [f"Board: {len(b.get('board_waiting', []))} card(s) waiting on you · {b.get('board_done_by_agents', 0)} done by agents "
                 "since yesterday (kbos board)"]
@@ -112,3 +119,19 @@ def render_briefing(b: dict) -> str:
     section("Needs your review (memory):", b["needs_review"], lambda m: f"{m['id']}  [{m['status']}] {m['content']}")
     section("Recently remembered:", b["recent_memories"], lambda m: f"[{m['kind']}] {m['content']}")
     return "\n".join(out).rstrip()
+
+
+def _spend(mem) -> dict:
+    """Model spend over the last 24 h and the daily cap (budget.py), for the briefing line."""
+    try:
+        from ..budget import spent
+        s = spent(mem.db.conn)
+    except Exception:  # noqa: BLE001
+        return {}
+    b = mem.settings.budget
+    over = None
+    if b.daily_usd and s["cost_usd"] >= b.daily_usd:
+        over = f"${s['cost_usd']:.2f} ≥ ${b.daily_usd:.2f}"
+    elif b.daily_tokens and s["tokens"] >= b.daily_tokens:
+        over = f"{s['tokens']:,} ≥ {b.daily_tokens:,} tokens"
+    return {**s, "daily_usd": b.daily_usd, "daily_tokens": b.daily_tokens, "over": over}

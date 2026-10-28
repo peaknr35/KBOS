@@ -12,6 +12,7 @@
 ## Design (why it's built this way)
 | File / folder | Answers |
 |---|---|
+| `under-the-hood.md` | how it really works, file by file: ingest, answers, memory (admission, recall, synapses, claims, sleep), runs, Jev, safety; how to explain it |
 | `architecture.md` | layers, components, dependency rules, request flow |
 | `runtime.md` | turn loop, statuses vs stages, leases, recovery, SSE replay |
 | `data-model.md` | every SQLite table, who owns it, retention |

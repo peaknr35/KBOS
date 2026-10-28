@@ -125,6 +125,17 @@ def cmd_sync(a):
             job.log(line)
         missing = svc.knowledge.relabel(only_missing=True, progress=lambda i, total, f: job.progress(i, current=f"labelling · {f}", total=total))
         totals["relabelled"] = missing["relabelled"]  # files imported by older versions
+        try:   # connected services (connectors/sync.py) and this computer's profile ride along with every sync
+            from ..connectors.sync import sync_all
+            for r in asyncio.run(sync_all(svc)):
+                line = f"connector {r['connector']}: {r.get('resources', 0)} resources · {r.get('tools', 0)} tool results" + (
+                    f" · {'; '.join(r['errors'])[:200]}" if r.get("errors") else "")
+                print(line, flush=True)
+                job.log(line)
+            from ..computer import scan
+            scan(svc)
+        except Exception as exc:  # noqa: BLE001 - folders are the main job; a connector problem is reported, not fatal
+            job.log(f"connectors/computer: {exc}")
     if svc.embedder.available:   # semantic memory on: embed the new/changed passages (after the Sync job released its lock)
         from ..providers.embeddings import embed_pending
         totals["embedded"] = embed_pending(svc).get("embedded", 0)
@@ -451,6 +462,118 @@ def cmd_revise(a):
     print(f"revising {a.run_id} ({run['status']})  ->  kbos monitor {a.run_id}   (needs a running `kbos worker`)")
 
 
+def cmd_connect(a):
+    from ..config import ConnectorCfg
+    from .. import connectors as C
+    from ..connectors.client import ConnectorError
+    svc = _svc()
+    s = svc.settings
+    try:
+        if a.action == "list":
+            rows = C.status(s)
+            if not rows:
+                print("No connectors yet. `kbos connect import` (from Claude) or `kbos connect add <name> --url … | --command …`")
+            for r in rows:
+                state = r["blocked"] or r["error"] or ("ok" if r["checked_at"] else "not tested")
+                print(f"{r['name']:<18} {r['transport']:<5} {r['tools']:>3} tools ({r['read_only_tools']} read-only) · "
+                      f"{r['resources']} resources · {'sync' if r['sync'] else 'no sync'} · {state}")
+        elif a.action == "add":
+            cfg = ConnectorCfg(name=a.name, transport="http" if a.url else "stdio", url=a.url or "", command=a.command or "",
+                               args=a.arg or [], env_keys=a.env or [], headers=dict(h.split("=", 1) for h in a.header or []),
+                               approval="all" if a.ask_always else "auto", desktop=a.desktop, local=True if a.local else None,
+                               sync_resources=["*"] if a.sync_resources else [])
+            C.add(s, cfg)
+            print(f"added {cfg.name}; testing…")
+            info = asyncio.run(C.test(s, cfg.name))
+            print(f"{cfg.name}: {len(info['tools'])} tools, {len(info['resources'])} resources")
+        elif a.action == "remove":
+            C.remove(s, a.name)
+            print(f"removed {a.name}")
+        elif a.action in ("on", "off"):
+            C.update(s, a.name, enabled=a.action == "on")
+            print(f"{a.name} {'on' if a.action == 'on' else 'off'}")
+        elif a.action == "test":
+            info = asyncio.run(C.test(s, a.name))
+            print(f"{a.name}: {len(info['tools'])} tools, {len(info['resources'])} resources")
+        elif a.action == "tools":
+            info = C.cached(s, a.name) or asyncio.run(C.test(s, a.name))
+            for t in info["tools"]:
+                print(f"  {C.tool_name(a.name, t['name']):<40} {'read-only' if t['read_only'] else 'asks you'}  {t['description'][:80]}")
+            for r in info["resources"]:
+                print(f"  resource {r['uri']}  {r['name']}")
+        elif a.action == "sync":
+            from ..connectors.sync import sync
+            r = asyncio.run(sync(svc, a.name))
+            print(f"{a.name}: {r['resources']} resources · {r['tools']} tool results · {r['updated']} changed"
+                  + (f" · errors: {'; '.join(r['errors'])}" if r["errors"] else ""))
+        elif a.action == "import":
+            from ..connectors.importer import apply, preview
+            rows = preview(s)
+            if not rows:
+                print("No MCP servers found in your Claude Code / Claude Desktop configs.")
+                return
+            for r in rows:
+                secrets = f" · {len(r['secrets_in_file'])} secret(s) in the file" if r["secrets_in_file"] else ""
+                print(f"{r['name']:<18} {r['from']:<15} {r['transport']:<5} {r['status']:<12} {r['note']}{secrets}")
+            if not a.yes:
+                print("\nNothing saved. Re-run with --yes to add them" + (" (and --move-secrets to put file secrets into .env)" if any(
+                    r["secrets_in_file"] for r in rows) else "") + ".")
+                return
+            added = apply(s, names=[a.name] if a.name else None, move_secrets=a.move_secrets)
+            print(f"added: {', '.join(added) or 'nothing new'}" + ("  ·  test them with `kbos connect test <name>`" if added else ""))
+    except (KeyError, ValueError, ConnectorError) as exc:
+        sys.exit(str(exc).strip("'\""))
+
+
+def cmd_computer(a):
+    from .. import computer
+    svc = _svc()
+    if a.action == "access":
+        if a.level not in ("read", "commands", "full"):
+            sys.exit("kbos computer access read|commands|full")
+        _set_setting("computer", "access", a.level)
+        print(f"computer access: {a.level}" + {"read": " (learn only)", "commands": " (safe commands run; anything else asks you)",
+                                                 "full": " (commands + desktop-control connectors; every action asks you)"}[a.level])
+    elif a.action == "scan":
+        p = computer.scan(svc)
+        print(f"Saved '{p['document']}': {len(p['drives'])} drives · {len(p['projects'])} projects · {len(p['git_repos'])} git repos · "
+              f"{len(p['apps'])} apps · {len(p['dev_tools'])} dev tools")
+    elif a.action == "suggest":
+        rows = computer.suggest(svc)
+        if not rows:
+            print("Nothing new to suggest: your folders are already synced.")
+        for r in rows:
+            print(f"  {r['path']:<50} {r['files']:,}{'+' if r['more'] else ''} files")
+        if rows:
+            print('\nAdd the ones you want to factory/config/settings.toml:\n  [[knowledge.sync]]\n  path = "<folder>"\nthen `kbos sync`.')
+    else:  # show
+        print(computer.render(computer.profile(svc)))
+
+
+def _set_setting(section: str, key: str, value: str, path=None) -> None:
+    """Set one `key = "value"` in a [section] of the personal settings.toml (added if missing)."""
+    import re as _re
+    from ..config import settings_file
+    f = path or settings_file()
+    text = f.read_text(encoding="utf-8") if f.exists() else ""
+    head = _re.search(rf"^\[{section}\]\s*$", text, _re.M)
+    line = f'{key} = "{value}"'
+    if not head:
+        text = text.rstrip() + f"\n\n[{section}]\n{line}\n"
+    else:
+        start = head.end()
+        nxt = _re.search(r"^\[", text[start:], _re.M)
+        end = start + nxt.start() if nxt else len(text)
+        body = text[start:end]
+        if _re.search(rf"^{key}\s*=.*$", body, _re.M):
+            body = _re.sub(rf"^{key}\s*=.*$", line, body, count=1, flags=_re.M)
+        else:
+            body = "\n" + line + body
+        text = text[:start] + body + text[end:]
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(text, encoding="utf-8")
+
+
 def cmd_grade(a):
     import os
     from ..runtime import rubrics
@@ -487,7 +610,19 @@ def cmd_task(a):
     try:
         if a.action == "add":
             c = b.add(" ".join(a.args), brief=a.brief or "", done_when=a.done_when or "", assignee=a.to,
-                      labels=[AGENT_READY] if a.agent else [], status="next" if a.next else "inbox")
+                      labels=[AGENT_READY] if a.agent else [], status="next" if a.next else "inbox",
+                      deliverable=a.deliverable, rubrics=a.rubric or [])
+        elif a.action == "context":
+            ctx = b.context(a.args[0])
+            print(f"Project: {ctx['project'] or '(none)'}")
+            names = {"notes": "note", "wiki": "wiki", "memories": "memory", "decisions": "decision", "cards": "card", "runs": "run"}
+            for key, name in names.items():
+                for x in ctx[key]:
+                    label = x.get("title") or x.get("content") or x.get("goal", "")
+                    print(f"  {name:<9} {x.get('id', '')[:18]:<18} {str(label).splitlines()[0][:100]}")
+            return
+        elif a.action == "from-insight":
+            c = b.from_insight(int(a.args[0]))
         elif a.action == "move":
             c = b.move(a.args[0], a.args[1])
         elif a.action == "comment":
@@ -550,8 +685,47 @@ def cmd_retry(a):
 
 def cmd_eval(a):
     from ..evals.runner import print_report, run_evals
+    if a.action == "golden":
+        return _golden(a)
+    if a.golden:
+        from ..evals import golden
+        try:
+            report = asyncio.run(golden.run(_svc(), provider=a.provider, only=a.only, label=a.label))
+        except FileNotFoundError as exc:
+            sys.exit(str(exc))
+        print_report(report)
+        print(f"  average score {report['summary']['avg_score']:.0%} (share of checks passed per question)")
+        return
     report = asyncio.run(run_evals(_svc(), label=a.label, provider=a.provider, only=a.only))
     print_report(report)
+
+
+def _golden(a):
+    from ..evals import golden
+    svc = _svc()
+    s = svc.settings
+    if a.sub == "add":
+        if not a.question:
+            sys.exit('kbos eval golden add --question "…" [--doc "title part"] [--fact "…"] [--abstain]')
+        c = golden.add(s, a.question, docs=a.doc or [], facts=a.fact or [], abstain=a.abstain)
+        print(f"added {c['id']} to {golden.path(s)}")
+    elif a.sub == "draft":
+        cases = golden.load(s)
+        if cases and not a.yes:
+            sys.exit(f"{golden.path(s)} already has {len(cases)} questions; --yes adds drafts after them")
+        drafts = golden.draft(svc, n=a.n)
+        for d in drafts:
+            golden.add(s, d["question"], docs=d["docs"])
+        print(f"drafted {len(drafts)} starter questions into {golden.path(s)}\n"
+              "Open it and rewrite each as a question you'd really ask, add `facts` the right answer must contain,\n"
+              "and add a few `abstain: true` questions your notes can't answer. Then: kbos eval run --golden")
+    else:  # list
+        cases = golden.load(s)
+        if not cases:
+            print(f"No golden questions yet ({golden.path(s)}). kbos eval golden draft  or  kbos eval golden add --question …")
+        for c in cases:
+            print(f"{c['id']:<5} {c['question'][:80]}" + (f"  · docs: {', '.join(c.get('docs') or [])[:40]}" if c.get("docs") else "")
+                  + (f"  · {len(c.get('facts') or [])} facts" if c.get("facts") else "") + ("  · should abstain" if c.get("abstain") else ""))
 
 
 def cmd_maintenance(a):
@@ -729,8 +903,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--status", choices=["inbox", "next", "doing", "waiting", "done"]); s.add_argument("--mine", action="store_true")
     s.set_defaults(fn=cmd_board)
 
-    s = sub.add_parser("task", help="board cards: add <title> | show|move|comment|assign|ready|share <id> ...")
-    s.add_argument("action", choices=["add", "show", "move", "comment", "assign", "ready", "share"]); s.add_argument("args", nargs="+")
+    s = sub.add_parser("task", help="board cards: add <title> | show|move|comment|assign|ready|share|context <id> | from-insight <n>")
+    s.add_argument("action", choices=["add", "show", "move", "comment", "assign", "ready", "share", "context", "from-insight"])
+    s.add_argument("args", nargs="+")
+    s.add_argument("--deliverable", default="report", choices=["report", "brief", "table", "presentation", "decision", "recap"],
+                   help="what the agent should produce (decision drafts a decision record; recap = meeting notes)")
+    s.add_argument("--rubric", action="append", help="grade the result against factory/rubrics/<name> (repeatable)")
     s.add_argument("--brief", help="what and why; bullets = questions; a 'Constraints:' line then bullets")
     s.add_argument("--done-when", help="testable done-state (needed before an agent takes it)")
     s.add_argument("--to", help="assign to a person or agent"); s.add_argument("--agent", action="store_true", help="tag agent-ready")
@@ -742,6 +920,25 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--agent", metavar="PERSONA", help="add an agent that runs as this KBOS persona ('' = external AI)")
     s.add_argument("--contact", help="email or phone for share links (stays local)")
     s.add_argument("--role", default="member", choices=["member", "viewer"]); s.set_defaults(fn=cmd_people)
+
+    s = sub.add_parser("connect", help="connectors: any MCP server as KBOS tools + knowledge (list|add|remove|on|off|test|tools|sync|import)")
+    s.add_argument("action", choices=["list", "add", "remove", "on", "off", "test", "tools", "sync", "import"], nargs="?", default="list")
+    s.add_argument("name", nargs="?")
+    s.add_argument("--url", help="HTTP (streamable) MCP server URL"); s.add_argument("--command", help="local (stdio) server command")
+    s.add_argument("--arg", action="append", help="argument for --command (repeatable)")
+    s.add_argument("--env", action="append", help=".env variable name to pass to a local server (repeatable)")
+    s.add_argument("--header", action="append", help='HTTP header, e.g. "Authorization=Bearer ${MY_TOKEN}" (value from .env)')
+    s.add_argument("--ask-always", action="store_true", help="every call waits for your approval (default: read-only tools run)")
+    s.add_argument("--desktop", action="store_true", help="it controls mouse/keyboard/apps (needs computer access full)")
+    s.add_argument("--local", action="store_true", help="an HTTP server on this machine (allowed at privacy level local)")
+    s.add_argument("--sync-resources", action="store_true", help="read its resources into your knowledge on every sync")
+    s.add_argument("--yes", action="store_true", help="import: actually add them (default: preview only)")
+    s.add_argument("--move-secrets", action="store_true", help="import: write secrets found in Claude's config into .env")
+    s.set_defaults(fn=cmd_connect)
+
+    s = sub.add_parser("computer", help="this computer: show | scan | suggest | access read|commands|full")
+    s.add_argument("action", choices=["show", "scan", "suggest", "access"], nargs="?", default="show"); s.add_argument("level", nargs="?")
+    s.set_defaults(fn=cmd_computer)
 
     s = sub.add_parser("grade", help="grade a file or a run's report against a rubric in factory/rubrics/ (`kbos grade list`)")
     s.add_argument("rubric"); s.add_argument("target", nargs="?"); s.add_argument("--provider"); s.set_defaults(fn=cmd_grade)
@@ -758,8 +955,13 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("cancel", help="cancel a run"); s.add_argument("run_id"); s.set_defaults(fn=cmd_cancel)
     s = sub.add_parser("retry", help="requeue a failed task"); s.add_argument("task_id"); s.set_defaults(fn=cmd_retry)
 
-    s = sub.add_parser("eval", help="run evals"); s.add_argument("action", choices=["run"])
+    s = sub.add_parser("eval", help="run evals (synthetic cases, or --golden: real questions on your own library)")
+    s.add_argument("action", choices=["run", "golden"]); s.add_argument("sub", nargs="?", choices=["list", "add", "draft"], default="list")
     s.add_argument("--label", default=""); s.add_argument("--provider"); s.add_argument("--only")
+    s.add_argument("--golden", action="store_true", help="run: your golden set (data/evals/golden.yaml) against your real library")
+    s.add_argument("--question"); s.add_argument("--doc", action="append", help="golden add: the answer must cite this document (title part)")
+    s.add_argument("--fact", action="append", help="golden add: the answer must contain this"); s.add_argument("--abstain", action="store_true")
+    s.add_argument("--n", type=int, default=25); s.add_argument("--yes", action="store_true")
     s.set_defaults(fn=cmd_eval)
 
     s = sub.add_parser("sync", help="re-import the folders in [knowledge] sync (new/changed files only)")

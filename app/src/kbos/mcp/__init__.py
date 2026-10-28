@@ -286,11 +286,31 @@ def build_server(svc) -> MCPServer:
 
     @tool(annotations=WRITE)
     def board_add(title: str, brief: str = "", done_when: str = "", assignee: str = "", agent_ready: bool = False,
-                  status: str = "inbox", author: str = "claude-code") -> str:
+                  status: str = "inbox", deliverable: str = "report", rubrics: list[str] | None = None,
+                  author: str = "claude-code") -> str:
         """Add a card. Brief: what and why; bullets = questions; a 'Constraints:' line then bullets. done_when: testable.
+        deliverable: report | brief | table | presentation | decision (drafts a decision record) | recap (meeting notes).
+        rubrics: factory/rubrics names the result is graded against (voice, principles, completeness, publish-safety).
         agent_ready + status 'next' + an agent assignee (or none) starts a KBOS run, if the author may start agents."""
         return _board_do(svc.board.add, title, brief=brief, done_when=done_when, assignee=assignee or None, by=author,
-                         labels=["agent-ready"] if agent_ready else [], status=status)
+                         labels=["agent-ready"] if agent_ready else [], status=status, deliverable=deliverable, rubrics=rubrics or [])
+
+    @tool(annotations=READ)
+    def board_context(card_id: str) -> str:
+        """Everything KBOS knows about a card: related notes, memories, wiki pages, decisions, other cards, past runs."""
+        from ..board import BoardError
+        try:
+            ctx = svc.board.context(card_id)
+        except BoardError as exc:
+            return f"Not found: {exc}"
+        parts = [f"Project: {ctx['project'] or '(none)'}"]
+        for key, fmt in (("notes", lambda n: f"{n['title']}: {n['snippet']}"), ("wiki", lambda n: n["title"]),
+                         ("memories", lambda m: f"({m['kind']}) {m['content']}"),
+                         ("decisions", lambda d: f"{d['id']} [{d['status']}] {d['title']}: {d['conclusion']}"),
+                         ("cards", lambda c: f"{c['id']} [{c['status']}] {c['title']}"), ("runs", lambda r: f"{r['id']} {r['goal'][:120]}")):
+            if ctx[key]:
+                parts.append(f"\n{key.capitalize()}:\n" + "\n".join("- " + fmt(x) for x in ctx[key]))
+        return evidence("kbos-board-context", "\n".join(parts))
 
     @tool(annotations=WRITE)
     def board_move(card_id: str, status: str, author: str = "claude-code") -> str:
@@ -307,6 +327,18 @@ def build_server(svc) -> MCPServer:
         """Pick up the oldest Next + agent-ready card assigned to this agent (moves it to Doing). Work it, comment, then
         board_move it to done (or waiting with a question)."""
         return _board_do(svc.board.claim, agent)
+
+    @tool(annotations=READ)
+    def connectors() -> str:
+        """What KBOS is connected to: each connector (MCP server) with its tools, resources and status, plus what KBOS
+        may do on this computer. Connector tools are used by KBOS's own agents (dispatch / board), not called directly here."""
+        from ..connectors import status
+        rows = status(svc.settings)
+        lines = [f"Computer access: {svc.settings.computer.access}"]
+        lines += [f"- {r['name']} ({r['transport']}): {r['tools']} tools ({r['read_only_tools']} read-only), {r['resources']} resources"
+                  + (" · syncs into knowledge" if r["sync"] else "") + (f" · {r['blocked'] or r['error']}" if r["blocked"] or r["error"] else "")
+                  for r in rows] or ["- no connectors yet (kbos connect import / add)"]
+        return evidence("kbos-connectors", "\n".join(lines))
 
     @tool(annotations=READ)
     async def grade(rubric: str, run_id: str = "", text: str = "") -> str:

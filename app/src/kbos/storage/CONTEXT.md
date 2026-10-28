@@ -9,6 +9,7 @@ Open `data/kbos.sqlite` (WAL, busy_timeout, foreign keys), apply migrations, giv
 | `db.py` | `Database` (per-thread connections), `migrate()`, `tx()` transactions, `new_id()`, `now()`, row helpers |
 | `migrations/0001_initial.sql` | Every table. Ownership per table: `docs/data-model.md` |
 | `migrations/0014_board.sql` | the shared board: `people`, `board_tasks`, `board_comments` |
+| `migrations/0015_board_context.sql` | board cards: deliverable, rubrics, origin, memory/decision links |
 
 ## Invariants
 - Never edit a migration that has shipped. Add `NNNN_name.sql`; `migrate()` applies it once.

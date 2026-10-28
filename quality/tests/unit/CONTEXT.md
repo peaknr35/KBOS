@@ -3,7 +3,9 @@
 | File | Covers (`app/src/kbos/…`) |
 |---|---|
 | `test_providers.py` | `providers/`: wire formats, streaming, usage + cost, BYOK, privacy block |
-| `test_auth.py` | `api/` auth: token, localhost exemption, public mode, log redaction |
+| `test_auth.py` | `api/` auth: token, localhost exemption, tunnel domain without a token refused, public mode, log redaction |
+| `test_budget.py` | `budget.py`: daily dollar/token cap pauses workers and resumes, free providers counted by tokens, Today line |
+| `test_golden.py` | `evals/golden.py`: right document, facts, abstention on the real database, nothing archived, diff vs last run |
 | `test_storage.py` | `storage/`: migrations, read-only start while another process writes |
 | `test_storage_remote.py` | `storage_remote/`: Telegram file storage (mocked) |
 | `test_knowledge.py` | `knowledge/`: ingest, collections, project labels, secret masking, evidence budget |
@@ -23,6 +25,8 @@
 | `test_verifier_logic.py` | verifier reasoning check: logic/causal fail, assumptions pass and are written into the report |
 | `test_delegatable.py` | `schemas.delegatable`: bare specs bounce with what's missing, drafted specs pass, `done_when`/`rubrics` round-trip |
 | `test_rubrics.py` | `runtime/rubrics.py`: shipped rubrics load with output contracts, verifier block, `grade` |
+| `test_connectors.py` | `connectors/` against a real stdio server (`fake_mcp_server.py`): discovery + approval flags, calls, env keys, gates, sync, Claude import without secrets |
+| `test_computer.py` | `computer/`: profile skips private places, scan, suggest, access levels, command allow/deny, files stay inside synced folders, owner-only API |
 | `test_board.py` | `board/`: seeded people, token hashing + revoke, moves, agent-ready + Next, bounce, one run per card, member/viewer limits, claim, card → spec |
 | `test_decisions.py` | `memory/decisions.py`: records, review dates, sleep + briefing surface due ones once, outcome → linked memory, run drafts |
 | `test_alphaxiv.py` | `tools/alphaxiv.py`: arguments mapped to alphaXiv tools, results as paper evidence, missing key, approval on save |

@@ -70,3 +70,20 @@ def test_today_briefing_has_threads_and_focus(services):
     services.memory.observe("I need to send the investor update by Friday.")
     b = services.memory.today()
     assert b["open_threads"] and "investor update" in b["suggested_focus"]
+
+
+def test_many_preferences_dont_crowd_out_what_matters(services):
+    """Hundreds of imported preferences: only pinned + the newest few ride along; the rest must match the request."""
+    m = services.memory
+    for i in range(30):
+        m.remember(f"I prefer tool number {i} for unrelated chores", kind="preference")
+    fact = m.remember("The steering group meets on the first Monday of each month", kind="fact")
+    pinned = m.remember("I prefer answers in British English", kind="preference")
+    m.pin(pinned.memory_id)
+    p = m.recall("when does the steering group meet?")
+    kinds = [x["kind"] for x in p.items]
+    assert fact.memory_id in p.ids and pinned.memory_id in p.ids
+    assert kinds.count("preference") <= 1 + 3                                 # pinned + the floor of newest
+    assert p.ids.index(fact.memory_id) < len(p.ids)
+    styled = m.recall("which tool for chores number 7")
+    assert any("tool number 7" in x["content"] for x in styled.items)         # a matching preference still comes

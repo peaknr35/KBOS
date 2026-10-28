@@ -4,7 +4,7 @@ description: Compares, computes and weighs trade-offs over the evidence its team
 provider: default
 model: default
 retrieval_profile: answer
-allowed_tools: [kb_search, recall_memory, sheet_read, sqlite_query, run_code, board_add]
+allowed_tools: [kb_search, recall_memory, sheet_read, sqlite_query, run_code, board_add, connectors, computer_info, file_list, file_read, shell_run]
 max_steps: 6
 builtin: true
 instructions: |

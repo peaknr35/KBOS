@@ -21,6 +21,7 @@ MAX_ATTEMPTS = 3
 APPROVE_WORDS = {"approve", "approved", "yes", "y", "ok", "go", "lgtm", "accept"}
 REJECT_WORDS = {"no", "n", "reject", "rejected", "nope", "stop"}
 REVISE_TOKENS = 30000   # minimum fresh budget for a feedback rewrite + re-verify
+_PAUSED: dict = {}      # the last daily-cap reason announced (so the pause is logged once, not every poll)
 
 
 def _ts(seconds: int = 0) -> str:
@@ -174,6 +175,15 @@ def _finish_run(svc, run_id: str, status: str, message: str, error: str | None =
 def claim_next(svc, worker_id: str) -> dict | None:
     s = svc.settings.runtime
     conn = svc.db.conn
+    from ..budget import over
+    why = over(svc)
+    if why:   # the daily cap: queued work waits (nothing is lost) until the 24-hour window moves on
+        if _PAUSED.get("why") != why:
+            _PAUSED["why"] = why
+            from ..storage import activity
+            activity(conn, "status", f"Background work paused: {why}", {"budget": why})
+        return None
+    _PAUSED.pop("why", None)
     with tx(conn, immediate=True):
         # Reclaim tasks whose worker died (lease expired). Their checkpoint lets them resume mid-loop.
         for t in conn.execute("SELECT id, run_id, attempt FROM tasks WHERE status='running' AND lease_expires_at < ?", (now(),)).fetchall():

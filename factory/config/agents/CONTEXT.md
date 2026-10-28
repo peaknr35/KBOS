@@ -9,3 +9,5 @@ decides the stage and output schema; the persona decides voice, focus, model, an
   or the persona dropdown in the dashboard). The Agents screen writes files here.
 - `alphaxiv-researcher.yaml`: research-paper worker on alphaXiv (`paper_*` tools); needs `ALPHAXIV_API_KEY` in `.env`.
 - `allowed_tools` is checked again by Python against `../policies/permissions.yaml` and the privacy level.
+  Special entries: `plugins` (every enabled plugin), `connectors` (every connector's tools), `<prefix>_*` (a family,
+  e.g. `crm_*`). Computer tools (`computer_info`, `file_*`, `shell_run`, `open_path`) also need `[computer] access`.
