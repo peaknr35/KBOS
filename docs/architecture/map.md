@@ -22,44 +22,50 @@ graph LR
   memory[memory]
   neuro[neuro]
   notify[notify]
+  proactive[proactive]
   providers[providers]
+  review[review]
   runtime[runtime]
   security[security]
   storage[storage]
   storage_remote[storage_remote]
   tools[tools]
   vocab[vocab]
+  voice[voice]
   wiki[wiki]
   evals -->|25| runtime
   cli -->|24| runtime
-  cli -->|18| memory
+  cli -->|19| memory
   runtime -->|18| storage
   api -->|17| memory
-  runtime -->|15| memory
+  runtime -->|16| memory
+  cli -->|14| connectors
   api -->|13| brains
   api -->|12| runtime
   mcp -->|12| memory
   mcp -->|12| runtime
   cli -->|11| evals
-  cli -->|10| connectors
+  api -->|9| voice
+  cli -->|9| voice
+  evals -->|9| memory
+  api -->|8| storage
   api -->|8| contextlab
   runtime -->|8| providers
   mcp -->|8| graphify
   api -->|7| knowledge
-  api -->|7| storage
   api -->|7| tools
-  evals -->|7| memory
+  evals -->|7| knowledge
+  connectors -->|7| storage
   api -->|6| vocab
   cli -->|6| storage
-  evals -->|6| knowledge
   api -->|5| connectors
   cli -->|5| knowledge
   cli -->|5| providers
   cli -->|5| lab
   board -->|5| runtime
-  connectors -->|5| storage
   vocab -->|5| graphify
   api -->|4| cli
+  api -->|4| proactive
   knowledge -->|4| storage
   knowledge -->|4| lab
   tools -->|4| runtime
@@ -80,6 +86,10 @@ graph LR
   evals -->|3| graphify
   mcp -->|3| knowledge
   graphify -->|3| wiki
+  proactive -->|3| storage
+  proactive -->|3| memory
+  voice -->|3| storage
+  voice -->|3| board
 ```
 
 | Part | What it does | Why it exists (decisions; milestones that built or changed it) |
@@ -102,13 +112,16 @@ graph LR
 | `memory/` | Decide what is worth keeping, keep it with provenance, recall a small token-bounded packet for any LLM, and learn from outcomes without turning guesses into facts. Rules and ration | [ADR 0006](../decisions/0006-cognitive-loop.md); [M3](../../history/milestones/M3-memory/spec.md); [M9](../../history/milestones/M9-memory-governance/spec.md) |
 | `neuro/` | Four honest gauges of how KBOS is doing (concept from an earlier personal prototype, reimplemented). Sleep (consolidation) moved to `memory/loop/consolidate.py` in M29 (its alias h | [ADR 0006](../decisions/0006-cognitive-loop.md); [M10](../../history/milestones/M10-brain-that-learns/spec.md); [M29](../../history/milestones/M29-cognitive-loop/spec.md) |
 | `notify/` | Your own Telegram bot tells you when something waits on you, and you answer from Telegram. Started by `kbos up` | [M27](../../history/milestones/M27-pocket-loop-lessons/spec.md) |
+| `proactive/` | Decides what is worth telling you, when and where: promises coming due, work waiting on you, a meeting about to start (with prep from your notes), patterns sleep noticed. One `nudg | [M47](../../history/milestones/M47-speaks-up/spec.md) |
 | `providers/` | One interface (`Provider.complete` / `Provider.stream`) over every model backend (ADR 0002). | [ADR 0002](../decisions/0002-providers-over-http.md); [M11](../../history/milestones/M11-semantic-memory/spec.md); [M25](../../history/milestones/M25-council-and-specialists/spec.md) |
+| `review/` | `kbos review`: an AI review of your diff before it leaves the PC (and the same rules as a GitHub check). It looks for what breaks production, not style, and treats "it couldn't rev | [M54](../../history/milestones/M54-safety-nets/spec.md) |
 | `runtime/` | Turn a goal into a verified, cited deliverable through durable tasks a background worker executes. Rules and rationale: `docs/runtime.md`. Stage contracts: `factory/workflows/deep- | [ADR 0002](../decisions/0002-providers-over-http.md); [M4](../../history/milestones/M4-runtime/spec.md); [M18](../../history/milestones/M18-decision-layer/spec.md) |
 | `security/` | Find security problems before anyone else does: a static audit of any project folder (after Trail of Bits' audit skills) and a safe probe of your own running KBOS (after Strix: att | [M43](../../history/milestones/M43-security-crew/spec.md) |
 | `storage/` | Open `data/kbos.sqlite` (WAL, busy_timeout, foreign keys), apply migrations, give each thread its own connection. | [M9](../../history/milestones/M9-memory-governance/spec.md); [M11](../../history/milestones/M11-semantic-memory/spec.md) |
 | `storage_remote/` | Keep files off-machine for free: split into 19 MiB chunks, encrypt each with AES-256-GCM, post them to the owner's private Telegram channel via the Bot API, index them in SQLite (` | [M15](../../history/milestones/M15-telegram-storage/spec.md) |
 | `tools/` | Practical actions for agents (search notes, search/read the web, recall memory, calendar, run code, make an HTML page) plus the registry that decides whether a given agent may call | [M2](../../history/milestones/M2-knowledge/spec.md); [M6](../../history/milestones/M6-tools/spec.md) |
 | `vocab/` | Keeps terms consistent across every document and answer (M31): one official name per term (pref_label) with its synonyms, a type and named relationships, in a scope (global, client | [M31](../../history/milestones/M31-business-vocabulary/spec.md) |
+| `voice/` | Voice-first, not voice-only: you speak (dashboard mic, a Telegram voice note, or a wake word on this PC), KBOS reads what you said against the work in flight, does one checked thin | [M48](../../history/milestones/M48-voice/spec.md) |
 | `wiki/` | Karpathy's "LLM Wiki" pattern: instead of re-deriving answers from raw chunks every time, KBOS reads each source **once** and compiles it into interlinked markdown pages (source su | [M24](../../history/milestones/M24-teams-and-tenants/spec.md) |
 
-Lines: imports between parts, 3+ shown. 26 parts, 25 with a recorded reason.
+Lines: imports between parts, 3+ shown. 29 parts, 28 with a recorded reason.

@@ -1,0 +1,39 @@
+# Model routing policy (M54). Route by KIND OF DATA first, then by job. Code enforces it at the provider call
+# (config.Settings.provider_allowed, privacy.data_class / cloud_ok, knowledge/answer.py); this file documents it.
+# Your switches live in settings.toml: [privacy] level, default_class, client_projects, client_connectors,
+# cloud_ok_clients, and [budget] daily_usd / hard_daily_usd.
+version: 1
+
+data_classes:
+  public:     "Published information, your own marketing, open-source code"
+  internal:   "Your own notes, plans and KBOS code ([privacy] default_class: what unlabeled data counts as)"
+  client:     "Client files, email, contracts, pricing, support tickets ([privacy] client_projects / client_connectors, client:<name> memories)"
+  restricted: "Credentials, bank records, HR, health data, government ids: never sent anywhere; don't take this work"
+
+providers:
+  local:        { where: "hardware you control (Ollama)", leaves_the_building: false }
+  cloud_api:    { where: "commercial API under business terms", leaves_the_building: true,
+                  training: "off by default for business APIs (check each vendor's current terms and note the date)",
+                  retention: "usually about 30 days of abuse/safety logs unless zero-retention is agreed" }
+  consumer_app: { where: "free or personal ChatGPT / Claude / Gemini accounts", leaves_the_building: true,
+                  training: "may, depending on account settings" }
+
+allow:
+  public:     [local, cloud_api]
+  internal:   [local, cloud_api]     # unless [privacy] level = "local"
+  client:     [local]                # cloud_api only for clients in [privacy] cloud_ok_clients (signed docs/business/client-data-disclosure.md)
+  restricted: [local]
+  never:      [consumer_app]         # no client or internal data through consumer chat apps, ever
+
+jobs:   # try each on two local/open models before paying frontier prices; compare pass rate per dollar (kbos eval run --provider ...)
+  classify_sort_extract:  { first_try: local small model }
+  summarize_answer_cited: { first_try: local, escalate_to: cloud_api, only_if: "class is public or internal" }
+  long_multistep_agent:   { first_try: local, escalate_to: cloud_api, only_if: "class is public or internal" }
+  coding_agent:           { first_try: cloud_api, note: "KBOS code is internal; never put client data in the repo" }
+  code_review:            { first_try: local ([review] provider), note: "kbos review; the diff only, never secrets" }
+
+licenses: "factory/config/policies/model-licenses.csv — fill each row from the license of the exact model you run; kbos doctor warns on VERIFY"
+
+budget:
+  daily_usd:      "pauses background work (runs, cards, wiki, sleep)"
+  hard_daily_usd: "also moves chat to a local model; with no local model it refuses instead of spending"

@@ -540,6 +540,14 @@ def _repair(svc, run: dict, verifier_task: dict, issues: list[dict]) -> None:
 
 # ---------------- human input ----------------
 
+def _log_mistake(svc, run_id: str, what: str, should: str, category: str = "incomplete") -> None:
+    """M54: a report or spec you turned down goes into the mistake log (never blocks the reject or revise itself)."""
+    from ..memory.procedural import failures
+    run = get_run(svc, run_id) or {}
+    failures.safe_record(svc.db.conn, run.get("goal") or run_id, what, should, agent=lesson_scope(run) if run else "",
+                         category=category, severity=2, fix=should, ref=f"run:{run_id}", model=run.get("model") or "")
+
+
 def answer_task(svc, run_id: str, answer: str, task_id: str | None = None) -> dict:
     conn = svc.db.conn
     answer = answer.strip()
@@ -554,6 +562,8 @@ def answer_task(svc, run_id: str, answer: str, task_id: str | None = None) -> di
             if decision == "approved":
                 plan_tasks(svc, run_id, answer if edited else run["spec"])
             else:
+                _log_mistake(svc, run_id, "wrote a spec you turned down", answer if answer.lower() not in REJECT_WORDS else "",
+                             "ignored-instruction")
                 _add_task(svc, run_id, "director", "Revise the spec", {"goal": run["goal"], "feedback": answer})
                 svc.events.emit(run_id, "status", "Revising the spec with your feedback", stage="planning")
         else:  # accept_report
@@ -563,8 +573,10 @@ def answer_task(svc, run_id: str, answer: str, task_id: str | None = None) -> di
             if ok:
                 _finish_run(svc, run_id, "done", "Report accepted with known issues", outcome="accepted")
             elif rejected:
+                _log_mistake(svc, run_id, "delivered a report you rejected", "")
                 _finish_run(svc, run_id, "failed", "Report rejected by you", "rejected by user")
             else:
+                _log_mistake(svc, run_id, "delivered a report you sent back", answer)
                 _revise(svc, run_id, answer)
         return refresh_run(svc, run_id)
     q = "SELECT id FROM tasks WHERE run_id=? AND status='awaiting_input'" + (" AND id=?" if task_id else "") + " ORDER BY updated_at LIMIT 1"
@@ -630,6 +642,7 @@ def revise_run(svc, run_id: str, feedback: str, keep: bool = False) -> dict:
         return answer_task(svc, run_id, feedback)
     if run["status"] not in ("done", "failed"):
         raise ValueError(f"run is {run['status']}; revise it once it has finished")
+    _log_mistake(svc, run_id, "finished work you sent back", feedback.strip())
     _revise(svc, run_id, feedback.strip())
     return refresh_run(svc, run_id)
 

@@ -303,6 +303,16 @@ def _notebooklm(r: Report, s) -> None:
         r.add(OK, "notebooklm", "connected (unofficial API, personal account; `nlm usage` shows what's left)")
 
 
+def _claude_code(r: Report, s) -> None:
+    """Claude Code sessions connector: shown once it's added; Claude Code deletes old sessions (cleanupPeriodDays)."""
+    from ..connectors import all_connectors
+    from ..connectors.claude_code import NAME, retention
+    if not any(c.name == NAME for c in all_connectors(s)):
+        return
+    fine, what, fix = retention()
+    r.add(OK if fine else WARN, "claude code sessions", what, fix)
+
+
 def _budget(r: Report, s) -> None:
     from ..budget import spent
     from ..storage import Database
@@ -353,6 +363,67 @@ def _code_mode(r: Report, s) -> None:
               "with Docker compose it's set for you; otherwise set [sandbox] gateway_url")
 
 
+def _proactive(r: Report, s) -> None:
+    p = s.proactive
+    if not p.on:
+        r.add(OK, "speaks up", "off ([proactive] on = false): KBOS only answers", "")
+        return
+    said = "?"
+    try:
+        import sqlite3
+        from datetime import datetime, timezone
+        midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        with sqlite3.connect(f"file:{s.db_path}?mode=ro", uri=True) as c:
+            said = c.execute("SELECT COUNT(*) FROM nudges WHERE kind != 'digest' AND shown_at >= ?",
+                             (midnight.isoformat(timespec="seconds"),)).fetchone()[0]
+    except Exception:  # noqa: BLE001 - no database yet, or before migration 0029
+        pass
+    cap = f"{said} of {p.max_per_day} today" if p.mode == "few" else f"{said} today"
+    out = {"urgent_out": "home; urgent also Telegram + browser", "everywhere": "home, Telegram, browser"}.get(p.route, "per kind")
+    r.add(OK, "speaks up", f"mode {p.mode} ({cap}), digests {p.morning or '-'} / {p.evening or '-'}, {out}; "
+          f"local work {'runs by itself' if p.act == 'local' else 'waits for your tap'}", "kbos nudges")
+
+
+def _voice(r: Report, s) -> None:
+    if not s.voice.on:
+        r.add(OK, "voice", "off ([voice] on = false)", "")
+        return
+    from ..voice.speech import available
+    sp = available()
+    if sp["stt"] and sp["tts"]:
+        r.add(OK, "voice", f"local speech ready (faster-whisper {s.voice.stt_model}, Kokoro {s.voice.tts_voice}); engine {s.voice.engine}", "")
+    else:
+        r.add(OK, "voice", "the dashboard can talk with the browser's voice; local hearing"
+              + ("" if sp["stt"] else " isn't installed") + ("" if sp["tts"] else ", local speaking isn't installed"), sp["install"])
+
+
+def _safety(r: Report, s) -> None:
+    """M54: model licenses checked, the mistake log, and whether pushes are reviewed."""
+    import csv
+    from ..paths import POLICIES_DIR, ROOT
+    used = sorted({c.model for n, c in s.providers.items() if c.kind != "stub" and c.model and s.provider_allowed(n)})
+    try:
+        with (POLICIES_DIR / "model-licenses.csv").open(encoding="utf-8") as f:
+            reg = {row["model"]: row for row in csv.DictReader(f)}
+    except OSError:
+        reg = {}
+    todo = [m for m in used if m not in reg or "VERIFY" in (reg[m].get("license_name") or "VERIFY")]
+    r.add(WARN if todo else OK, "model licenses", f"{len(used) - len(todo)} of {len(used)} models you use have a checked license"
+          + (f"; to check: {', '.join(todo[:5])}" if todo else ""),
+          "fill factory/config/policies/model-licenses.csv from each model's license" if todo else "")
+    logged = rules = 0
+    try:
+        import sqlite3
+        with sqlite3.connect(f"file:{s.db_path}?mode=ro", uri=True) as c:
+            logged = c.execute("SELECT COUNT(*) FROM failures WHERE rule_id IS NULL").fetchone()[0]
+            rules = c.execute("SELECT COUNT(*) FROM failure_rules").fetchone()[0]
+    except Exception:  # noqa: BLE001 - no database yet, or before migration 0031
+        pass
+    hook = (ROOT / ".git" / "hooks" / "pre-push").is_file()
+    r.add(OK, "safety nets", f"mistake log: {logged} open, {rules} rule(s); pushes {'reviewed first' if hook else 'not reviewed'}",
+          "" if hook else "kbos review --install-hook")
+
+
 def _leftovers(r: Report, s) -> None:
     from pathlib import Path
     found = list(Path(s.data_dir).glob("tmp/tmp*/kbos-*.sqlite"))
@@ -391,6 +462,7 @@ def run_doctor(skip_mcp: bool = False) -> int:
     _teams(r, s)
     _pocket(r, s)
     _notebooklm(r, s)
+    _claude_code(r, s)
     _learning(r, s)
     _tokens(r, s)
     _budget(r, s)
@@ -399,6 +471,9 @@ def run_doctor(skip_mcp: bool = False) -> int:
     _security(r, s)
     _leftovers(r, s)
     _code_mode(r, s)
+    _proactive(r, s)
+    _voice(r, s)
+    _safety(r, s)
     bad = sum(1 for x in r.rows if x[0] == FAIL)
     warn = sum(1 for x in r.rows if x[0] == WARN)
     print(f"\n{bad} problem(s), {warn} warning(s)." + ("" if bad or warn else " Everything looks healthy."))

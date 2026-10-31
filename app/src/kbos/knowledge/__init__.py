@@ -105,7 +105,7 @@ def project_for(path: Path, extra_containers: tuple[str, ...] = ()) -> str:
 
 
 def fts_title(title: str, project: str) -> str:
-    """The searchable title carries the project label, so "my plant pilot notes" finds files by their folder."""
+    """The searchable title carries the project label, so "my Harbor notes" finds files by their folder."""
     return f"{title} · {project}" if project else title
 
 
@@ -217,7 +217,7 @@ class Knowledge:
             tick()
             try:
                 res = self._upsert_parsed(f, coll, parsed)
-                stats[res["result"]] += 1
+                stats[res["result"]] = stats.get(res["result"], 0) + 1
                 stats["chunks"] += res["chunks"]
             except Exception as exc:  # noqa: BLE001
                 stats["errors"].append(f"{f.name}: {exc}")
@@ -299,7 +299,7 @@ class Knowledge:
             if coll is None:
                 return
             res = self.ingest_file(f, source=source, collection=coll)
-            stats[res["result"]] += 1
+            stats[res["result"]] = stats.get(res["result"], 0) + 1
             stats["chunks"] += res["chunks"]
         except Exception as exc:  # noqa: BLE001 - one bad file must not stop the batch
             stats["errors"].append(f"{f.name}: {exc}")
@@ -323,6 +323,10 @@ class Knowledge:
 
     def _upsert(self, source: str, source_id: str, title: str, location: str, ts: str,
                 pieces: list[Piece], meta: dict, collection: str = "main", project: str = "") -> dict:
+        from ..privacy import is_login_mail, looks_like_mail
+        if looks_like_mail(source, meta) and is_login_mail(title, "\n".join(p.text for p in pieces)):
+            return {"result": "skipped_sensitive", "chunks": 0, "document_id": None}   # login codes are never stored
+        title = redact(title)
         pieces = [Piece(p.heading, redact(p.text)) for p in pieces if p.text.strip()]  # mask secrets before storing
         digest = hashlib.sha256("\n".join(p.text for p in pieces).encode()).hexdigest()
         conn = self.db.conn

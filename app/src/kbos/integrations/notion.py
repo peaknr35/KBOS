@@ -73,7 +73,7 @@ async def ingest_notion(svc, limit: int = 200) -> dict:
                     text = "\n\n".join(await _blocks(c, headers, page["id"]))
                     res = svc.knowledge.ingest_text(page_title(page), text or page_title(page), source="notion", source_id=page["id"],
                                                     location=page.get("url", ""), ts=page.get("last_edited_time"))
-                    stats[res["result"]] += 1
+                    stats[res["result"]] = stats.get(res["result"], 0) + 1
                 except Exception as exc:  # noqa: BLE001
                     stats["errors"].append(f"{page.get('id')}: {exc}")
             if not data.get("has_more"):

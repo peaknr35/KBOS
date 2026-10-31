@@ -6,7 +6,7 @@ bounded **evidence packet** (MemCompile principle) so every answer cites `[S#]` 
 
 ## Start here
 - `__init__.py` — `Knowledge` service: `ingest_path`, `ingest_file`, `ingest_text`, `search`, `evidence`, `documents`.
-- `intent.py` — `classify()`: chat (small talk) / learn (general questions) / mine (your notes, projects, people, "where is") / maybe (anything else: your notes only if they clearly cover it). Local and instant; `notes` = auto | always | never overrides. Chat and learn never search or recall memory.
+- `intent.py` — `classify()`: chat (small talk) / learn (general questions, and explain/teach requests) / mine (your notes, projects, people, "where is") / maybe (anything else, and a what/who/when fact question whose words a passage shares (`_library_covers`): your notes only if they clearly cover it). Local and instant; `notes` = auto | always | never overrides. Chat and learn never search or recall memory.
 - `answer.py` — `answer_stream()`: intent (chat and learn answer plainly via `_plain`) → answer cache → memory recall → search → web fallback → router → assistant profile + PII masking → streamed cited answer → archive → memory.observe.
 - `router.py` — `route()`: a short factual question with strong evidence goes to `[models] cheap`; reasoning, follow-ups, weak evidence stay on the default. The reason goes in the ledger.
 - `cache.py` — answer cache (`answer_cache`, migration 0016): key = normalized question + library/memory/claims version + model + profile; `[cache] answers_ttl_s`; `stats()` for Today, doctor and `/metrics`.

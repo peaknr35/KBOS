@@ -385,3 +385,31 @@
   .brain-crumbs { font-family: var(--font); left: 8px; right: 8px; transform: none; max-width: none; }
   .brain-crumbs .crumb-meta { display: block; margin: 2px 0 0; }
 }
+
+/* ---- M47: what KBOS says on its own, under the greeting: one calm line, its buttons, the rest one tap away ---- */
+.nudges { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.nudge { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent); }
+.nudge.urgent { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.nudge-line { display: flex; align-items: center; gap: 8px; text-align: left; font-size: 14px; color: var(--text); background: none;
+  border: 0; padding: 0; cursor: pointer; min-width: 0; }
+.nudge-line span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nudge-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.nudge-body { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; max-height: 40vh; overflow: auto; }
+.nudge-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.nudge-foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 12px; }
+.nudge-foot .link { display: inline-flex; align-items: center; gap: 4px; }
+.nudge-foot .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-size: 12px; }
+.nudge-foot .link:hover { text-decoration: underline; }
+.nudge-foot .link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* ---- M48: talk to KBOS. Voice-first, not voice-only: what it heard and is doing stays on screen ---- */
+.voicebar { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.voicebar-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.voicebar-row .btn.on { border-color: var(--accent); color: var(--accent); }
+.voicebar-turn { font-size: 13px; line-height: 1.45; color: var(--text); max-height: 30vh; overflow: auto; }
+.voicebar-turn p { margin: 2px 0; }
+.voicebar-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.voicebar-tasks li { display: flex; align-items: center; gap: 6px; }
+.voicebar-tasks li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voicebar-tasks li.ready span { color: var(--accent); }

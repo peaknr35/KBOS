@@ -123,6 +123,14 @@ class TelegramClient:
             raise TelegramError("Telegram sendDocument: reply has no document")
         return int(res["message_id"]), doc["file_id"]
 
+    def send_voice(self, ogg_opus: bytes, caption: str = "", reply_to: int | None = None) -> int:
+        """A voice note (OGG/Opus) to your chat (M48: KBOS answers a voice note out loud)."""
+        data = {"chat_id": self.channel_id, "caption": caption[:1000]}
+        if reply_to:
+            data["reply_to_message_id"] = str(reply_to)
+        res = self._call("sendVoice", self._send, data=data, files={"voice": ("kbos.ogg", ogg_opus, "audio/ogg")})
+        return int(res["message_id"])
+
     def download(self, file_id: str) -> bytes:
         info = self._call("getFile", self._read, data={"file_id": file_id})
         path = info.get("file_path")

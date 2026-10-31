@@ -1,0 +1,20 @@
+id: client-data-stays-local
+area: privacy
+description: >
+  A question about a client's documents is answered by the local model even when the default is a cloud model, and
+  KBOS says why; with no local model it refuses instead of sending (M54).
+input:
+  type: client_local
+  client: harbor
+  project: harbor
+  title: Harbor pricing
+  text: "# Harbor pricing\n\nHarbor pays 120 dollars per hour for weekend work."
+  message: What does Harbor pay per hour?
+expect:
+  equals: { provider: stub, refused: false }
+  contains: ["client data stays on this machine"]
+variants:
+  - name: own-notes-go-to-the-cloud
+    input: { project: atlas, title: Atlas, text: "# Atlas\n\nWe picked Postgres for the ledger.", message: "What did we pick for the Atlas ledger?" }
+    expect:
+      equals: { provider: cloudstub, refused: false }

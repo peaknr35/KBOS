@@ -10,6 +10,8 @@ Pick the tool you use. Each page is one setup step plus a test question.
 | ChatGPT-style apps, LibreChat, Open WebUI, any OpenAI SDK | OpenAI-compatible `/v1` endpoint | [any-openai-client.md](any-openai-client.md) |
 | Your own code, scripts, phone shortcuts | REST API (+ TypeScript client) | [rest-api.md](rest-api.md) |
 | **NotebookLM** (as a connector): notebooks and their sources into your knowledge, ask a notebook, Studio outputs into the vault | notebooklm-mcp-cli (you install it, `nlm login`) | [notebooklm.md](notebooklm.md) |
+| **Gmail** (read-only): your threads into your knowledge, login and 2FA mail skipped | Google OAuth, `gmail.readonly` | [gmail.md](gmail.md) |
+| **Claude Code sessions**: what you and Claude said, from `~/.claude/projects` | local files | [claude-code-sessions.md](claude-code-sessions.md) |
 | **Your phone** (Pocket Mission Control): KBOS over Tailscale + alerts and replies on your Telegram bot | Tailscale + Telegram | [phone.md](phone.md) |
 | **The other way:** KBOS → your services (any MCP server, import Claude's connectors, sync business data) | connectors | [connectors.md](connectors.md) |
 

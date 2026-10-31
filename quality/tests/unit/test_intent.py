@@ -51,3 +51,33 @@ def test_the_button_searches_your_notes(services):
     services.knowledge.ingest_text("Birthday", "# Birthday\n\nHiii it's my birthday, asking ten people for school fees.")
     evs = _run(services, "Hiii", notes="always")
     assert any(e["type"] == "sources" for e in evs) and evs[-1]["mode"] == "mine"
+
+
+# ---------------- audit 2026-10-31: plain fact questions your notes answer must search them ----------------
+
+HARBOR = {"Pricing": "# Pricing\n\nWeekend emergency callout: $180 flat. Weekday callout: $120.",
+          "Handbook": "# Handbook\n\nOffice hours are 7am to 5pm. The office manager is Dana Ruiz.",
+          "Vendors": "# Vendors\n\nThe Granite contract renews on March 1, 2027."}
+
+
+@pytest.mark.parametrize("q", ["Who is the office manager?", "What are the office hours?", "What does a weekday callout cost?",
+                               "When does the contract renew?", "What does a weekend emergency callout cost?"])
+def test_a_fact_your_notes_hold_is_searched(services, q):
+    for t, x in HARBOR.items():
+        services.knowledge.ingest_text(t, x)
+    assert I.classify(services, q)[0] == "maybe"
+
+
+@pytest.mark.parametrize("q", ["What is photosynthesis?", "Who was Napoleon?", "What is a callout fee in general?",
+                               "explain what an office manager does"])
+def test_general_questions_stay_general_even_with_notes(services, q):
+    for t, x in HARBOR.items():
+        services.knowledge.ingest_text(t, x)
+    assert I.classify(services, q)[0] == "learn"
+
+
+def test_the_office_manager_answer_cites_the_handbook(services):
+    for t, x in HARBOR.items():
+        services.knowledge.ingest_text(t, x)
+    done = _run(services, "Who is the office manager?")[-1]
+    assert done["type"] == "done" and done["citations"] and "Dana" in done["answer"]

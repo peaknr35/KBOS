@@ -35,6 +35,9 @@ Validate requests (Pydantic), authenticate (`auth.py`), call services, stream ev
 | `routes_evals.py` | eval runs + results |
 | `routes_files.py` | `/api/files` Telegram storage: status + list, upload, download, `POST /api/files/backup` |
 | `routes_gateway.py` | `POST /api/tool-gateway/call` (M51): agent scripts in the sandbox call tools; a one-time script token, not the API token (host-exempt, listed public in the probe) |
+| `routes_nudges.py` | `/api/nudges` (M47): what KBOS said on its own; `POST /{id}` do / done / later / less / always; `POST /run` one pass |
+| `routes_voice.py` | `/api/voice` (M48): `POST /turn` (audio or text → one checked turn + WAV reply), `/played` (receipt), `/cancel`, `/listening`, `/stop` |
+| `routes_voice_live.py` | `WS /api/voice/live` (M48): the cloud realtime voice relay (token in the first message, same-origin only) → `voice/live.py` |
 | `routes_openai.py` | `/v1/models`, `/v1/chat/completions` (OpenAI-compatible, streaming): grounded answers + sources for any OpenAI-style app; token-protected, read-only, personal mode only |
 
 ## Invariants

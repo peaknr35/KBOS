@@ -1,0 +1,27 @@
+id: routing-facts-search-your-notes
+area: routing
+description: >
+  A plain fact question ("Who is the office manager?") that your notes answer is searched and cited, not answered from
+  general knowledge; a truly general question stays general. Found by the 2026-10-31 audit: 5-6 of 13 such questions
+  skipped the notes on both a local and a cloud model.
+setup:
+  documents:
+    - title: Handbook
+      text: "# Handbook\n\nOffice hours are 7am to 5pm, Monday to Friday. The office manager is Dana Ruiz."
+    - title: Pricing
+      text: "# Pricing\n\nWeekend emergency callout: $180 flat. Weekday callout: $120."
+input: { type: chat, message: "Who is the office manager?", notes: auto }
+expect:
+  cites: true
+  contains: ["Dana"]
+  equals: { mode: mine }
+variants:
+  - name: weekday-callout
+    input: { message: "What does a weekday callout cost?" }
+    expect: { cites: true, contains: ["120"], equals: { mode: mine } }
+  - name: office-hours
+    input: { message: "What are the office hours?" }
+    expect: { cites: true, contains: ["7"], equals: { mode: mine } }
+  - name: general-stays-general
+    input: { message: "What is photosynthesis?" }
+    expect: { cites: false, equals: { mode: learn } }

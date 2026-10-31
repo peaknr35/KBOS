@@ -72,6 +72,11 @@ def give(svc, answer_id: str, verdict: str, correction: str | None = None) -> di
         proposed = lessons.note_issues(conn, svc.settings, "role:chat",
                                        [{"type": f"answer_{layer}", "detail": correction or trace.get("question", "")}],
                                        answer_id, source="feedback", episode_id=ep["id"])
+    if correction:                 # M54: a corrected answer goes into the mistake log with your correction as the fix
+        from ..procedural import failures
+        failures.safe_record(conn, trace.get("question") or "(question not kept)", (a["answer"] or "")[:600], correction,
+                             agent="role:chat", category="wrong-fact" if layer != "reasoning" else "other", severity=2,
+                             fix=correction, ref=f"answer:{answer_id}", model=trace.get("model") or "")
     saved = []
     if correction:                 # you stating what's true: an explicit fact from you (high trust, supersedes its subject)
         saved = [svc.memory.remember(correction, kind="fact", source=("correction", answer_id)).as_dict()]

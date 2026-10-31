@@ -101,3 +101,26 @@ PRESENTATION_QUESTION = {
     }
 }
 PRESENTATION = YES
+
+# --------------------------------------------------------------------------- proactive interrupt (M47)
+# state: {"nudge", "detail", "kind", "local_time"}. A non-urgent nudge in `few` mode: now, or in the next digest?
+INTERRUPT_QUESTION = {
+    "worth_now": {
+        "type": "noul",
+        "instructions": "Would the owner want to be told this right now rather than in a twice-daily summary? "
+                        "Yes for something time-sensitive or that unblocks work; no for background observations.",
+    }
+}
+INTERRUPT = YES
+
+# --------------------------------------------------------------------------- voice task ledger (M48)
+# state: {"said": "<the utterance>", "live_tasks": [{"id", "version", "objective"}]}. The criteria are built per turn
+# (voice/ledger.py: refine:<id>:<v> / cancel:<id>:<v> for each live task); code checks the pick before applying it.
+VOICE_OP_BASE = {
+    "talk": "A question or remark to answer right away (not a background task).",
+    "new": "A new piece of work to do in the background: research, prepare, draft, compare, plan.",
+    "status": "Asks how the work in progress is going.",
+    "feedback": "Says the last answer was right or wrong.",
+    "stop": "Wants the assistant to stop speaking now (not to cancel any work).",
+}
+VOICE_OP_MIN = 0.55            # below → the rules decide

@@ -24,7 +24,7 @@ WEB_DIST = _WEB_DIST
 # Everything the dashboard loads comes from KBOS itself; inline styles stay allowed (React style props need them).
 # A dashboard pointed at a *different* KBOS server (Settings → server URL) is blocked by connect-src: use that server's
 # own dashboard instead.
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self' data: blob:; "
        "connect-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; "
        "frame-ancestors 'self'; form-action 'self'")
 HOST_EXEMPT = ("/api/integrations/whatsapp/webhook",   # reached through a tunnel; Meta signs every call
@@ -167,11 +167,15 @@ def create_app(services: Services | None = None, embed_worker: bool | None = Non
         if embed and not services.settings.public:
             from ..brains.reflect import reflect_loop                # M41: background thinking; idle unless [brains] reflect
             thinker = asyncio.create_task(reflect_loop(services))
+        speaker = None
+        if embed and not services.settings.public:
+            from ..proactive import proactive_loop                   # M47: KBOS speaks up; idle unless [proactive] on
+            speaker = asyncio.create_task(proactive_loop(services))
         async with AsyncExitStack() as stack:
             if mcp_server is not None:
                 await stack.enter_async_context(mcp_server.session_manager.run())
             yield
-        for t in (task, storage, sleeper, team_clock, alerts, thinker):
+        for t in (task, storage, sleeper, team_clock, alerts, thinker, speaker):
             if t:
                 t.cancel()
 
@@ -216,7 +220,7 @@ def _feature_routers() -> list:
     out = []
     for name in ("routes_chat", "routes_knowledge", "routes_memory", "routes_runs", "routes_research",
                  "routes_compare", "routes_tools", "routes_integrations", "routes_evals", "routes_brain", "routes_wiki", "routes_claims", "routes_files", "routes_openai",
-                 "routes_board", "routes_connectors", "routes_council", "routes_teams", "routes_loops", "routes_feedback", "routes_vocab", "routes_pocket", "routes_contextlab", "routes_learning", "routes_gateway"):
+                 "routes_board", "routes_connectors", "routes_council", "routes_teams", "routes_loops", "routes_feedback", "routes_vocab", "routes_pocket", "routes_contextlab", "routes_learning", "routes_gateway", "routes_nudges", "routes_voice", "routes_voice_live"):
         try:
             out.append(importlib.import_module(f"kbos.api.{name}"))
         except ModuleNotFoundError as exc:

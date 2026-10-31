@@ -170,7 +170,7 @@ def cmd_sync(a):
         try:   # connected services (connectors/sync.py) and this computer's profile ride along with every sync
             from ..connectors.sync import sync_all
             for r in asyncio.run(sync_all(svc)):
-                line = f"connector {r['connector']}: {r.get('resources', 0)} resources · {r.get('tools', 0)} tool results" + (
+                line = f"connector {r['connector']}: " + (r.get("got") or f"{r.get('resources', 0)} resources · {r.get('tools', 0)} tool results") + (
                     f" · {'; '.join(r['errors'])[:200]}" if r.get("errors") else "")
                 print(line, flush=True)
                 job.log(line)
@@ -202,9 +202,12 @@ def cmd_ask(a):
     svc = _svc()
 
     async def go():
+        failed = None
         async for ev in answer_stream(svc, a.question, provider=a.provider, use_web=not a.no_web, notes="always"):
             if ev["type"] == "delta":
                 print(ev["text"], end="", flush=True)
+            elif ev["type"] == "error":             # never a blank screen: say what went wrong and how to fix it
+                failed = ev["message"]
             elif ev["type"] == "status":
                 print(f"  · {ev['message']}", file=sys.stderr)
             elif ev["type"] == "done":
@@ -216,7 +219,14 @@ def cmd_ask(a):
                 if ev.get("answer_id"):
                     print(f"  · was this right?  kbos feedback {ev['answer_id']} good   |   "
                           f"kbos feedback {ev['answer_id']} bad \"what's actually true\"", file=sys.stderr)
-    asyncio.run(go())
+        return failed
+    failed = asyncio.run(go())
+    if failed:
+        import re
+        missing = re.search(r"model '([^']+)' not found", failed)
+        fix = (f"ollama pull {missing[1]}" if missing and "ollama" in failed else
+               "add a key to .env, start Ollama (ollama serve), or try --provider stub")
+        sys.exit(f"Couldn't answer: {failed}\n  Fix: {fix}.  `kbos doctor` checks your setup.")
 
 
 def cmd_feedback(a):
@@ -1399,6 +1409,152 @@ def cmd_notify(a):
         print(f"sent {r['sent']} alert(s), marked {r['settled']} handled")
 
 
+def cmd_nudges(a):
+    """What KBOS said on its own (M47): list, run one pass, or answer one."""
+    from .. import proactive as P
+    svc = _svc()
+    if a.action == "run":
+        tg = None
+        from .. import notify
+        if notify.enabled(svc.settings):
+            tg = notify.client(svc.settings)
+        r = P.pass_once(svc, tg=tg)
+        print("off: [proactive] on = false" if r.get("off") else
+              f"found {r['offered']} new · said {r['said']} · held {r['held']} for the digest" + (" · sent a digest" if r["digest"] else ""))
+    elif a.action in P.VERBS:
+        if not a.id:
+            sys.exit(f"kbos nudges {a.action} <id>")
+        try:
+            n = P.act(svc, int(a.id), a.action, a.index)
+        except (P.NudgeError, ValueError) as exc:
+            sys.exit(str(exc))
+        print(f"{a.action}: {n['title']}" + (f"\n\n{n['body']}" if a.action == "do" and n.get("body") else ""))
+        return
+    shown = P.listing(svc.db.conn, ("shown", "later", "held") if a.all else ("shown", "later"))
+    if not shown:
+        print("Nothing to say right now.")
+    for n in shown:
+        flag = "!" if n["urgent"] else ("·" if n["status"] != "held" else "…")
+        acts = " | ".join(f"{x.get('label')}" for x in n["actions"] if not x.get("done"))
+        print(f"{flag} [{n['id']}] {n['title']}" + (f"  ({n['status']})" if n["status"] != "shown" else "")
+              + (f"\n    {acts}  →  kbos nudges do {n['id']}" if acts else ""))
+
+
+def cmd_listen(a):
+    """A wake word on this PC (M48): hears only the phrase, then one turn goes to KBOS."""
+    from ..config import secret
+    from ..voice.listen import run
+    svc = _svc()
+    url = a.url or f"http://127.0.0.1:{svc.settings.server.port}"
+    try:
+        run(url, secret("KBOS_API_TOKEN"), a.phrase or svc.settings.voice.wake_phrase, a.threshold)
+    except KeyboardInterrupt:
+        print("Stopped listening.")
+
+
+def cmd_voice(a):
+    """Voice (M48): what's installed and in flight, or measure an engine on your recordings."""
+    from ..voice import ledger as L
+    from ..voice.speech import available
+    svc = _svc()
+    if a.action == "compare":
+        from ..voice.compare import compare
+        if not a.folder:
+            sys.exit("kbos voice compare <folder>   (audio files + a same-name .txt with what you said, optional .op)")
+        from ..voice.compare import compare_all
+        from ..voice.live import LiveRefused
+        from ..voice.speech import SpeechUnavailable
+        try:
+            reports = compare_all(svc, a.folder) if a.engine == "all" else [compare(svc, a.folder, a.engine)]
+        except (ValueError, OSError, LiveRefused, SpeechUnavailable) as exc:
+            sys.exit(str(exc))
+        for r in reports:
+            if r.get("refused"):
+                print(f"{r['engine']}: not measured, {r['refused']}")
+                continue
+            for x in r["rows"]:
+                print(f"  {x['file']:<28} wer {x['wer'] if x['wer'] is not None else '-':<6} {x['ms']:>6} ms  op {x['op']}"
+                      + ("" if x["op_ok"] is None else (" ✓" if x["op_ok"] else " ✗")) + f"  · {x['heard'][:70]}")
+            print(f"{r['engine']}: word error rate {r['wer']}, {r['ms']} ms per recording, operations right {r['op_accuracy']}")
+        return
+    sp = available()
+    print(f"voice {'on' if svc.settings.voice.on else 'off'} · engine {svc.settings.voice.engine} · "
+          f"hearing {'yes' if sp['stt'] else 'no'} · speaking {'yes' if sp['tts'] else 'no (the dashboard uses the browser voice)'}")
+    if sp["install"]:
+        print(f"  to add local speech: {sp['install']}")
+    if svc.settings.voice.engine == "gemini_live":
+        from ..voice.live import refuse
+        why = refuse(svc)
+        print(f"  cloud voice: {'ready (' + svc.settings.voice.live_model + ')' if not why else 'off, ' + why}")
+    for t in L.live(svc.db.conn):
+        print(f"  … [{t['id']} v{t['version']}] {t['objective'].splitlines()[0][:90]}")
+    for t in L.deliverable(svc.db.conn):
+        print(f"  ✓ ready: {t['objective'].splitlines()[0][:90]}")
+
+
+def cmd_failures(a):
+    """The mistake log (M54): list, add one by hand, promote repeats to rules, or link rows to a rule you wrote."""
+    from ..memory.procedural import failures as F
+    svc = _svc()
+    conn = svc.db.conn
+    if a.action == "add":
+        if not (a.task and (a.did or a.should)):
+            sys.exit('kbos failures add --task "..." --did "..." --should "..." [--severity 1-5] [--category ...] [--fix ...]')
+        try:
+            r = F.record(conn, a.task, a.did, a.should, agent=a.agent, category=a.category, severity=a.severity,
+                         caught_by=a.caught_by, fix=a.fix, client=a.client)
+        except F.FailureError as exc:
+            sys.exit(str(exc))
+        if r is None:
+            sys.exit("the mistake log needs the latest database: restart KBOS once (migration 0031)")
+        print(f"logged (seen {r['seen']}x)" + ("  → a repeat: it becomes a proposed rule at the next sleep, or now with "
+                                               "`kbos failures weekly`" if r["seen"] >= F.REPEAT else ""))
+    elif a.action == "weekly":
+        made = F.promote(svc)
+        if not made:
+            print("No repeats or severe one-offs. Nothing to promote.")
+        for m in made:
+            print(f"{m['rule_id']}: seen {m['seen']}x, severity {m['severity']} → proposed lesson {m['lesson_id']} · draft eval {m['case']}")
+    elif a.action == "resolve":
+        if not (a.key and a.rule):
+            sys.exit("kbos failures resolve --key <key> --rule R-NNN")
+        print(f"linked {F.resolve(conn, a.key, a.rule)} row(s) to {a.rule}")
+    else:
+        found = F.listing(conn, open_only=a.open)
+        if not found:
+            print("No mistakes logged" + (" that aren't a rule yet." if a.open else " yet."))
+        for f in found:
+            print(f"[{f['id']}] sev {f['severity']} · {f['category']} · {f['agent'] or '-'} · {f['created_at'][:10]}"
+                  + (f" · {f['rule_id']}" if f["rule_id"] else "") + f"\n    task: {f['task'][:90]}\n    did: {f['did'][:90]}"
+                  + (f"\n    should: {f['should'][:90]}" if f["should"] else ""))
+
+
+def cmd_review(a):
+    """An AI review of your diff that fails closed (M54). Exit 1 when it blocks: the pre-push hook relies on that."""
+    from ..review import core
+    from ..review import run as R
+    if a.install_hook:
+        f = R.install_hook(sys.argv[0] if sys.argv[0].lower().endswith((".exe", "kbos")) else "kbos")
+        print(f"installed {f}: every push is reviewed first (skip once with git push --no-verify)")
+        return
+    if a.sign_off:
+        files = core.sensitive(core.changed(R.spec_for(push=True)))
+        print("Sensitive files in this push:\n  " + ("\n  ".join(files) or "(none)"))
+        for line in core.CHECKLIST:
+            if input(f"  {line}? [y/N] ").strip().lower() not in ("y", "yes"):
+                sys.exit("Not signed off.")
+        R.sign(R.head())
+        print(f"Signed off {R.head()[:10]}.")
+        return
+    svc = _svc()
+    r = R.review(svc, staged=a.staged, rng=a.range, push=a.push)
+    print(r["report"])
+    if r["sensitive"]:
+        print("\nSensitive files: " + ", ".join(r["sensitive"]) + ("" if r.get("signed") else "  (needs `kbos review --sign-off` before a push)"))
+    if r["blocks"]:
+        sys.exit(1)
+
+
 def cmd_log(a):
     from ..memory.reports.daily_log import write_daily_log
     r = write_daily_log(_svc(), a.day if a.day and a.day != "today" else None)
@@ -1437,7 +1593,7 @@ def cmd_connect(a):
             print(f"{a.name} {'on' if a.action == 'on' else 'off'}")
         elif a.action == "test":
             info = asyncio.run(C.test(s, a.name))
-            print(f"{a.name}: {len(info['tools'])} tools, {len(info['resources'])} resources")
+            print(f"{a.name}: " + (info.get("detail") or f"{len(info['tools'])} tools, {len(info['resources'])} resources"))
         elif a.action == "tools":
             info = C.cached(s, a.name) or asyncio.run(C.test(s, a.name))
             for t in C.offered(C.get(s, a.name), info):
@@ -1448,8 +1604,8 @@ def cmd_connect(a):
         elif a.action == "sync":
             from ..connectors.sync import sync
             r = asyncio.run(sync(svc, a.name))
-            got = (f"{r['notebooks']} notebooks · {r['sources']} sources" + (f" ({r['skipped']} over the cap)" if r["skipped"] else "")
-                   if "notebooks" in r else f"{r['resources']} resources · {r['tools']} tool results")
+            got = r.get("got") or (f"{r['notebooks']} notebooks · {r['sources']} sources" + (f" ({r['skipped']} over the cap)" if r["skipped"] else "")
+                                   if "notebooks" in r else f"{r['resources']} resources · {r['tools']} tool results")
             print(f"{a.name}: {got} · {r['updated']} changed" + (f" · errors: {'; '.join(r['errors'])}" if r["errors"] else ""))
         elif a.action == "notebooklm":
             from ..connectors import notebooklm
@@ -1459,6 +1615,18 @@ def cmd_connect(a):
                 sys.exit(f"added notebooklm, but it didn't answer: {r['error']}")
             print(f"notebooklm: {r['tools']} tools ready" + (f" (missing: {', '.join(r['missing'])})" if r["missing"] else "")
                   + ".  Next: kbos connect sync notebooklm  ·  kbos notebook list")
+        elif a.action == "gmail":
+            from ..connectors import gmail
+            cfg = gmail.connect(s, a.account or "personal")
+            info = asyncio.run(C.test(s, gmail.NAME))
+            print(f"gmail: {info['detail']} (read-only).  Next: kbos connect sync gmail  (first run reads "
+                  f"{gmail.opts(cfg)['first_run_days']} days, up to {gmail.opts(cfg)['max_threads']} threads a run)")
+        elif a.action == "claude-code":
+            from ..connectors import claude_code
+            claude_code.connect(s, a.name or "")
+            info = asyncio.run(C.test(s, claude_code.NAME))
+            fine, what, fix = claude_code.retention()
+            print(f"claude-code: {info['detail']}.  Next: kbos connect sync claude-code" + ("" if fine else f"\n! {what}: {fix}"))
         elif a.action == "import":
             from ..connectors.importer import apply, preview
             rows = preview(s)
@@ -2219,6 +2387,44 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("action", choices=["test", "now"], nargs="?", default="test")
     s.set_defaults(fn=cmd_notify)
 
+    s = sub.add_parser("nudges", help="what KBOS said on its own: list | run | do|done|later|less|always <id>")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "run", "do", "done", "later", "less", "always"])
+    s.add_argument("id", nargs="?")
+    s.add_argument("--index", type=int, default=0, help="which action, for do / always")
+    s.add_argument("--all", action="store_true", help="also the ones held for the next digest")
+    s.set_defaults(fn=cmd_nudges)
+
+    s = sub.add_parser("listen", help="a wake word on this PC: say it, then talk (needs kbos[wake])")
+    s.add_argument("--phrase", default="", help="openWakeWord model name or .onnx path (default [voice] wake_phrase)")
+    s.add_argument("--threshold", type=float, default=0.5)
+    s.add_argument("--url", default="", help="KBOS address (default this PC)")
+    s.set_defaults(fn=cmd_listen)
+
+    s = sub.add_parser("voice", help="voice: status | compare <folder> (measure an engine on your recordings)")
+    s.add_argument("action", nargs="?", default="status", choices=["status", "compare"])
+    s.add_argument("folder", nargs="?")
+    s.add_argument("--engine", default="all", help="local | gemini_live | all (default: every engine that may run)")
+    s.set_defaults(fn=cmd_voice)
+
+    s = sub.add_parser("failures", help="the mistake log: list | add | weekly (repeats → proposed rules) | resolve")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "add", "weekly", "resolve"])
+    s.add_argument("--open", action="store_true", help="list: only the ones that aren't a rule yet")
+    s.add_argument("--task", default=""); s.add_argument("--did", default=""); s.add_argument("--should", default="")
+    s.add_argument("--fix", default=""); s.add_argument("--agent", default=""); s.add_argument("--client", default="internal")
+    s.add_argument("--category", default="other", help="wrong-fact | hallucinated-source | ignored-instruction | wrong-tool | "
+                   "unsafe-action | prompt-injection-followed | leaked-data | cost-overrun | incomplete | bad-format | other")
+    s.add_argument("--severity", type=int, default=2, choices=range(1, 6), help="1 cosmetic … 4 money/data/trust damaged, 5 irreversible")
+    s.add_argument("--caught-by", default="you"); s.add_argument("--key", default=""); s.add_argument("--rule", default="")
+    s.set_defaults(fn=cmd_failures)
+
+    s = sub.add_parser("review", help="an AI review of your diff that fails closed (local model by default)")
+    s.add_argument("--staged", action="store_true", help="review what's staged (default: uncommitted changes)")
+    s.add_argument("--range", default="", help="a git range, e.g. main...HEAD")
+    s.add_argument("--push", action="store_true", help="what a push would send (the pre-push hook uses this)")
+    s.add_argument("--sign-off", action="store_true", help="confirm the 4-line checklist for a sensitive change")
+    s.add_argument("--install-hook", action="store_true", help="review every git push first")
+    s.set_defaults(fn=cmd_review)
+
     s = sub.add_parser("log", help="write the Agent Daily Log to your vault now: kbos log [today|YYYY-MM-DD]")
     s.add_argument("day", nargs="?", default="today")
     s.set_defaults(fn=cmd_log)
@@ -2275,9 +2481,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--role", default="member", choices=["member", "viewer"]); s.set_defaults(fn=cmd_people)
 
     s = sub.add_parser("connect", help="connectors: any MCP server as KBOS tools + knowledge "
-                                       "(list|add|remove|on|off|test|tools|sync|import|notebooklm)")
-    s.add_argument("action", choices=["list", "add", "remove", "on", "off", "test", "tools", "sync", "import", "notebooklm"],
-                   nargs="?", default="list")
+                                       "(list|add|remove|on|off|test|tools|sync|import|notebooklm|gmail|claude-code)")
+    s.add_argument("action", choices=["list", "add", "remove", "on", "off", "test", "tools", "sync", "import", "notebooklm",
+                                      "gmail", "claude-code"], nargs="?", default="list")
     s.add_argument("name", nargs="?")
     s.add_argument("--url", help="HTTP (streamable) MCP server URL"); s.add_argument("--command", help="local (stdio) server command")
     s.add_argument("--arg", action="append", help="argument for --command (repeatable)")
@@ -2289,6 +2495,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sync-resources", action="store_true", help="read its resources into your knowledge on every sync")
     s.add_argument("--yes", action="store_true", help="import: actually add them (default: preview only)")
     s.add_argument("--move-secrets", action="store_true", help="import: write secrets found in Claude's config into .env")
+    s.add_argument("--account", help="gmail: a label for the mailbox you sign in to (default personal; repeat for more)")
     s.set_defaults(fn=cmd_connect)
 
     s = sub.add_parser("notebook", help="NotebookLM (after `kbos connect notebooklm`): list | ask <notebook> <question> | "

@@ -260,6 +260,10 @@ def set_status(conn: sqlite3.Connection, claim_id: str, status: str) -> dict | N
     snap = _snapshot(conn, json.loads(c["source_ids"])) or c["snapshot"]
     conn.execute("UPDATE claims SET status=?, snapshot=?, reason=?, updated_at=? WHERE id=?",
                  (status, snap, f"{status} by you", now(), claim_id))
+    if status == "rejected" and c["status"] != "rejected":     # M54: a claim KBOS drew that you turned down
+        from ..procedural import failures
+        failures.safe_record(conn, "build claims from your memories", c["statement"], "", agent="all", category="wrong-fact",
+                             severity=2, ref=f"claim:{claim_id}")
     return list_claims(conn, claim_id=claim_id)[0]
 
 

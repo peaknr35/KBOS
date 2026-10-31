@@ -53,6 +53,9 @@ ENV_FILE = ROOT / ".env"
 ENV_EXAMPLE = ROOT / ".env.example"
 LEGACY_CONFIG_DIRS = (ROOT / "config", ROOT / "factory" / "config")   # where a settings.toml may still sit
 
+# ---- outside KBOS (read, never written) -------------------------------------------------------------------------
+CLAUDE_HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")   # Claude Code: projects/**/*.jsonl, settings.json
+
 
 def settings_file() -> Path:
     """Your settings.toml: the current location, or an older one if that's where it still is (never breaks startup)."""

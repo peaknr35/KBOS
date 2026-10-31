@@ -107,3 +107,68 @@ def policy_flags(settings, answer: str) -> list[str]:
     """Deterministic check on the answer: did it name a competitor it must never recommend?"""
     low = answer.lower()
     return [f"named {c}" for c in settings.assistant.never_recommend if c and re.search(rf"\b{re.escape(c.lower())}\b", low)]
+
+
+# ---------------- login mail is never stored (M54) ----------------
+LOGIN_MAIL = re.compile(
+    r"(?i)(password reset|reset (?:your|the) password|forgot (?:your )?password|change your password|"
+    r"verification code|security code|confirmation code|sign[- ]?in code|log[- ]?in code|login code|"
+    r"one[- ]time (?:pass(?:word|code)|code|pin)|\bOTP\b|passcode|two[- ]factor|2[- ]?step|\b2fa\b|\bmfa\b|"
+    r"authentication code|verify your (?:identity|sign[- ]in|login)|magic link|your code is)")
+MAIL_SOURCES = {"email", "gmail", "imap", "outlook", "mail"}
+
+
+def is_login_mail(subject: str, body: str) -> bool:
+    """Password-reset, 2FA, login-code and magic-link mail: never stored, a stored code is a stolen login."""
+    return bool(LOGIN_MAIL.search(subject or "") or LOGIN_MAIL.search((body or "")[:1500]))
+
+
+def looks_like_mail(source: str, meta: dict | None) -> bool:
+    m = meta or {}
+    return (source or "").lower() in MAIL_SOURCES or ("subject" in m and "from" in m)
+
+
+# ---------------- route by kind of data (M54) ----------------
+CLASSES = ("public", "internal", "client", "restricted")
+
+
+def data_class(svc, items=(), memory_ids=()) -> tuple[str, set[str]]:
+    """What this prompt carries: "client" when any passage comes from a client project or connector, or any recalled
+    memory has a client:<name> scope; else [privacy] default_class. Returns (class, the clients involved)."""
+    p = svc.settings.privacy
+    projects = {x.lower() for x in p.client_projects}
+    connectors = {x.lower() for x in p.client_connectors}
+    clients: set[str] = set()
+    for it in items or ():
+        if it.project and it.project.lower() in projects:
+            clients.add(it.project.lower())
+    doc_ids = [it.document_id for it in items or () if it.document_id]
+    if connectors and doc_ids:
+        q = f"SELECT source FROM documents WHERE id IN ({','.join('?' * len(doc_ids))})"
+        clients |= {r[0].lower() for r in svc.db.conn.execute(q, doc_ids) if (r[0] or "").lower() in connectors}
+    ids = list(memory_ids or ())
+    if ids:
+        q = f"SELECT scope FROM memories WHERE id IN ({','.join('?' * len(ids))}) AND scope LIKE 'client:%'"
+        clients |= {r[0].split(":", 1)[1].lower() for r in svc.db.conn.execute(q, ids)}
+    if clients:
+        return "client", clients
+    return (p.default_class if p.default_class in CLASSES else "restricted"), clients
+
+
+def cloud_ok(svc, klass: str, clients: set[str]) -> bool:
+    """May this prompt go to a cloud model? Client data only when every client involved opted in."""
+    if klass == "restricted":
+        return False
+    if klass == "client":
+        ok = {x.lower() for x in svc.settings.privacy.cloud_ok_clients}
+        return bool(clients) and clients <= ok
+    return True
+
+
+def local_provider(settings) -> str | None:
+    """The local model to use instead: the default if it is local, else the first local one (a real model before the stub)."""
+    provs = settings.providers
+    if settings.models.default in provs and provs[settings.models.default].local:
+        return settings.models.default
+    local = [n for n, c in provs.items() if c.local]
+    return next((n for n in local if provs[n].kind != "stub"), local[0] if local else None)

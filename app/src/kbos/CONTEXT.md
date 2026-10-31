@@ -26,6 +26,9 @@ The Python package: API, CLI, worker, and the services they share. Every entry p
 | `connectors/` | Any MCP server as a connector: tools `<name>_<tool>`, sync into knowledge, import from Claude | config, knowledge, tools |
 | `computer/` | This computer: read-only profile; access levels read/commands/full with approval-gated actions | config, knowledge, memory |
 | `board/` | Shared board: people (+ board-only tokens), cards Inbox → Next → Doing → Waiting → Done; agent-ready + Next → a run; comments revise | runtime, storage |
+| `proactive/` | KBOS speaks up (M47): promises due, work waiting on you, meeting prep, patterns; ranked, capped, quiet hours; home, Telegram, browser | memory, board, notify, calendar, knowledge |
+| `review/` | `kbos review` (M54): an AI review of your diff that fails closed (local model by default), sensitive-path sign-off, the pre-push hook; rules shared with the GitHub check | providers, logging_setup |
+| `voice/` | Talk to KBOS (M48): the versioned task ledger (stale results never spoken, stop ≠ cancel), one turn, local speech, an optional cloud realtime voice (Gemini Live), Telegram voice notes, `kbos listen`, `kbos voice compare` | board, runtime, knowledge, memory, judge, notify |
 | `tools/` | Tool registry + permissions; web, calendar, sandbox, artifacts, export | config, storage |
 | `integrations/` | Notion, WhatsApp, Google | knowledge, tools |
 | `evals/` | Eval runner + graders | services |

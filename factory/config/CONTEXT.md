@@ -15,6 +15,8 @@ Everything that shapes behavior without code: settings, agent personas, tool and
 | `security/rules.yaml` | Static security rules `kbos secure audit` checks (M43) | `security/audit.py` |
 | `council/seats/*.yaml` | Council seats: one business question each (plus the `--ship` review seats, M45) (private named lenses in `data/council/lenses/`) | `runtime/council.py` |
 | `policies/permissions.yaml` | Which tools need approval / use the network | `tools/__init__.py` |
+| `policies/model-routing.yaml`, `policies/model-licenses.csv` | Which kind of data may reach which model; each model's license (M54) | people; `cli/doctor.py` |
+| `review/prompt.md` | The code reviewer's instructions (`kbos review`, the GitHub `ai-review` check) | `review/run.py`, `ops/scripts/ai_review.py` |
 | `policies/retention.yaml` | How long events/conversations are kept | `runtime/maintenance.py` |
 | `wiki/SCHEMA.md` | How the LLM wiki writes pages (sections, links, tone) | `wiki/` (`kbos wiki compile`) |
 | `vocabulary/*.yaml` | Term types (ArchiMate + schema.org), named relations and the glossary shape (versioned) | `vocab/` (`kbos vocab`, import tagging, wiki) |

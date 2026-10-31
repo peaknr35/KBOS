@@ -4,6 +4,67 @@ Newest first. Each entry says what changed for you. To get a newer version safel
 `kbos update` (it backs up first and never touches your `data/`, `.env` or `settings.toml`). Steps for an AI agent
 doing it: [UPDATE-WITH-AI.md](UPDATE-WITH-AI.md).
 
+## Unreleased — Safety nets
+
+- **Mistakes become rules.** When you reject a report, send work back, correct an answer (typed or spoken) or reject
+  a claim, KBOS logs it: what it did, what it should have done, and the fix. A mistake seen twice, or one bad one,
+  becomes a proposed rule you approve on Today, plus a test case that replays the real input. `kbos failures` lists
+  them; `kbos failures add` logs one by hand. The log stays yours and is never shared.
+- **Code review before it ships.** `kbos review` has your local model review your changes for what breaks production
+  (injection, missing checks, data loss, runaway costs), not style. It blocks on anything critical, on a key in the
+  code, and whenever the review couldn't really happen. `kbos review --install-hook` runs it before every push; risky
+  files also need your sign-off. The same check is ready for GitHub pull requests, and CI now scans for keys.
+- **Client data stays on your machine.** List client projects in `[privacy] client_projects`, and anything from them
+  is answered by your local model (or refused if you have none), never a cloud one, unless that client opted in.
+  `[budget] hard_daily_usd` moves chat to local too once you've spent enough for the day.
+- **Licenses checked.** `kbos doctor` lists the models you use whose license you haven't checked yet
+  (`factory/config/policies/model-licenses.csv`).
+- **More keys masked, login mail never kept.** AWS, GitHub, Slack, Google, Hugging Face keys, private keys and
+  passwords in links are masked; password-reset and login-code emails are skipped.
+- For client work: `docs/business/` (what leaves their building, the four buyer questions). Concept:
+  `docs/concepts/safety-nets.md`.
+- **Fixed: questions your notes answer now search them.** "Who is the office manager?" or "What does a callout
+  cost?" used to get a general answer without looking at your notes; now they're searched and cited (general
+  questions like "What is photosynthesis?" still get a general answer).
+- **Fixed: `kbos ask` never shows a blank screen.** If it can't answer, it says why and what to do (for example
+  `ollama pull llama3.2`). A default model with no key falls back to one that works, and a cheap model that's down
+  falls back to your main one, never from a local model to a cloud one when client data is involved.
+
+## Unreleased — Your Gmail and your Claude Code sessions
+
+- **Gmail, read-only.** `kbos connect gmail --account personal` signs you in once (Google asks only for read access),
+  then `kbos connect sync gmail` and every nightly `kbos sync` bring your threads in, one document each. Quoted
+  replies and HTML are cleaned up. Login codes, password resets and 2FA mail are never stored. Later syncs fetch
+  only threads that changed. More mailboxes: run it again with `--account work`.
+- **Claude Code sessions.** `kbos connect claude-code` reads `~/.claude/projects`: what you and Claude said, with tool
+  output cut short. A session is read again only when it changes. Ask "how did we fix the login bug?" months later.
+- **Keep sessions past 30 days.** Claude Code deletes old sessions by default; `kbos doctor` now tells you when to
+  set `cleanupPeriodDays` (KBOS keeps its copy either way). Guides: `docs/connect/gmail.md`,
+  `docs/connect/claude-code-sessions.md`.
+
+## 2026.10.30.14 — Talk to KBOS
+
+- **Speak, and it answers out loud.** **Talk** on the home screen, or **Hands-free** (it starts when you speak; talk
+  over it to interrupt). Send your KBOS bot a Telegram voice note. Or run `kbos listen` for a wake word on your PC.
+- **It keeps up with you.** Ask a question and it answers now. Give it work and agents do it in the background while
+  you keep talking. Say "actually only free ones" and the task is replaced (the old result is never used). "How's it
+  going?" gets the real state; "cancel that" stops the work; "stop" only stops its voice.
+- **Free and private by default.** `pip install "kbos[voice]"` hears and speaks on your PC (faster-whisper, Kokoro);
+  without it the dashboard uses your browser's voice. A voice never approves anything.
+- `kbos voice` (status), `kbos voice compare <folder>` (measure it on your own recordings), and a doctor line.
+
+## 2026.10.30.13 — KBOS speaks up on its own
+
+- **It tells you what matters, without being asked.** One calm line under the greeting on the home screen, with
+  buttons: a promise due today ("I'll send the quote Friday": the date is read from how you wrote it) and again when
+  it slips; an agent waiting on you or done; a decision to review; 30 minutes before a meeting, what your notes say
+  about it (prepared on your local model, ready when the nudge arrives); a theme you keep coming back to.
+- **You set how much.** About 5 a day plus a morning and an evening digest (`[proactive] mode`: few, digests, all).
+  Quiet hours hold everything but a meeting. Urgent ones also reach your Telegram and the browser.
+- **It learns.** "Less of this" lowers that kind until it goes quiet; acting on one raises it. Free local work runs
+  by itself; "Always" stops a low-risk action from asking; anything that spends money always waits for your tap.
+- `kbos nudges` lists them; `kbos doctor` shows the mode and today's count.
+
 ## 2026.10.30.12 — Board cards: a title is enough
 
 - **No more filling in forms for agents.** Tag a card agent-ready and move it to Next with just a title: KBOS drafts

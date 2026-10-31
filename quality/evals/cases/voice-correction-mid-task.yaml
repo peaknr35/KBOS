@@ -1,0 +1,8 @@
+id: voice-correction-mid-task
+area: voice
+description: >
+  A spoken correction while work runs replaces the task (version 2) and stops version 1; a late result from version 1
+  is dropped, never kept or spoken (M48, after the Jarvis coordination paper).
+input: { type: voice, say: ["research the best CRM for a small bakery", "actually only free ones"] }
+expect:
+  equals: { ops: "new,refine", version: 2, status: live, late_v1_kept: false }

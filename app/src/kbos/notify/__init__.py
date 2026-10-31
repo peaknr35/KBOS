@@ -200,6 +200,9 @@ def handle(svc, tg, update: dict) -> str:
     cb = update.get("callback_query")
     if cb:
         answer, _, sig = str(cb.get("data", "")).partition("|")
+        if answer.startswith("nd:"):                   # a button on a nudge (proactive/, M47)
+            from ..proactive import telegram_tap
+            return telegram_tap(svc, tg, cb, answer, sig)
         if answer == "ping" and hmac.compare_digest(sign(svc.settings, TEST_KEY), sig):   # test_message's button
             tg.answer_callback(cb["id"], "KBOS got your tap: buttons work")
             tg.edit_message((cb.get("message") or {}).get("message_id"), "✓ Button test: KBOS got your tap.")
@@ -223,6 +226,9 @@ def handle(svc, tg, update: dict) -> str:
         tg.edit_message(target["message_id"], f"✓ {answer.capitalize()} — {item.get('title', '')[:150]}")
         return f"answered {item['key']}: {answer}"
     msg = update.get("message") or {}
+    if msg.get("voice") or msg.get("audio"):           # a voice note from your own chat (voice/, M48)
+        from ..voice.telegram import voice_note
+        return voice_note(svc, tg, msg)
     text = (msg.get("text") or "").strip()
     reply_to = (msg.get("reply_to_message") or {}).get("message_id")
     if reply_to and text:

@@ -18,6 +18,7 @@ from ..storage.atomic import atomic_write_json
 from .client import ConnectorError, call, discover
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
+NATIVE = ("gmail", "claude-code")   # presets KBOS reads itself (connectors/gmail.py, claude_code.py): no MCP server behind them
 CACHE_TTL = 24 * 3600          # tool lists are refreshed by `kbos connect test`, the worker at start, or after a day
 
 
@@ -90,7 +91,9 @@ def validate(settings: Settings, cfg: ConnectorCfg, *, new: bool = True) -> None
         raise ValueError("a connector name is lowercase letters, digits and dashes, starting with a letter (max 31)")
     if new and any(c.name == cfg.name for c in all_connectors(settings)):
         raise ValueError(f"{cfg.name} already exists")
-    if cfg.transport not in ("stdio", "http") or (cfg.transport == "stdio" and not cfg.command) or (cfg.transport == "http" and not cfg.url):
+    if cfg.preset in NATIVE:
+        pass
+    elif cfg.transport not in ("stdio", "http") or (cfg.transport == "stdio" and not cfg.command) or (cfg.transport == "http" and not cfg.url):
         raise ValueError("give a --command for a local (stdio) server or a --url for an HTTP one")
     if cfg.approval not in ("auto", "all"):
         raise ValueError("approval is auto or all")
@@ -144,7 +147,7 @@ async def test(settings: Settings, name: str) -> dict:
     if why:
         raise ConnectorError(f"{name}: {why}")
     try:
-        found = await discover(cfg)
+        found = {"tools": [], "resources": [], "detail": native(cfg).check(settings, cfg)} if cfg.preset in NATIVE else await discover(cfg)
         info = {**found, "at": time.time(), "error": ""}
     except ConnectorError as exc:
         prev = cached(settings, name) or {"tools": [], "resources": []}
@@ -182,6 +185,23 @@ def status(settings: Settings) -> list[dict]:
                     "sync": bool(c.sync_resources or c.sync_tools or c.preset), "preset": c.preset, "managed": c not in settings.connectors,
                     "needs": [*re.findall(r"\$\{([A-Z0-9_]+)\}", " ".join(c.headers.values())), *c.env_keys]})
     return out
+
+
+def native(cfg: ConnectorCfg):
+    """The module behind a native preset: check(settings, cfg) -> str and async sync(svc, name) -> dict."""
+    from importlib import import_module
+    return import_module(f".{cfg.preset.replace('-', '_')}", __name__)
+
+
+def watermark(conn, source: str, key: str) -> str | None:
+    """Where a native connector got to last time (ingest_state), so a sync only fetches what's new."""
+    r = conn.execute("SELECT watermark FROM ingest_state WHERE source=? AND key=?", (source, key)).fetchone()
+    return r[0] if r else None
+
+
+def set_watermark(conn, source: str, key: str, value: str) -> None:
+    conn.execute("INSERT INTO ingest_state (source, key, watermark) VALUES (?,?,?) "
+                 "ON CONFLICT(source, key) DO UPDATE SET watermark=excluded.watermark", (source, key, value))
 
 
 def tool_name(connector: str, tool: str) -> str:

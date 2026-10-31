@@ -1,0 +1,8 @@
+id: voice-no-false-done
+area: voice
+description: >
+  Asked how it's going while the work still runs, it says the work's real state and never claims it's done or ready (M48).
+input: { type: voice, say: ["research the best CRM for a small bakery", "how's it going?"] }
+expect:
+  equals: { ops: "new,status", ready: 0 }
+  not_contains: ["Ready for you", "done"]

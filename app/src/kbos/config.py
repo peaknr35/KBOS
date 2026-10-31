@@ -32,6 +32,11 @@ class ServerCfg(BaseModel):
 class PrivacyCfg(BaseModel):
     level: str = "hybrid"
     mask_pii: str = "off"            # off | cloud | all: emails, phones, IBANs, cards, IDs become placeholders before a cloud (all: any) model
+    # M54: route by kind of data. client and restricted data only ever reach a local model (unless the client opted in).
+    default_class: str = "internal"  # what unlabeled data counts as: public | internal | client | restricted
+    client_projects: list[str] = Field(default_factory=list)     # project names whose documents are client data
+    client_connectors: list[str] = Field(default_factory=list)   # connector names whose data is client data
+    cloud_ok_clients: list[str] = Field(default_factory=list)    # clients who signed the disclosure and opted in to cloud
 
 
 class PathsCfg(BaseModel):
@@ -157,6 +162,8 @@ class JudgeCfg(BaseModel):
     evidence_filter: bool = True       # drop irrelevant / injected passages before the LLM sees them
     citation_check: bool = True        # verifier: does each cited passage support its claim?
     intent_routing: bool = True        # does this request need the web / a deep research run?
+    interrupt: bool = True             # proactive: is a nudge worth saying now, or in the next digest?
+    voice_ops: bool = True             # voice: what does this utterance do to the tasks in flight?
 
 
 class WikiCfg(BaseModel):
@@ -198,10 +205,13 @@ class ConnectorCfg(BaseModel):
     sync_tools: list[dict] = Field(default_factory=list)      # [{"tool": "open_deals", "args": {}, "title": "Open deals"}]
     tools: list[str] = Field(default_factory=list)            # allowlist: only these become worker tools (empty = all)
     read_only: list[str] = Field(default_factory=list)        # treat as read-only although the server doesn't say so (you vouch)
-    preset: str = ""                     # "notebooklm": synced by connectors/notebooklm.py (walks notebooks → sources)
+    preset: str = ""                     # "notebooklm" | "gmail" | "claude-code": synced by connectors/<preset>.py
+    options: dict[str, Any] = Field(default_factory=dict)     # preset settings, e.g. gmail {"accounts": ["personal"]} (never a secret)
 
     @property
     def is_local(self) -> bool:
+        if self.preset == "gmail":       # always on the network, whatever `local` says (privacy 'local' turns it off)
+            return False
         return self.transport == "stdio" if self.local is None else self.local
 
 
@@ -233,6 +243,15 @@ class BudgetCfg(BaseModel):
     """Daily cap on background model use (budget.py): runs, board cards, wiki build, sleep. 0 = no cap."""
     daily_usd: float = 0.0
     daily_tokens: int = 0
+    hard_daily_usd: float = 0.0      # M54: past this, paid calls stop for chat too (they fall back to a local model). 0 = off
+
+
+class ReviewCfg(BaseModel):
+    """`kbos review` (review/, M54): an AI review of your diff that fails closed. Local by default: free and private."""
+    provider: str = "ollama"
+    model: str = ""                  # "" = the provider's default model
+    max_diff_chars: int = 60000      # bigger diffs block: split them (big AI-written changes are where debt hides)
+    timeout_s: int = 600
 
 
 class ComputerCfg(BaseModel):
@@ -355,6 +374,38 @@ class NotifyCfg(BaseModel):
     finished: bool = True              # also tell me when a team, loop or run finishes
 
 
+class ProactiveCfg(BaseModel):
+    """KBOS speaks up on its own (proactive/, M47): promises coming due, work waiting on you, meeting prep, patterns."""
+    on: bool = True
+    mode: str = "few"                   # few = at most max_per_day between digests · digests = only urgent ones between · all
+    max_per_day: int = 5
+    morning: str = "08:00"              # digests: what waited, bundled; "" = no digest at that time
+    evening: str = "18:00"
+    lead_min: int = 30                  # meeting prep this many minutes before an event
+    act: str = "local"                  # local = free local work (meeting prep) runs by itself; ask = everything waits for a tap
+    route: str = "urgent_out"           # urgent_out = home always, urgent also Telegram + browser · everywhere · per_kind
+    channels: dict[str, list[str]] = Field(default_factory=dict)   # per_kind: {"promise": ["home", "telegram"], ...}
+    expire_days: int = 7                # an unanswered nudge goes quiet after this
+
+
+class VoiceCfg(BaseModel):
+    """Talk to KBOS (voice/, M48): local speech by default, the task ledger, Telegram voice notes and a wake word."""
+    on: bool = True
+    engine: str = "local"               # local = faster-whisper + Kokoro on this PC · gemini_live = cloud realtime (voice/live.py)
+    stt_model: str = "small"            # faster-whisper size: tiny | base | small | medium (bigger = better, slower)
+    tts_voice: str = "af_heart"         # a Kokoro voice id (an original voice, never a copied one)
+    language: str = "en"
+    keep_audio: bool = False            # store what you said as audio files (off: only the transcript is kept)
+    speak_max_chars: int = 700          # longer answers are spoken up to here; the screen shows all of it
+    telegram: bool = True               # accept voice notes from your own Telegram chat
+    nudges_aloud: bool = False          # also send urgent nudges (M47) as voice notes
+    wake_phrase: str = "hey_jarvis"     # kbos listen: an openWakeWord model name or a path to your own .onnx
+    live_model: str = "gemini-3.8-live" # gemini_live: the Live API model (ai.google.dev/gemini-api/docs/models)
+    live_key_env: str = "GEMINI_API_KEY"  # gemini_live: the .env name of your key (never stored anywhere else)
+    live_voice: str = ""                # gemini_live: a prebuilt voice name; "" = the model's default
+    live_max_minutes: int = 10          # gemini_live: one session ends after this (or sooner when the budget runs low)
+
+
 class Settings(BaseModel):
     _source: Path | None = PrivateAttr(default=None)   # the settings.toml these came from (None: example, tests, demos)
     server: ServerCfg = Field(default_factory=ServerCfg)
@@ -387,8 +438,11 @@ class Settings(BaseModel):
     daily_log: DailyLogCfg = Field(default_factory=DailyLogCfg)
     remote: RemoteCfg = Field(default_factory=RemoteCfg)
     notify: NotifyCfg = Field(default_factory=NotifyCfg)
+    proactive: ProactiveCfg = Field(default_factory=ProactiveCfg)
+    voice: VoiceCfg = Field(default_factory=VoiceCfg)
     computer: ComputerCfg = Field(default_factory=ComputerCfg)
     budget: BudgetCfg = Field(default_factory=BudgetCfg)
+    review: ReviewCfg = Field(default_factory=ReviewCfg)
     cache: CacheCfg = Field(default_factory=CacheCfg)
     assistant: AssistantCfg = Field(default_factory=AssistantCfg)
     observability: ObservabilityCfg = Field(default_factory=ObservabilityCfg)
@@ -430,11 +484,14 @@ class Settings(BaseModel):
     def teams_dir(self) -> Path:
         return self.data_dir / "teams"          # your own team templates and schedules (override shipped ones by key)
 
-    def provider_allowed(self, name: str) -> bool:
+    def provider_allowed(self, name: str, data_class: str = "internal") -> bool:
+        """Privacy level first, then the kind of data (M54): client and restricted data reach local models only."""
         cfg = self.providers.get(name)
         if cfg is None:
             return False
-        return cfg.local or self.privacy.level != "local"
+        if cfg.local:
+            return True
+        return self.privacy.level != "local" and data_class not in ("client", "restricted")
 
     @property
     def web_allowed(self) -> bool:

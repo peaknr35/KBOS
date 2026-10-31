@@ -89,3 +89,61 @@ async def test_chat_explicit_provider_never_falls_back(tmp_path, monkeypatch):
     svc, _ = _svc(tmp_path, monkeypatch)
     events = [ev async for ev in answer_stream(svc, "Which database for Atlas?", provider="openai")]
     assert events[-1]["type"] == "error" and "quota" in events[-1]["message"]
+
+
+# ---------------- audit 2026-10-31: a missing key or a dead cheap model never ends in a blank answer ----------------
+
+def _ask_events(svc, q, **kw):
+    import asyncio
+
+    from kbos.knowledge.answer import answer_stream
+
+    async def go():
+        return [e async for e in answer_stream(svc, q, use_web=False, notes="always", **kw)]
+    return asyncio.run(go())
+
+
+def test_a_default_without_its_key_falls_back(tmp_path):
+    from kbos.services import Services
+    from tests.conftest import make_settings
+    s = make_settings(tmp_path, privacy={"level": "hybrid"})
+    s.models.default, s.models.fallback = "anthropic", ["stub"]      # a fresh install: Anthropic, no key yet
+    svc = Services(s, db_path=tmp_path / "k.sqlite")
+    svc.knowledge.ingest_text("Atlas", "# Atlas\n\nWe picked Postgres for the ledger.")
+    evs = _ask_events(svc, "What did we pick for the Atlas ledger?")
+    assert any("isn't set up" in e.get("message", "") for e in evs) and evs[-1]["type"] == "done"
+    assert _ask_events(svc, "What did we pick?", provider="anthropic")[-1]["type"] == "error"   # you chose it: no switch
+
+
+def test_a_dead_cheap_model_goes_back_to_the_main_one(tmp_path, monkeypatch):
+    from kbos.knowledge import router
+    from kbos.services import Services
+    from tests.conftest import make_settings
+    svc = Services(make_settings(tmp_path), db_path=tmp_path / "k.sqlite")
+    svc.knowledge.ingest_text("Atlas", "# Atlas\n\nWe picked Postgres for the ledger.")
+    real = router.route
+
+    def cheap(*a, **k):
+        r = real(*a, **k)
+        r.cheap, r.provider, r.model = True, "ollama", "qwen-tiny"     # Ollama isn't reachable in tests
+        return r
+    monkeypatch.setattr(router, "route", cheap)
+    evs = _ask_events(svc, "What did we pick for the Atlas ledger?")
+    assert evs[-1]["type"] == "done" and evs[-1]["usage"]["provider"] == "stub"
+
+
+def test_kbos_ask_never_prints_a_blank_screen(tmp_path, monkeypatch):
+    import argparse
+
+    import pytest as _pytest
+
+    from kbos.cli import main as cli
+    from kbos.services import Services
+    from tests.conftest import make_settings
+    s = make_settings(tmp_path)
+    s.models.default = "anthropic"
+    s.providers = {k: v for k, v in s.providers.items() if k in ("anthropic",)}
+    monkeypatch.setattr(cli, "_svc", lambda: Services(s, db_path=tmp_path / "k.sqlite"))
+    with _pytest.raises(SystemExit) as out:
+        cli.cmd_ask(argparse.Namespace(question="anything", provider=None, no_web=True))   # not main(): no logging setup
+    assert "Couldn't answer" in str(out.value) and "kbos doctor" in str(out.value)

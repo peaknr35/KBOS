@@ -1,12 +1,13 @@
 """Connected data becomes knowledge: a connector's resources and chosen read-only tools are saved as documents
 (source "connector:<name>", project <name>), so search, the wiki, board context and sleep see your business systems.
+Native presets (gmail, claude-code) and notebooklm sync through their own modules.
 Unchanged content is skipped by ingest_text's own hash check, so a re-sync is cheap."""
 
 from __future__ import annotations
 
 import json
 
-from . import blocked, cached, get, offered
+from . import NATIVE, blocked, cached, get, native, offered
 from .client import ConnectorError, call, read_resources
 
 
@@ -30,6 +31,8 @@ async def sync(svc, name: str) -> dict:
     if cfg.preset == "notebooklm":                 # walks notebooks → sources instead of fixed sync_tools
         from .notebooklm import sync as notebooklm_sync
         return await notebooklm_sync(svc, name)
+    if cfg.preset in NATIVE:                      # gmail, claude-code: KBOS reads them itself, with their own watermarks
+        return await native(cfg).sync(svc, name)
     why = blocked(s, cfg)
     if why:
         raise ConnectorError(f"{name}: {why}")

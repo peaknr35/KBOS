@@ -17,6 +17,7 @@ other screen opens as a glass drawer over the dimmed brain. Nav = the icon rail 
 |---|---|
 | `src/store/*.ts` | zustand stores. **Streams run inside stores**, so they keep going when you change screens. `chat`, `research`, `compare` persist to sessionStorage (survive reloads); `settings` to localStorage; `keys` only if "remember" is on |
 | `src/store/research.ts` | durable-run subscriptions with `Last-Event-ID` reconnect; live (stateless) sessions |
+| `src/lib/liveVoice.ts` | the cloud realtime voice's audio plumbing: mic → PCM 16 kHz over `/api/voice/live`, PCM 24 kHz playback, receipt after it played |
 | `src/lib/sse.ts` | SSE-over-fetch parser (POST + headers, which EventSource can't do) |
 | `src/lib/crypto.ts` | AES-GCM/PBKDF2 key-bundle export/import |
 | `src/lib/types.ts` | TS mirrors of `factory/contracts/*.schema.json` |

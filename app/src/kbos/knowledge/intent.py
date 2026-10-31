@@ -5,7 +5,8 @@
            something that isn't yours              labelled as not from your notes (one click searches them)
     mine   your notes, projects, files, decisions,
            "where is", follow-ups to such answers  → grounded in your notes with sources
-    maybe  anything else                           → a quick search: your notes only if they clearly cover it, else learn
+    maybe  anything else, and a "what/who/when" fact → a quick search: your notes only if they clearly cover it, else learn
+           question whose words your notes share
 
 Mentions of your own things (my, our, notes, files, a project's name, "where is") always search.
 `notes` overrides it: "always" (the "Search my notes" button) or "never".
@@ -34,6 +35,11 @@ MINE = re.compile(
     r"remember|recall|decid(ed|e|ing)|decision|meeting|deadline|todo|to-do|handoff|"
     r"contacts?|clients?|customers?|invoices?|accounts?|address|phone|email|colleague|boss|team|budget|schedule|"
     r"where (is|are|did|was)|which (file|doc|note|folder|project)|find (me|my|the)|look (in|up|for)|search)\b", re.I)
+# asking to be taught, not asking a fact: these stay general even when a note shares a word
+TEACH = re.compile(r"^\s*(explain|define|teach me|tell me about|difference between|compare|can you explain|"
+                   r"i (want|wanna|would like)( to)? (learn|understand)|help me (learn|understand))\b", re.I)
+QWORDS = {"what", "whats", "who", "whom", "whose", "when", "where", "why", "how", "does", "did", "was", "were", "are",
+          "can", "could", "would", "should", "much", "many", "there", "that", "this", "about", "your"}
 FOLLOW_UP = re.compile(r"^\s*(and|also|what about|how about|the (first|second|third|last|other)|that|those|it|this|more|why|"
                        r"go on|continue|expand|elaborate|summari[sz]e)\b", re.I)
 
@@ -64,6 +70,27 @@ def _project_words(svc) -> set[str]:
     return words
 
 
+def _library_covers(svc, question: str) -> bool:
+    """One quick full-text look (audit 2026-10-31): does a passage share most of the question's distinctive words?
+    "What does a weekday callout cost?" against a price list → yes; "What is photosynthesis?" against plumbing notes → no.
+    A yes only sends the question down the normal search; weak evidence still falls back to a general answer."""
+    words = sorted(_tokens(question) - QWORDS)
+    if not words:
+        return False
+    match = " OR ".join('"' + w.replace('"', "") + '"' for w in words[:8])
+    try:
+        rows = svc.db.conn.execute("SELECT title, text FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT 3",
+                                   (match,)).fetchall()
+    except Exception:  # noqa: BLE001 - no index yet, or a malformed expression: behave as before
+        return False
+    need = 1 if len(words) == 1 else max(2, (len(words) + 1) // 2)
+    for title, text in rows:
+        body = f"{title} {text}".lower()
+        if sum(w[:5] in body for w in words) >= need:     # a 5-letter stem: "callouts"/"callout", "hours"/"hour"
+            return True
+    return False
+
+
 def classify(svc, question: str, history: list[dict] | None = None, notes: str = "auto",
              judged: str | None = None) -> tuple[str, str]:
     """(mode, why) — mode is chat | learn | mine. judged: the judge's intent label when it's on (a hint, not a rule)."""
@@ -83,6 +110,8 @@ def classify(svc, question: str, history: list[dict] | None = None, notes: str =
     if chatty or judged == "conversation":
         return "chat", "just talking"
     if LEARN.search(q):
+        if not TEACH.search(q) and _library_covers(svc, q):   # "who is the office manager?" is in your notes: look
+            return "maybe", "your notes mention this: they're used if they clearly answer it"
         return "learn", "a general question, not about your own things"
     if judged == "own_notes":
         return "mine", "the judge says your notes can answer it"

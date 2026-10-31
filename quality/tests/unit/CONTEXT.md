@@ -25,6 +25,7 @@
 | `test_verifier_logic.py` | verifier reasoning check: logic/causal fail, assumptions pass and are written into the report |
 | `test_delegatable.py` | `schemas.delegatable`: bare specs bounce with what's missing, drafted specs pass, `done_when`/`rubrics` round-trip |
 | `test_rubrics.py` | `runtime/rubrics.py`: shipped rubrics load with output contracts, verifier block, `grade` |
+| `test_native_connectors.py` | `connectors/gmail.py` (mocked Gmail API: quotes/HTML stripped, login mail skipped + removed, historyId/account watermarks, privacy local) and `claude_code.py` (sample jsonl: trimming, re-read only on change, retention hint) |
 | `test_connectors.py` | `connectors/` against a real stdio server (`fake_mcp_server.py`): discovery + approval flags, calls, env keys, gates, sync, Claude import without secrets |
 | `test_computer.py` | `computer/`: profile skips private places, scan, suggest, access levels, command allow/deny, files stay inside synced folders, owner-only API |
 | `test_memory_trust.py` | claims need your voice (and vouching promotes), board results low trust, matched-only Hebbian, abstained answers wire nothing, decay/prune, inverted index, scopes, non-English admission |
@@ -73,6 +74,8 @@
 | `test_snapshot.py` | `api/snapshot.py`: exact while fast, background refresh once slow, survives a restart |
 | `test_prompt_cache.py` | M50: the stable prefix leads and is cached for Anthropic, cached tokens read for both wire formats, cost with and without cached rates |
 | `test_scoreboard.py` | M50: pass rate per $, output tokens per task, unpriced models never look free, recommendations, `models use` |
+| `test_proactive.py` | M47: the date reader; promises due then slipping; never twice; cap, modes, digests, quiet hours; less of this; tiers; local-only prep; signed Telegram buttons |
+| `test_voice.py` | M48: ledger rules and checks, stale versions dropped, stop ≠ cancel, no voice approvals, the API, Telegram voice notes, the wake segmenter, compare |
 | `test_architecture.py` | M53: parts and import links, reasons only from ADRs/milestones, the map flags the unexplained |
 | `test_small_models.py` | M52: the decision log and its outcomes, no secrets, promotion only with enough labels and a clear win, the prompt-group gate |
 | `test_codemode.py` | M51: find_tools by need, catalogs not pasted into prompts, the gateway's refusals, a script returns only its prints + evidence |

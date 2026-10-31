@@ -216,6 +216,13 @@ class Memory:
                 conn.execute("UPDATE memories SET status='superseded', updated_at=? WHERE id=?", (ts, supersedes))
                 conn.execute("DELETE FROM memories_fts WHERE id=?", (supersedes,))
                 conn.execute("INSERT OR IGNORE INTO memory_sources VALUES (?,?,?,?,?)", (mid, "memory", supersedes, "supersedes", ts))
+        if cand.kind == "commitment":               # a promise: when is it due? (proactive nudges it, M47)
+            from ...proactive.dates import due_date
+            if due := due_date(cand.content):
+                try:
+                    conn.execute("UPDATE memories SET due_on=? WHERE id=?", (due.isoformat(), mid))
+                except Exception:  # noqa: BLE001 - database from before migration 0029
+                    pass
         activity(conn, "memory", f"{status}: [{cand.kind}] {cand.content[:120]}", {"memory_id": mid, "kind": cand.kind, "status": status})
         return Decision("accept", mid, cand.kind, cand.content, supersedes=supersedes)
 

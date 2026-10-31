@@ -6,6 +6,9 @@ Plain-language explanations for people; each links to the code folder whose `CON
 |---|---|---|
 | [computer.md](computer.md) | what KBOS learns about this computer and the three access levels (read, commands, full) with their hard limits | `app/src/kbos/computer/` |
 | [board.md](board.md) | the shared board: people and agents on one list, agent-ready + Next, comments revise, capture, board tokens | `app/src/kbos/board/` |
+| [proactive.md](proactive.md) | KBOS speaks up on its own: what it says, how much and where, what it does by itself, how it learns | `app/src/kbos/proactive/` |
+| [safety-nets.md](safety-nets.md) | the mistake log and rules from repeats, `kbos review` that fails closed, client data stays local, model licenses | `app/src/kbos/memory/procedural/failures.py`, `review/`, `privacy.py` |
+| [voice.md](voice.md) | talk to KBOS: three ways in, what you can say, how the task ledger decides, setup | `app/src/kbos/voice/` |
 | [second-brain.md](second-brain.md) | context layer vs graveyard, start from pain, the layer ladder, scope and verify (dispatch gate, rubrics, revise) | `factory/rubrics/`, `app/src/kbos/runtime/` |
 | [knowledge.md](knowledge.md) | importing files, smart import, projects, collections, cited answers | `app/src/kbos/knowledge/` |
 | [memory.md](memory.md) | the five kinds of memory, the loop, admission, provenance, recall (and abstaining), learning from outcomes | `app/src/kbos/memory/` |

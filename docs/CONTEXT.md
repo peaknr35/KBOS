@@ -6,6 +6,7 @@
 | `START-HERE.md` | what KBOS is, the 5-minute path, where to go next (humans and agents) |
 | `setup.md` | install, guided `kbos install`, where settings live, Docker, manual setup |
 | `connect/` | plug KBOS into Claude Code/Desktop, Cursor, Windsurf, Codex, OpenAI-style apps, your own code |
+| `business/` | working with clients: what leaves their building (sign before setup), the four buyer questions |
 | `concepts/` | how knowledge, memory, trust and claims, the brain, the wiki and research work |
 | `operations/` | sync and nightly jobs, backups, Telegram storage, troubleshooting |
 

@@ -253,6 +253,16 @@ async def consolidate(svc, use_llm: bool | None = None) -> dict:
             owner_model.reflect(svc)
         except sqlite3.OperationalError:               # database from before migration 0023/0024
             pass
+        try:                                           # M54: mistakes seen twice (or one bad one) become proposed rules
+            from ..procedural import failures
+            made = failures.promote(svc)
+            if made and insight(conn, "rules", f"{len(made)} repeat mistake{'s' if len(made) > 1 else ''} ready to become rules",
+                                "From the mistake log: " + "; ".join(f"{m['rule_id']} ({m['seen']}x)" for m in made)
+                                + ". Approve the proposed lessons on Today; the draft eval cases are in data/rules/.",
+                                [], "rules-" + "-".join(m["rule_id"] for m in made)):
+                insights += 1
+        except sqlite3.OperationalError:               # database from before migration 0031
+            pass
         job.progress(4, current="themes + stale threads + due decisions + board", force=True)
         took("insights")
 

@@ -1,0 +1,15 @@
+id: nudge-promise-due
+area: proactive
+description: >
+  A promise with a date in it ("tomorrow") is said once on its day, and once more, marked urgent, when it slips;
+  a second pass a few minutes later says nothing new (M47).
+input: { type: nudge, promise: "I'll send Northwind the revised quote tomorrow", days_later: 1 }
+expect:
+  equals: { said: 1, repeat: 0, urgent: false }
+  contains: ["Due today", "Northwind"]
+variants:
+  - name: slipping
+    input: { promise: "I'll send Northwind the revised quote tomorrow", days_later: 3 }
+    expect:
+      equals: { said: 1, repeat: 0, urgent: true }
+      contains: ["Slipping (2 days late)"]

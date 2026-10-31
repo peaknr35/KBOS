@@ -13,12 +13,23 @@ files with sources**, **remembers what matters about you**, **researches big que
 - **Memory with provenance**: preferences, facts, decisions and commitments, each with its source and a trust level.
   Corrections keep history; independent sources become **claims** you approve and can roll back. `kbos today` briefs your day.
 - **A brain that learns**: while idle, sleep links related memories, spots duplicates and themes, and surfaces insights.
+  Finished work becomes experience the next task sees; lessons need evidence, and your mistakes become rules you approve.
+- **It speaks up, and you can talk to it**: one calm line on the home screen when a promise is due, an agent needs you
+  or a meeting is close. Talk to it hands-free, by Telegram voice note or a wake word (`kbos listen`), free and local by default.
 - **LLM wiki**: KBOS compiles your sources into linked Markdown pages per project (Karpathy's "LLM wiki" idea).
-- **Research crew**: a director turns a goal into a plan you approve; up to four workers research in parallel; a writer
-  reports; a verifier checks every citation. Anything that changes the outside world waits for your OK.
-- **Any model**: Claude, GPT, Gemini, Kimi, Grok with your own key, or fully local with Ollama. Compare them side by side.
+- **Research crew and a shared board**: a director turns a goal into a plan you approve; workers research in parallel;
+  a verifier checks every citation. Put a card on the board with just a title and an agent drafts the rest and starts.
+  Teams, a council of advisor seats, Context Lab and unknowns turn questions into decisions. Anything that changes
+  the outside world waits for your OK.
+- **Build with it**: `kbos spec` turns an idea into a spec, plan and tasks; `kbos secure audit` checks a folder for
+  leaked keys and unsafe code; `kbos review` reviews your changes before you push.
+- **Any model**: Claude, GPT, Gemini, Kimi, Grok with your own key, or fully local with Ollama. Compare them side by
+  side; prompt caching and a value scoreboard keep costs down. Client projects can be kept on your local model only.
 - **Connect anything**: MCP for Claude Code, Claude Desktop, Cursor, Windsurf, VS Code, Codex; an OpenAI-compatible
-  `/v1` endpoint for any chat app; REST, a TypeScript client and an Obsidian plugin.
+  `/v1` endpoint for any chat app; REST, a TypeScript client and an Obsidian plugin. Read-only Gmail, your Claude Code
+  sessions and NotebookLM come in as sources.
+- **On your phone**: Pocket, a phone view you open by scanning a QR code (`kbos remote qr`); capture notes or share
+  links from any app; alerts by Telegram.
 
 ## What it looks like
 Screenshots from a demo library of made-up notes (a bakery and a dental clinic).
@@ -48,6 +59,8 @@ Needs Python 3.11+ and Node.js 20+ (for the dashboard). Details and Docker: [doc
 | Claude Code | `claude mcp add kbos --scope user -- "<KBOS>/.venv/Scripts/kbos.exe" mcp` |
 | Claude Desktop, Cursor, Windsurf, VS Code, Codex, Gemini CLI | add the MCP server `kbos.exe mcp` to the tool's config |
 | Any OpenAI-style app or SDK | base URL `http://127.0.0.1:8787/v1`, API key = your `KBOS_API_TOKEN` |
+| Your phone | `kbos remote qr`, then scan it ([docs/connect/phone.md](docs/connect/phone.md)) |
+| Gmail, Claude Code sessions | `kbos connect gmail`, `kbos connect claude-code` ([connectors](docs/connect/connectors.md)) |
 
 Step-by-step pages: [docs/connect/](docs/connect/CONTEXT.md).
 
@@ -55,7 +68,7 @@ Step-by-step pages: [docs/connect/](docs/connect/CONTEXT.md).
 | Start with | |
 |---|---|
 | [docs/START-HERE.md](docs/START-HERE.md) | what KBOS is and the 5-minute path |
-| [docs/concepts/](docs/concepts/CONTEXT.md) | knowledge, memory, trust and claims, the brain, the wiki, research |
+| [docs/concepts/](docs/concepts/CONTEXT.md) | knowledge, memory, trust and claims, the brain, the wiki, research, the board, voice, nudges, safety nets |
 | [docs/operations/](docs/operations/CONTEXT.md) | sync, backups, troubleshooting, [updating](docs/operations/updating.md) (`kbos update --check`) |
 | [CHANGELOG.md](CHANGELOG.md) | what's new in each version |
 | [CLAUDE.md](CLAUDE.md) | the map for developers and coding agents |

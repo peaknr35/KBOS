@@ -1,0 +1,10 @@
+model,version_or_tag,provider_or_origin,license_name,license_url,date_checked,commercial_use_ok,attribution_or_name_display_required,user_or_revenue_threshold,use_restrictions_aup,output_use_restrictions,where_it_runs,data_classes_allowed,customer_answer_if_asked,owner_signoff
+claude-opus-5-5,VERIFY,anthropic: VERIFY,VERIFY (read the license or terms for this exact model),VERIFY,YYYY-MM-DD,VERIFY,VERIFY,VERIFY,VERIFY,VERIFY,cloud API,"public,internal",VERIFY,
+claude-sonnet-5-5,VERIFY,anthropic: VERIFY,VERIFY (read the license or terms for this exact model),VERIFY,YYYY-MM-DD,VERIFY,VERIFY,VERIFY,VERIFY,VERIFY,cloud API,"public,internal",VERIFY,
+claude-haiku-5-5,VERIFY,anthropic: VERIFY,VERIFY (read the license or terms for this exact model),VERIFY,YYYY-MM-DD,VERIFY,VERIFY,VERIFY,VERIFY,VERIFY,cloud API,"public,internal",VERIFY,
+gpt-5.5,VERIFY,openai: VERIFY,VERIFY (read the license or terms for this exact model),VERIFY,YYYY-MM-DD,VERIFY,VERIFY,VERIFY,VERIFY,VERIFY,cloud API,"public,internal",VERIFY,
+kimi-k2.6,VERIFY,kimi: VERIFY,VERIFY (read the license or terms for this exact model),VERIFY,YYYY-MM-DD,VERIFY,VERIFY,VERIFY,VERIFY,VERIFY,cloud API,"public,internal",VERIFY,
+gemini-3-flash-preview,VERIFY,gemini: VERIFY,VERIFY (read the license or terms for this exact model),VERIFY,YYYY-MM-DD,VERIFY,VERIFY,VERIFY,VERIFY,VERIFY,cloud API,"public,internal",VERIFY,
+grok-4.5,VERIFY,grok: VERIFY,VERIFY (read the license or terms for this exact model),VERIFY,YYYY-MM-DD,VERIFY,VERIFY,VERIFY,VERIFY,VERIFY,cloud API,"public,internal",VERIFY,
+llama3.2,VERIFY,ollama: VERIFY,VERIFY (read the license or terms for this exact model),VERIFY,YYYY-MM-DD,VERIFY,VERIFY,VERIFY,VERIFY,VERIFY,local Ollama,"public,internal,client,restricted",VERIFY,
+llama3.1,VERIFY,ollama: VERIFY,VERIFY (read the license or terms for this exact model),VERIFY,YYYY-MM-DD,VERIFY,VERIFY,VERIFY,VERIFY,VERIFY,local Ollama,"public,internal,client,restricted",VERIFY,

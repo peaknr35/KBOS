@@ -147,14 +147,23 @@ def apply(settings: Settings, names: list[str] | None = None, move_secrets: bool
     return added
 
 
-def _write_env(values: dict[str, str]) -> None:
-    """Append KEY=value lines for keys .env doesn't have yet. Values are never printed or logged."""
+def _write_env(values: dict[str, str], note: str = "imported from Claude MCP configs (kbos connect import)",
+               replace: bool = False) -> None:
+    """Append KEY=value lines for keys .env doesn't have yet (replace=True: overwrite those it has). Values are never
+    printed or logged."""
     existing = ENV_FILE.read_text(encoding="utf-8") if ENV_FILE.exists() else ""
     have = {ln.split("=", 1)[0].strip() for ln in existing.splitlines() if "=" in ln and not ln.lstrip().startswith("#")}
+    if replace and have & values.keys():
+        existing = "".join(ln for ln in existing.splitlines(keepends=True)
+                           if ln.lstrip().startswith("#") or ln.split("=", 1)[0].strip() not in values)
+        have -= values.keys()
     lines = [f"{k}={v}" for k, v in values.items() if k not in have]
-    if lines:   # read + atomic rewrite: existing keys are untouched, and a crash never leaves half a .env
+    if lines:   # read + atomic rewrite: other keys are untouched, and a crash never leaves half a .env
         from ..storage.atomic import atomic_write_text
         atomic_write_text(ENV_FILE, existing + ("" if existing.endswith("\n") or not existing else "\n")
-                          + "# imported from Claude MCP configs (kbos connect import)\n" + "\n".join(lines) + "\n")
+                          + f"# {note}\n" + "\n".join(lines) + "\n")
         for k, v in values.items():
-            os.environ.setdefault(k, v)
+            if replace:
+                os.environ[k] = v
+            else:
+                os.environ.setdefault(k, v)

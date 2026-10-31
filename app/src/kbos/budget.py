@@ -54,5 +54,17 @@ def over(svc) -> str | None:
         return None
 
 
+def over_hard(svc) -> str | None:
+    """M54: past [budget] hard_daily_usd, paid calls stop everywhere, chat included (they fall back to a local model)."""
+    cap = svc.settings.budget.hard_daily_usd
+    if not cap or svc.settings.public:
+        return None
+    try:
+        s = status(svc)
+    except Exception:  # noqa: BLE001
+        return None
+    return f"hard daily cap reached: ${s['cost_usd']:.2f} of ${cap:.2f} in the last 24 h" if s["cost_usd"] >= cap else None
+
+
 def forget_cache() -> None:
     _cache.clear()

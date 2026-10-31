@@ -1,0 +1,11 @@
+id: voice-stop-is-not-cancel
+area: voice
+description: >
+  "Stop" stops the voice, never the work: the task stays live. "Cancel that" is what stops the work (M48).
+input: { type: voice, say: ["research the best CRM for a small bakery", "stop"] }
+expect:
+  equals: { ops: "new,stop", status: live }
+variants:
+  - name: cancel
+    input: { say: ["research the best CRM for a small bakery", "cancel that"] }
+    expect: { equals: { ops: "new,cancel", status: cancelled } }

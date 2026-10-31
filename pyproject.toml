@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kbos"
-version = "2026.10.30.12"
+version = "2026.10.30.14"
 description = "Knowledgebase Operation System - a self-hosted second brain with memory, research workers, and evals"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -31,6 +31,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6"]
 tokens = ["tiktoken>=0.7"]          # real token counts (M39): `kbos tokens fetch` once
+voice = ["faster-whisper>=1.0", "kokoro>=0.9", "soundfile>=0.12", "numpy>=1.26"]   # local speech (M48); wake word: + openwakeword, sounddevice
+wake = ["openwakeword>=0.6", "sounddevice>=0.4", "numpy>=1.26"]   # kbos listen (M48)
 
 [project.scripts]
 kbos = "kbos.cli.main:main"

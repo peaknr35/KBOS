@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { ArrowRight, CheckCircle2, CircleDot } from "lucide-react";
 import { api } from "../lib/api";
 import { onActivity } from "../brain/feed";
+import { Nudges } from "./Nudges";
+import { VoiceBar } from "./VoiceBar";
 
 /** The home screen's voice (M46): what matters now, what needs you, and how today's loop is going — calm, readable,
  *  one focus. Everything comes from the briefing (/api/memory/today); nothing here is decorative. */
@@ -40,6 +42,8 @@ export function Assistant() {
     <section className="assistant fade" aria-label="What matters now" ref={root}>
       <p className="assistant-greet">{greet}</p>
       <h1 className="assistant-focus">{b.suggested_focus}</h1>
+      <Nudges />
+      <VoiceBar />
       {needs.length > 0 && (
         <div className="assistant-needs">
           {needs.map((n) => (

@@ -50,9 +50,12 @@ to report status, scan these files; don't keep a separate table.
 | `M44-simplicity-and-design` | Ponytail + UI UX Pro Max: the coder's ladder, the debt ledger, the design gate |
 | `M45-impact-symbols-seats` | Understand-Anything + Serena + gstack: `graph impact`, `find_symbol`, `council --ship` |
 | `M46-calm-assistant` | Home speaks first (focus, what waits on you, today's loop); the brain a quiet presence you open at `/brain`; calm tokens, ≥ 11px text, keyboard rows, a CSP |
+| `M47-speaks-up` | KBOS speaks up on its own: promises coming due, work waiting on you, meeting prep, patterns; volume, quiet hours, tiers, learns from your answers |
+| `M48-voice` | Talk to KBOS: dashboard mic, Telegram voice notes, a wake word; a versioned task ledger so corrections replace work and stale results are never spoken; local speech |
 | `M50-cache-and-value` | stable prompt prefix first + provider caching, cached tokens and $ saved, the model value scoreboard (pass rate per $, output tokens per task) |
 | `M51-code-mode` | find_tools by need (connector and plugin tools finally reach agents), run_tool_script in the sandbox through a guarded gateway |
 | `M52-prompt-evals-small-models` | per-prompt-group scores and gate, the decision log with outcomes, small models promoted only with proof |
+| `M54-safety-nets` | Safety nets: a mistake log that turns repeats into rules, `kbos review` that fails closed, client data stays local, model licenses checked |
 | `M53-architecture-map` | `kbos architecture`: the parts, their links, and the recorded reason for each |
 | `M34-context-lab` | Context Lab: the same graded questions under different context strategies (all, selected, summary, KBOS's search, ± ICM folder) and perturbations; code grading; the competition and client-audit suites |
 | `M29-cognitive-loop` | memory restructured by type (working / episodic / semantic / procedural / metamemory), append-only episodes, 👍 / 👎 feedback, outcome-gated learning, abstaining recall, lessons need evidence + a test, failure attribution, memory evals, the loop as stage contracts |

@@ -107,6 +107,14 @@ def _json_str(s: str) -> str:
 
 def interactive_auth(settings: Settings) -> None:
     """Installed-app OAuth with a loopback redirect. Prints the refresh token for .env."""
+    i = settings.integrations
+    token = authorize(settings, SCOPES, "Calendar events + files KBOS creates in Drive")
+    print(f"\nAdd this line to .env, then set [calendar] google_enabled = true if you want Calendar:\n"
+          f"{i.google_refresh_token_env}={token or '(none returned — revoke access and retry)'}")
+
+
+def authorize(settings: Settings, scope: str, what: str) -> str:
+    """Installed-app OAuth with a loopback redirect: opens the browser, returns the refresh token ('' if none)."""
     import http.server
     import threading
     import webbrowser
@@ -130,15 +138,14 @@ def interactive_auth(settings: Settings) -> None:
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     redirect = f"http://127.0.0.1:{srv.server_port}"
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
-        "client_id": cid, "redirect_uri": redirect, "response_type": "code", "scope": SCOPES,
+        "client_id": cid, "redirect_uri": redirect, "response_type": "code", "scope": scope,
         "access_type": "offline", "prompt": "consent"})
     threading.Thread(target=srv.handle_request, daemon=True).start()
-    print("Opening your browser to authorize KBOS (Calendar events + files KBOS creates in Drive)...\n" + url)
+    print(f"Opening your browser to authorize KBOS ({what})...\n" + url)
     webbrowser.open(url)
     while "code" not in result:
         time.sleep(0.3)
     r = httpx.post(TOKEN_URL, data={"code": result["code"], "client_id": cid, "client_secret": csec,
                                     "redirect_uri": redirect, "grant_type": "authorization_code"}, timeout=20)
     r.raise_for_status()
-    print(f"\nAdd this line to .env, then set [calendar] google_enabled = true if you want Calendar:\n"
-          f"{i.google_refresh_token_env}={r.json().get('refresh_token', '(none returned — revoke access and retry)')}")
+    return r.json().get("refresh_token", "")

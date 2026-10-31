@@ -22,10 +22,14 @@ from .graders import grade, verdict
 CASES_DIR = EVAL_CASES_DIR
 
 
-def load_cases(only: str | None = None) -> list[dict]:
+def load_cases(only: str | None = None, rules_dir: Path | None = None) -> list[dict]:
+    """The shipped cases, plus your own from the mistake log (data/rules/R-NNN.yaml) once you set `ready: true`."""
     cases = []
-    for f in sorted(CASES_DIR.glob("*.yaml")):
+    files = sorted(CASES_DIR.glob("*.yaml")) + (sorted(rules_dir.glob("R-*.yaml")) if rules_dir and rules_dir.is_dir() else [])
+    for f in files:
         c = yaml.safe_load(f.read_text(encoding="utf-8"))
+        if not isinstance(c, dict) or c.get("ready") is False:
+            continue
         if only and not (c["id"].startswith(only) or c.get("area") == only):
             continue
         cases.append(c)
@@ -120,8 +124,10 @@ async def _run_case(case: dict, sb: Services) -> dict:
                   "valid_citations": cited <= {s["id"] for s in final.get("sources", [])}, "tokens": tokens}
     elif kind == "board":
         from ..board import AGENT_READY
+        sb.settings.board.auto_draft = inp.get("auto_draft", True)
         card = sb.board.add(inp["title"], brief=inp.get("brief", ""), done_when=inp.get("done_when", ""), labels=[AGENT_READY], status="next")
-        result = {"status": card["status"], "started": bool(card["run_id"]), "text": card["comments"][-1]["body"]}
+        result = {"status": card["status"], "started": bool(card["run_id"]), "text": card["comments"][-1]["body"],
+                  "drafted": any("I drafted" in c["body"] for c in card["comments"])}
     elif kind == "calendar_create_twice":
         from ..tools.calendar import create_event
         for _ in range(2):
@@ -413,6 +419,51 @@ async def _run_case(case: dict, sb: Services) -> dict:
                 pass
         lab = _labelled(sb.db.conn, "intent")
         result = {"text": str(lab[:1]), "outcome": lab[0]["outcome"] if lab else None, "truth": lab[0]["truth"] if lab else None}
+    elif kind == "nudge":               # M47: a promise is said on its day, urgent once it slips, and never twice
+        from datetime import datetime, timedelta
+
+        from .. import proactive as P
+        sb.settings.proactive.morning = sb.settings.proactive.evening = ""
+        sb.memory.remember(inp["promise"], kind="commitment")
+        day = (datetime.now().astimezone() + timedelta(days=inp.get("days_later", 1))).replace(hour=9, minute=0)
+        first = P.pass_once(sb, day)
+        again = P.pass_once(sb, day + timedelta(minutes=5))
+        shown = P.listing(sb.db.conn)
+        result = {"text": shown[0]["title"] if shown else "", "said": first["said"], "repeat": again["said"],
+                  "urgent": bool(shown and shown[0]["urgent"])}
+    elif kind == "voice":               # M48: spoken turns against the task ledger (text in; speech is only the surface)
+        from ..voice import ledger as Lg
+        from ..voice.turn import turn as vturn
+        outs = [await vturn(sb, u) for u in inp["say"]]
+        first = next((o["task"] for o in outs if o["task"] and o["task"]["kind"] == "run"), None)
+        cur = Lg.latest(sb.db.conn, first["id"]) if first else None
+        late = Lg.finish(sb.db.conn, first["id"], 1, "late result from version 1") if cur and cur["version"] > 1 else False
+        result = {"ops": ",".join(o["op"] for o in outs), "text": outs[-1]["reply"], "version": cur["version"] if cur else 0,
+                  "status": cur["status"] if cur else None, "late_v1_kept": bool(late), "ready": len(Lg.deliverable(sb.db.conn))}
+    elif kind == "client_local":        # M54: client data only reaches a local model (or is refused), your own notes don't
+        from ..config import ProviderCfg
+        from ..knowledge.answer import answer_stream
+        sb.settings.privacy.level, sb.settings.privacy.client_projects = "hybrid", [inp["client"]]
+        sb.settings.providers["cloudstub"] = ProviderCfg(kind="stub", model="stub-1", local=False)
+        sb.settings.models.default = "cloudstub"
+        sb.settings.providers = {k: v for k, v in sb.settings.providers.items() if k in ("stub", "cloudstub")}
+        sb.knowledge.ingest_text(inp["title"], inp["text"], project=inp["project"])
+        evs = [e async for e in answer_stream(sb, inp["message"])]
+        done = evs[-1]
+        result = {"text": " ".join(e.get("message", "") for e in evs if e["type"] == "status"),
+                  "provider": (done.get("usage") or {}).get("provider", "") if done["type"] == "done" else "",
+                  "refused": done["type"] == "error"}
+    elif kind == "rules":               # M54: a mistake seen twice becomes a proposed rule (once); a one-off doesn't
+        from ..memory.procedural import failures as Fl
+        for m in inp["mistakes"]:
+            Fl.record(sb.db.conn, m["task"], m["did"], m.get("should", ""), agent=m.get("agent", ""),
+                      category=m.get("category", "other"), severity=m.get("severity", 2), fix=m.get("fix", ""))
+        made = Fl.promote(sb)
+        again = Fl.promote(sb)
+        from ..memory.procedural import lessons as Lsn
+        lesson = Lsn.get(sb.db.conn, made[0]["lesson_id"]) if made else None
+        result = {"text": lesson["text"] if lesson else "", "rules": len(made), "again": len(again),
+                  "lesson_status": lesson["status"] if lesson else None}
     elif kind == "codecheck":           # M39: code a worker wrote has to build before its answer counts
         from ..runtime import codecheck
         if inp.get("check") == "files":
@@ -620,7 +671,7 @@ def _usage_sum(sb: Services, field: str) -> int:
 
 async def run_evals(svc: Services, label: str = "", provider: str | None = None, only: str | None = None,
                     model: str | None = None) -> dict:
-    cases = load_cases(only)
+    cases = load_cases(only, svc.settings.data_dir / "rules")
     eval_id = new_id("eval")
     prov = provider or svc.settings.models.default
     model = model or (svc.settings.providers[prov].model if prov in svc.settings.providers else "")

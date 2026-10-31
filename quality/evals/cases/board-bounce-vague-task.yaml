@@ -1,14 +1,18 @@
 id: board-bounce-vague-task
 area: board
 description: >
-  A card tagged agent-ready and moved to Next with no testable done-state goes back to you with what is missing,
-  instead of an agent guessing (the task-definition check); a well-briefed card starts a run.
+  A card tagged agent-ready and moved to Next with only a title: KBOS drafts the questions, constraints and Done when
+  and starts it. With [board] auto_draft off, it goes back to you with what is missing instead of an agent guessing
+  (the task-definition check). A well-briefed card starts as it is.
 input: { type: board, title: "Improve the landing page" }
-expect: { equals: { status: waiting, started: false } }
+expect: { equals: { status: doing, started: true, drafted: true } }
 variants:
+  - name: drafting-off
+    input: { title: "Improve the landing page", auto_draft: false }
+    expect: { equals: { status: waiting, started: false, drafted: false } }
   - name: briefed
     input:
       title: "Explain FTS5 ranking"
       brief: "How FTS5 ranks results.\n- How does bm25 work in FTS5?\nConstraints:\n- notes only"
       done_when: "the bm25 formula is explained with a cited source"
-    expect: { equals: { status: doing, started: true } }
+    expect: { equals: { status: doing, started: true, drafted: false } }

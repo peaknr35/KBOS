@@ -36,8 +36,13 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
     try:
         llm = svc.provider(provider, byok_key)
     except ProviderError as exc:
-        yield {"type": "error", "message": str(exc)}
-        return
+        from ..providers import health
+        nxt = next(iter(health.fallback_order(s)[1:]), None) if not explicit else None
+        if not nxt:                                  # e.g. a fresh install: the default needs a key nobody set yet
+            yield {"type": "error", "message": str(exc)}
+            return
+        llm = svc.provider(nxt)
+        yield {"type": "status", "message": f"{exc.provider} isn't set up ({exc}), answering with {nxt}"}
     history = _history(svc, conversation_id) if persist and conversation_id else []
 
     # Small talk and general learning don't dig through your notes; your own things do (knowledge/intent.py)
@@ -165,6 +170,25 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
         if nxt:
             llm, model = svc.provider(nxt), ""
             yield {"type": "status", "message": f"Fallback: {why}"}
+    from ..budget import over_hard
+    from ..privacy import cloud_ok, data_class, local_provider
+    if not llm.cfg.local:                                 # M54: client data only ever reaches a local model
+        klass, clients = data_class(svc, evidence.items, memory_ids)
+        if not cloud_ok(svc, klass, clients):
+            loc = local_provider(s)
+            if not loc:
+                yield {"type": "error", "message": f"Not sent: this uses {klass} data, which only goes to a local model, "
+                                                   "and no local model is set up (add Ollama under [providers])."}
+                return
+            llm, model, explicit = svc.provider(loc), "", True
+            yield {"type": "status", "message": f"Answered locally with {loc}: {klass} data stays on this machine"}
+    if not llm.cfg.local and (why := over_hard(svc)):    # M54: past the hard cap, chat falls back to local too
+        loc = local_provider(s)
+        if not loc:
+            yield {"type": "error", "message": f"Not sent: {why}, and no local model is set up."}
+            return
+        llm, model, explicit = svc.provider(loc), "", True
+        yield {"type": "status", "message": f"Answered locally with {loc}: {why}"}
     tried: set[str] = set()
     while True:
         tried.add(llm.name)
@@ -194,6 +218,10 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
         except ProviderError as exc:
             kind = health.mark(exc.provider, exc)
             nxt = health.pick(s, exc.provider)[0] if kind and not explicit and not parts else None
+            if chosen.cheap and not parts and s.models.default not in tried:
+                nxt = s.models.default                   # the cheap model was only a shortcut: back to your main model
+            if nxt and not s.providers[nxt].local and not cloud_ok(svc, *data_class(svc, evidence.items, memory_ids)):
+                nxt = None                               # never fall back from a local model to a cloud one with client data
             if not nxt or nxt in tried:                  # explicit choice, mid-answer, transient, or nothing left: report it
                 yield {"type": "error", "message": str(exc)}
                 return

@@ -121,7 +121,7 @@ def markers() -> dict[str, str]:
 
 
 def _fake(token: str) -> bool:
-    """Test fixtures use obviously fake keys (sk-ant-api03-AAAA…, …abcdefghij…, …SECRET…); real keys look random."""
+    """Test fixtures use obviously fake keys (sk-ant-api03-AAAA…, …abcdefghij…, …SECRET…); real keys look random.  (not-a-secret)"""
     body = re.sub(r"^[a-z]+-(?:ant-)?(?:api\d+-|proj-)?", "", token)
     return len(set(body)) < 10 or "abcdefghij" in body.lower() or "secret" in body.lower() or "zzzz" in body.lower()
 

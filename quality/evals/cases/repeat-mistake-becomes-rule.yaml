@@ -1,0 +1,22 @@
+id: repeat-mistake-becomes-rule
+area: learning
+description: >
+  The same correction twice becomes one proposed rule (a lesson you approve), never promoted twice; a single minor
+  mistake stays in the log (M54).
+input:
+  type: rules
+  mistakes:
+    - { task: Draft the Harbor invoice email, did: Quoted net-30, should: Harbor terms are net-15, agent: role:writer,
+        category: wrong-fact, fix: Read payment terms from the contract, not memory }
+    - { task: Draft the Harbor reminder, did: Said net-30 again, should: Harbor terms are net-15, agent: role:writer,
+        category: wrong-fact, fix: Read payment terms from the contract, not memory }
+expect:
+  equals: { rules: 1, again: 0, lesson_status: proposed }
+  contains: ["R-001", "contract"]
+variants:
+  - name: one-minor-mistake
+    input:
+      mistakes:
+        - { task: Summarize the call, did: Missed one action item, should: List every action item, category: incomplete }
+    expect:
+      equals: { rules: 0, again: 0 }

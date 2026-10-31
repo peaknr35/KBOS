@@ -20,6 +20,11 @@ heavy_per_min = 20           # chat / research / ask / grade / import per caller
 level = "hybrid"             # local | hybrid | cloud
 mask_pii = "off"             # cloud (or all: local models too) = emails, phones, IBANs, card and ID numbers become placeholders before a cloud model
                              # (restored in the answer you see); recommended when KBOS works with other people's data
+# Route by kind of data (docs/concepts/safety-nets.md): client data only ever reaches a local model.
+default_class = "internal"   # what unlabeled data counts as: public | internal | client | restricted
+client_projects = []         # project names whose documents are client data, e.g. ["harbor"]
+client_connectors = []       # connector names whose data is client data
+cloud_ok_clients = []        # clients who signed docs/business/client-data-disclosure.md and opted in to cloud models
 
 [paths]
 data_dir = "data"            # kbos.sqlite, sources/, runs/, artifacts/
@@ -103,6 +108,8 @@ memory_gate = true        # what's worth remembering (and as what), contradictio
 evidence_filter = true    # drop irrelevant / prompt-injection passages before the LLM sees them
 citation_check = true     # verifier: does each cited passage support its claim?
 intent_routing = true     # does a request need the web, or a full research run?
+interrupt = true          # proactive: is a nudge worth saying now, or in the next digest?
+voice_ops = true          # voice: what does an utterance do to the tasks in flight?
 
 [runtime]
 max_parallel_tasks = 4        # crew workers that may run at the same time
@@ -216,6 +223,13 @@ keep_prompts_days = 0        # > 0: keep the exact prompt of each answer/run ste
 # itself; chat keeps working. Tokens count too, because a provider without `prices` costs $0 on paper. 0 = no cap.
 daily_usd = 0
 daily_tokens = 0
+hard_daily_usd = 0           # past this, chat stops paying too: it answers with a local model (or refuses). 0 = off
+
+[review]
+# `kbos review` (docs/concepts/safety-nets.md): an AI review of your diff that fails closed. Local = free and private.
+provider = "ollama"
+model = ""                   # "" = the provider's default model
+max_diff_chars = 60000       # bigger diffs block: split them
 
 [computer]
 # What KBOS may do on this computer (kbos computer access read|commands|full; kbos doctor shows it):
@@ -242,6 +256,13 @@ max_output = 8000
 # command = "npx"
 # args = ["-y", "@modelcontextprotocol/server-filesystem", "E:/Projects"]
 # sync_resources = ["*"]
+#
+# Built in (no MCP server): `kbos connect gmail --account personal` (read-only; docs/connect/gmail.md) and
+# `kbos connect claude-code` (your ~/.claude/projects sessions; docs/connect/claude-code-sessions.md). Their settings:
+# [[connectors]]
+# name = "claude-code"
+# preset = "claude-code"
+# options = { max_tool_chars = 1500, subagents = true }
 
 [board]
 # The shared board: people and agents work one list (Inbox → Next → Doing → Waiting → Done). A card tagged agent-ready
@@ -331,6 +352,39 @@ telegram = "auto"              # auto | on | off
 chat = ""                      # "" = TELEGRAM_CHANNEL_ID
 quiet = ""                     # e.g. "23:00-07:00"
 finished = true                # also tell me when a team, loop or run finishes
+
+[proactive]
+# KBOS speaks up on its own (docs/concepts/proactive.md): promises coming due, work waiting on you, meeting prep,
+# patterns it noticed. Every nudge shows on the home screen; quiet hours are [notify] quiet. `kbos nudges`.
+on = true
+mode = "few"                   # few = at most max_per_day between digests · digests = only urgent between · all
+max_per_day = 5
+morning = "08:00"              # digest times ("" = none)
+evening = "18:00"
+lead_min = 30                  # meeting prep this many minutes before an event
+act = "local"                  # local = free local work (meeting prep) runs by itself · ask = everything waits for a tap
+route = "urgent_out"           # urgent_out = urgent ones also go to Telegram + browser · everywhere · per_kind
+# channels = { promise = ["home", "telegram"], pattern = ["home"] }   # used when route = "per_kind"
+expire_days = 7                # an unanswered nudge goes quiet after this
+
+[voice]
+# Talk to KBOS (docs/concepts/voice.md): the dashboard mic, Telegram voice notes, and `kbos listen` (a wake word).
+# Local speech: pip install "kbos[voice]" (faster-whisper hears, Kokoro speaks; free, nothing leaves this PC).
+on = true
+engine = "local"               # local · gemini_live (cloud realtime: hears you mid-sentence; needs privacy hybrid/cloud,
+                               # the key in .env and [budget] daily_usd). `kbos voice compare` measures both on your recordings
+stt_model = "small"            # faster-whisper: tiny | base | small | medium (bigger = better, slower)
+tts_voice = "af_heart"         # a Kokoro voice id (original voices only)
+language = "en"
+keep_audio = false             # true: also keep what you said as audio files in data/voice
+speak_max_chars = 700          # longer answers are spoken up to here; the screen shows all of it
+telegram = true                # accept voice notes from your own Telegram chat
+nudges_aloud = false           # also send urgent nudges as voice notes (needs ffmpeg)
+wake_phrase = "hey_jarvis"     # kbos listen: an openWakeWord model name, or a path to your own .onnx
+live_model = "gemini-3.8-live" # gemini_live: the Live API model (ai.google.dev/gemini-api/docs/models)
+live_key_env = "GEMINI_API_KEY"  # gemini_live: the .env name of your key
+live_voice = ""                # gemini_live: a prebuilt voice name; "" = the model's default
+live_max_minutes = 10          # gemini_live: one session ends after this, or sooner when the budget runs low
 
 [updates]
 # kbos update (docs/operations/updating.md). check = look for a newer version at most once a day (off: nothing leaves).
