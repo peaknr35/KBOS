@@ -56,6 +56,7 @@ to report status, scan these files; don't keep a separate table.
 | `M51-code-mode` | find_tools by need (connector and plugin tools finally reach agents), run_tool_script in the sandbox through a guarded gateway |
 | `M52-prompt-evals-small-models` | per-prompt-group scores and gate, the decision log with outcomes, small models promoted only with proof |
 | `M54-safety-nets` | Safety nets: a mistake log that turns repeats into rules, `kbos review` that fails closed, client data stays local, model licenses checked |
+| `M55-next-yes` | Next yes: setup is an interview that configures KBOS from your answers; every install gets a proof folder, `kbos acceptance` measures your own questions, `kbos pitch` drafts a pitch from claims you can back up |
 | `M53-architecture-map` | `kbos architecture`: the parts, their links, and the recorded reason for each |
 | `M34-context-lab` | Context Lab: the same graded questions under different context strategies (all, selected, summary, KBOS's search, ± ICM folder) and perturbations; code grading; the competition and client-audit suites |
 | `M29-cognitive-loop` | memory restructured by type (working / episodic / semantic / procedural / metamemory), append-only episodes, 👍 / 👎 feedback, outcome-gated learning, abstaining recall, lessons need evidence + a test, failure attribution, memory evals, the loop as stage contracts |

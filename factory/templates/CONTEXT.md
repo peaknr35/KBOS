@@ -13,6 +13,8 @@
 | `blueprint/` | copy into any workspace | A business-process blueprint without KBOS: problem, workflows, architecture, data model, decisions, and the prompts (M36) |
 | `sop.md` | `kbos skill` / any workspace | A skill earned by three independent successes: when to use it, steps, constraints, what you check, provenance (M38) |
 | `spec/` | not copied by hand: `kbos spec` starts from it | The default constitution of a spec: simplest thing first, small tasks, tests, security (M42) |
+| `next-yes/` | not copied by hand: `kbos install` (or the first `kbos pitch`) fills `data/next-yes/` | Your proof folder: me, work records with labeled claims, evidence log, people, opportunities; pitches go to `outputs/` (M55). Its subfolders: `work/`, `evidence/`, `people/`, `opportunities/`. `answers.example.yaml`: sample setup-interview answers for `kbos install --answers` |
+| `data-CONTEXT.md` | not copied by hand: `kbos install` writes it to `data/CONTEXT.md` when missing | What your private `data/` folder holds and what agents may read |
 | `owner-model.md` | any workspace | The owner-model shape: preferences, voice, standing decisions, what you check, append-only change log (M38) |
 
 Fill every `<…>` placeholder. Delete sections that truly don't apply rather than leaving them empty.

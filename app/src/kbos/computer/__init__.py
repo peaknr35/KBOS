@@ -209,9 +209,12 @@ def suggest(svc, limit: int = 15) -> list[dict]:
             continue
     out = []
     for c in cands:
-        if not c.exists() or inside(c, roots) or any(c in r.parents for r in roots) or is_private(c, s) or c == home:
-            continue
-        if INSTALL_LIKE.search(c.name) or (c / "bin").is_dir() and (c / "lib").is_dir():   # a program's install, not your work
+        try:                        # a folder you can't read (Linux /lost+found) raises on Python < 3.14; skip it
+            if not c.exists() or inside(c, roots) or any(c in r.parents for r in roots) or is_private(c, s) or c == home:
+                continue
+            if INSTALL_LIKE.search(c.name) or (c / "bin").is_dir() and (c / "lib").is_dir():   # a program's install, not your work
+                continue
+        except OSError:
             continue
         files, more = _size(c)
         if files >= 5:

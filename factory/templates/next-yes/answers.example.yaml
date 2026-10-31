@@ -1,0 +1,19 @@
+# Setup interview answers, as an installer writes them from a first call (made-up company).
+# Use: kbos install --answers answers.yaml   (shows every settings change and asks before writing; -y skips asking)
+# Steps and what each one sets: app/src/kbos/onboard.py (STEPS, plan_changes).
+org: Harbor Plumbing
+business: We fix and install plumbing for homes and small offices in town.
+assistant_name: Harbor Helper
+voice: Warm, brief, plain words.
+folder: C:/Harbor/docs                 # the one approved folder: price sheets, specs, policies
+questions:
+  - What does a weekend emergency callout cost? -> $180
+  - Who supplies our pipe and fittings?
+  - What is the warranty on a new water heater?
+  - How much notice do we need to cancel a job?
+  - Who is the office manager?
+baseline: about 10 minutes, or ask the owner
+sensitive: yes                         # yes = everything stays on this computer (local model)
+local_model: qwen2.5:7b-instruct
+topics: pricing, warranty, scheduling, suppliers
+never_recommend: []

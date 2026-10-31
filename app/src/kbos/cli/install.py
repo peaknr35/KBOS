@@ -47,12 +47,13 @@ def _set_env(env_path: Path, key: str, value: str) -> None:
     env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def run_install(interactive: bool = True) -> None:
+def run_install(interactive: bool = True, answers_file: str = "", interview: bool = False, step: str = "") -> None:
     print("KBOS install\n")
     settings_path = settings_file()
-    if not settings_path.exists():
+    fresh = not settings_path.exists()
+    if fresh:
         shutil.copy(SETTINGS_EXAMPLE, settings_path)
-        print(f"  created {settings_path.relative_to(ROOT)}  <- models, mode, privacy live here")
+        print(f"  created {settings_path.name}  <- models, mode, privacy live here")
     env_path = ENV_FILE
     if not env_path.exists():
         if ENV_EXAMPLE.exists():
@@ -64,7 +65,12 @@ def run_install(interactive: bool = True) -> None:
     _set_env(env_path, "KBOS_API_TOKEN", secrets.token_urlsafe(24))
 
     folders: list[str] = []
-    if interactive:
+    from .. import onboard as O
+    rec_path = load_settings(settings_path).setup_dir / "answers.yaml"
+    unfinished = rec_path.exists() and not O.load_record(rec_path).get("completed_at")
+    if answers_file or interview or step or (interactive and (fresh or unfinished)):
+        folders = _setup_interview(settings_path, env_path, rec_path, interactive, answers_file, interview, step)
+    elif interactive:
         print("\n1/3  API keys. Paste keys for the providers you use (Enter to skip). Input is hidden.")
         print("     No key at all? KBOS still works offline with the 'stub' model or local models via Ollama.")
         for _name, env, label in PROVIDER_KEYS:
@@ -88,9 +94,151 @@ def run_install(interactive: bool = True) -> None:
     settings = load_settings(settings_path)
     for sub in ("sources", "runs", "artifacts", "secrets"):
         (settings.data_dir / sub).mkdir(parents=True, exist_ok=True)
+    from ..paths import DATA_CONTEXT_TEMPLATE
+    data_map = settings.data_dir / "CONTEXT.md"         # every folder explains itself (check_icm); yours is never replaced
+    if not data_map.exists() and DATA_CONTEXT_TEMPLATE.is_file():
+        data_map.write_text(DATA_CONTEXT_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
     Database(settings.db_path)
     print(f"\n  database ready at {settings.db_path}")
+    from ..pitch import seed
+    if seed(settings.next_yes_dir):
+        print(f"  created {settings.next_yes_dir}  <- your proof folder: claims you can back up, pitches (kbos pitch)")
+    if folders and O.load_questions(settings.next_yes_dir):
+        if interactive and _ask("\nImport that folder now and run your questions live? (Y/n)", "y").lower().startswith("y"):
+            first_task(settings_path)
+        else:
+            print("\n  Next: `kbos sync`, then `kbos acceptance` runs your questions live and records the score.")
     _next_steps(bool(folders or settings.knowledge.sync))
+
+
+def _setup_interview(settings_path: Path, env_path: Path, rec_path: Path, interactive: bool, answers_file: str,
+                     interview: bool, step: str) -> list[str]:
+    """The setup interview (onboard.py): ask, show every change, write only after a yes. Returns the folder to sync."""
+    from .. import onboard as O
+    settings = load_settings(settings_path)
+    f = O.facts(settings.providers["ollama"].base_url if "ollama" in settings.providers else "http://localhost:11434")
+    print(f"\nThis computer: {f['os']}, {f['ram_gb']} GB memory{', NVIDIA GPU' if f['nvidia'] else ''}, "
+          + (f"Ollama running ({len(f['pulled'])} models)" if f["ollama"] else "Ollama not running (https://ollama.com)"))
+    record = O.load_record(Path(answers_file)) if answers_file else O.load_record(rec_path)
+    previous: dict = {}
+    if interview and not answers_file:          # re-run: everything asked again, the old answers as defaults
+        previous, record["answers"], record["skipped"] = dict(record["answers"]), {}, []
+    if step:
+        if step not in O.STEP_BY_ID:
+            sys.exit(f"No step {step!r}. Steps: {', '.join(O.STEP_BY_ID)}")
+        previous = dict(record["answers"])
+        record["answers"].pop(step, None)
+        record["skipped"] = [s for s in record["skipped"] if s != step]
+    if interactive and not answers_file:
+        print("\nA few questions so KBOS is set up for how you work. Enter keeps [the suggestion], "
+              "'s' skips, 'b' goes back, Ctrl-C stops (your answers are kept; run `kbos install` to continue).")
+        try:
+            _ask_steps(record, rec_path, f, previous, only=step)
+        except KeyboardInterrupt:
+            O.save_record(rec_path, record)
+            sys.exit(f"\nStopped. Your answers so far are in {rec_path}; `kbos install` continues from here.")
+    answers = record["answers"]
+    changes = O.plan_changes(answers, load_settings(settings_path))
+    print("\nThis will change your settings:" if changes else "\nYour settings already match your answers.")
+    for c in changes:
+        print(f"  {c.line()}")
+    print("  Telegram, WhatsApp, Calendar and computer actions stay off. Your documents are read from that folder only.")
+    if changes and interactive and not _ask("Write these settings? (Y/n)", "y").lower().startswith("y"):
+        O.save_record(rec_path, record)
+        sys.exit(f"Nothing written. Your answers are in {rec_path}.")
+    O.apply(settings_path, changes)
+    prov = str(answers.get("cloud", "")).strip().lower()
+    if interactive and prov in O.CLOUD and not O._local(answers):
+        env = next((e for n, e, _ in PROVIDER_KEYS if n == prov), "")
+        if env and not secret(env):
+            key = getpass.getpass(f"  {prov} API key ({env}, hidden; Enter to add it to .env later): ").strip()
+            if key:
+                _set_env(env_path, env, key)
+                os.environ[env] = key
+    settings = load_settings(settings_path)
+    for p in O.seed_proof(settings.next_yes_dir, answers):
+        print(f"  wrote {p}")
+    O.complete(rec_path, record)
+    print(f"  answers saved in {rec_path}")
+    return [str(answers["folder"])] if answers.get("folder") else []
+
+
+def _ask_steps(record: dict, rec_path: Path, facts: dict, previous: dict, only: str = "") -> None:
+    from .. import onboard as O
+    answers, skipped, history = record["answers"], set(record["skipped"]), []
+    while (st := O.next_step(answers, skipped)) is not None:
+        if only and st.id != only:
+            skipped.add(st.id)                  # --step: just that one question
+            continue
+        default = previous.get(st.id) or st.default(answers, facts)
+        if st.id == "local_model" and facts["pulled"]:
+            print(f"  on this computer: {', '.join(m for m in facts['pulled'] if 'embed' not in m)[:200]}")
+        print(f"\n{st.ask}" + (f"\n  ({st.hint})" if st.hint else ""))
+        if st.many:
+            if default:
+                print("  current:\n    " + "\n    ".join(default if isinstance(default, list) else [str(default)]))
+            lines: list[str] = []
+            while (line := input("  > ").strip()) or not lines:
+                if not line and default:
+                    lines = list(default) if isinstance(default, list) else [str(default)]
+                    break
+                if line.lower() in ("s", "b"):
+                    lines = [line.lower()]
+                    break
+                if line:
+                    lines.append(line)
+            val: object = lines
+            cmd = lines[0] if lines and lines[0] in ("s", "b") else ""
+        else:
+            val = input(f"  [{default}]: ").strip() or default
+            cmd = val if val in ("s", "b") else ""
+        if cmd == "b":
+            if history:
+                last = history.pop()
+                answers.pop(last, None)
+                skipped.discard(last)
+            continue
+        if cmd == "s":
+            skipped.add(st.id)
+        else:
+            why = st.check(str(val)) if not st.many else ""
+            if why:
+                print(f"  {why}")
+                continue
+            answers[st.id] = val
+        history.append(st.id)
+        record["skipped"] = sorted(skipped - ({only} if only else set()))
+        O.save_record(rec_path, record)
+    record["skipped"] = sorted(s for s in skipped if not only or s == only)
+
+
+def first_task(settings_path: Path) -> None:
+    """Import the folder and run the owner's own questions live: the first real result, recorded as proof."""
+    import asyncio
+
+    from .. import onboard as O
+    from ..services import Services
+    settings = load_settings(settings_path)
+    record = O.load_record(settings.setup_dir / "answers.yaml")
+    svc = Services(settings)
+    for src in settings.knowledge.sync:
+        try:
+            s = svc.knowledge.ingest_path(src.path, collection=src.collection, exclude=settings.knowledge.sync_exclude)
+            print(f"  imported {src.path}: {s['files']} files, {s['added']} new")
+        except FileNotFoundError:
+            print(f"  {src.path}: not found, skipped")
+    qs = O.load_questions(settings.next_yes_dir)
+    print(f"\nRunning your {len(qs)} questions live (the first one is slow while the model loads)…")
+    results = asyncio.run(O.acceptance(svc, qs))
+    for r in results:
+        mark = "error" if r.error else "not found" if r.abstained else f"{r.sources} source(s)"
+        if r.right is not None:
+            mark += ", right" if r.right else ", NOT the answer you gave"
+        print(f"  [{mark}] {r.q}")
+    saved = O.save_acceptance(settings.next_yes_dir, results, record["answers"],
+                              model=f"{settings.models.default}/{settings.providers[settings.models.default].model}")
+    print(f"\n{O.summary_line(saved['score'])}.\nSaved as evidence {saved['id']} in your proof folder; "
+          "`kbos acceptance` runs it again (do it at day 30).")
 
 
 def _pick_default(settings_path: Path) -> None:
@@ -134,6 +282,7 @@ def _next_steps(has_sync: bool) -> None:
     print('  kbos ask "what did I decide about X?"')
     print("  kbos import-memory <folder>      # optional: seed memory from a Claude or Perplexity export")
     print("  kbos doctor                      # check everything, with fixes")
+    print('  kbos pitch "<who>" --check       # what your proof folder (data/next-yes/) can back up, and the gaps')
     print("\n  Connect your AI tools (docs/connect/):")
     print(f'    Claude Code:   claude mcp add kbos --scope user -- "{exe}" mcp')
     print(f'    Cursor, Windsurf, Claude Desktop, Codex: MCP server command "{exe}", argument "mcp"')

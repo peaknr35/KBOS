@@ -23,6 +23,8 @@ files with sources**, **remembers what matters about you**, **researches big que
   the outside world waits for your OK.
 - **Build with it**: `kbos spec` turns an idea into a spec, plan and tasks; `kbos secure audit` checks a folder for
   leaked keys and unsafe code; `kbos review` reviews your changes before you push.
+- **Pitch from your proof**: `kbos install` sets up a proof folder of what you can honestly claim about your work;
+  `kbos pitch "<who>"` drafts a pitch for a customer, funder or boss from it and flags anything it can't back up.
 - **Any model**: Claude, GPT, Gemini, Kimi, Grok with your own key, or fully local with Ollama. Compare them side by
   side; prompt caching and a value scoreboard keep costs down. Client projects can be kept on your local model only.
 - **Connect anything**: MCP for Claude Code, Claude Desktop, Cursor, Windsurf, VS Code, Codex; an OpenAI-compatible

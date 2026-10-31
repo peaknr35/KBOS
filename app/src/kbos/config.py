@@ -481,6 +481,14 @@ class Settings(BaseModel):
         return self.data_dir / "council"        # your council roster and private named lenses
 
     @property
+    def setup_dir(self) -> Path:
+        return self.data_dir / "setup"          # answers.yaml from the setup interview (M55, kbos install)
+
+    @property
+    def next_yes_dir(self) -> Path:
+        return self.data_dir / "next-yes"       # your proof folder: claims, evidence, pitches (M55, kbos pitch)
+
+    @property
     def teams_dir(self) -> Path:
         return self.data_dir / "teams"          # your own team templates and schedules (override shipped ones by key)
 

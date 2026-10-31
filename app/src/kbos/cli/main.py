@@ -23,7 +23,33 @@ def _svc():
 
 def cmd_install(a):
     from .install import run_install
-    run_install(interactive=not a.yes)
+    run_install(interactive=not a.yes, answers_file=a.answers, interview=a.interview, step=a.step)
+
+
+def cmd_acceptance(a):
+    """Your own questions from the setup interview, run live and scored (M55). --save records it as proof."""
+    import asyncio
+
+    from .. import onboard as O
+    svc = _svc()
+    folder = svc.settings.next_yes_dir
+    qs = O.load_questions(folder)
+    if not qs:
+        sys.exit(f"No questions yet. Add them to {folder / 'acceptance.yaml'} or run `kbos install --step questions`.")
+    print(f"Running your {len(qs)} questions live…")
+    results = asyncio.run(O.acceptance(svc, qs))
+    for r in results:
+        mark = "error: " + r.error[:80] if r.error else "not found" if r.abstained else f"{r.sources} source(s)"
+        if r.right is not None:
+            mark += ", right" if r.right else f", NOT '{r.expect}'"
+        print(f"  [{mark}] {r.q}")
+    s = O.score(results)
+    print(O.summary_line(s) + ".")
+    if a.save:
+        record = O.load_record(svc.settings.setup_dir / "answers.yaml")
+        d = svc.settings.models.default
+        saved = O.save_acceptance(folder, results, record["answers"], model=f"{d}/{svc.settings.providers[d].model}")
+        print(f"Saved as evidence {saved['id']} with a measured claim in your proof folder (kbos pitch uses it).")
 
 
 def cmd_doctor(a):
@@ -1555,6 +1581,36 @@ def cmd_review(a):
         sys.exit(1)
 
 
+def cmd_pitch(a):
+    """A pitch for one person from your proof folder, data/next-yes/ (M55)."""
+    import asyncio
+
+    from .. import pitch as P
+    from ..config import load_settings
+    folder = load_settings().next_yes_dir
+    if P.seed(folder):
+        print(f"Created {folder} from the template. Fill me.md and one work/ file first (factory/playbooks/next-yes.md).")
+    r = P.check(folder, a.may_name)
+    if a.check or not a.who:
+        print(f"{len(r['claims'])} claim(s), {len(r['usable'])} usable in a pitch "
+              f"({'PUBLIC, NO NAMES, ASK FIRST' if a.may_name else 'PUBLIC and NO NAMES'}; PRIVATE never):")
+        for c in r["usable"]:
+            print(f"  [{c.how}] {c.text}" + (f": {c.number}" if c.number else ""))
+        print("Gaps:\n  " + ("\n  ".join(r["gaps"]) or "none found"))
+        return
+    try:
+        out = asyncio.run(P.build(_svc(), folder, a.who, a.kind, a.ask, a.opportunity, a.may_name, a.provider))
+    except Exception as exc:  # noqa: BLE001 - a missing model or file, said plainly
+        sys.exit(f"Couldn't write the pitch: {exc}\n`kbos doctor` checks your model setup.")
+    print(f"Saved {out['path']} ({len(out['used'])} claim(s) used). Read it before you send it.")
+    if out["unbacked"]:
+        print("Check these numbers, they aren't in your folder: " + ", ".join(out["unbacked"]))
+    if out["overclaims"]:
+        print("Check these words, your folder can't back them up: " + ", ".join(out["overclaims"]))
+    if out["gaps"]:
+        print("Gaps:\n  " + "\n  ".join(out["gaps"]))
+
+
 def cmd_log(a):
     from ..memory.reports.daily_log import write_daily_log
     r = write_daily_log(_svc(), a.day if a.day and a.day != "today" else None)
@@ -2123,7 +2179,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("install", help="first-run setup: settings, .env, database")
     s.add_argument("-y", "--yes", action="store_true", help="non-interactive")
+    s.add_argument("--answers", default="", help="set up from an answers file (e.g. your call notes) instead of asking")
+    s.add_argument("--interview", action="store_true", help="run the setup interview again (your answers as defaults)")
+    s.add_argument("--step", default="", help="ask one interview question again, e.g. --step questions")
     s.set_defaults(fn=cmd_install)
+
+    s = sub.add_parser("acceptance", help="run your own questions from setup live and score them (--save keeps it as proof)")
+    s.add_argument("--save", action="store_true", help="record the score in your proof folder (data/next-yes/)")
+    s.set_defaults(fn=cmd_acceptance)
 
     s = sub.add_parser("doctor", help="check setup, keys (names only), database, server, MCP, embeddings, nightly sync")
     s.add_argument("--quick", action="store_true", help="skip the MCP start-up test")
@@ -2424,6 +2487,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sign-off", action="store_true", help="confirm the 4-line checklist for a sensitive change")
     s.add_argument("--install-hook", action="store_true", help="review every git push first")
     s.set_defaults(fn=cmd_review)
+
+    s = sub.add_parser("pitch", help="a pitch for one person from your proof folder (data/next-yes/): only claims you can back up")
+    s.add_argument("who", nargs="?", default="", help='who it is for, e.g. "Harbor Plumbing owner"')
+    s.add_argument("--kind", choices=["customer", "funder", "boss", "users"], default="customer")
+    s.add_argument("--ask", default="", help='the yes you want, e.g. "a paid 30-day pilot"')
+    s.add_argument("--opportunity", default="", help="a file in next-yes/opportunities/ (or a path) to answer")
+    s.add_argument("--may-name", action="store_true", help="also use ASK FIRST claims (you have their permission)")
+    s.add_argument("--provider", default=None, help="model provider (default: your default)")
+    s.add_argument("--check", action="store_true", help="list usable claims and gaps; no model call")
+    s.set_defaults(fn=cmd_pitch)
 
     s = sub.add_parser("log", help="write the Agent Daily Log to your vault now: kbos log [today|YYYY-MM-DD]")
     s.add_argument("day", nargs="?", default="today")

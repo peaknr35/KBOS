@@ -16,6 +16,23 @@ Run it again after every update. The terminal command is `kbos up --restart`.
 
 ## Guided setup: `kbos install`
 Safe to re-run; it never overwrites a key or setting you already have.
+
+**A new install starts with a short interview**, and KBOS sets itself up from your answers instead of defaults:
+your business and what you do, the assistant's name and voice, the one folder of documents people look things up
+in, the questions people ask over and over (with the right answer when you know it), how long finding an answer
+takes today, whether the data must never leave this computer (then everything runs on a local model), a cloud model
+and a daily spending cap if you want one, and topics to stay on. It reads what the computer can tell by itself
+(memory, GPU, Ollama and its models) and suggests a local model that fits. Enter keeps the suggestion, `s` skips,
+`b` goes back, Ctrl-C stops and the next `kbos install` continues. Before writing anything it shows every setting it
+will change. Your answers are kept in `data/setup/answers.yaml`; your proof folder (`data/next-yes/`) starts with
+your "before" number and your questions. At the end it imports the folder and runs your questions live, and the
+score is saved as evidence.
+- Setting up for someone else from your call notes: `kbos install --answers notes.yaml` (sample:
+  `factory/templates/next-yes/answers.example.yaml`; add `-y` to skip the confirmation).
+- Change your answers later: `kbos install --interview`, or one question: `kbos install --step questions`.
+- Re-run the questions any time (do it at day 30): `kbos acceptance --save`.
+
+An existing install skips the interview and asks only for missing keys and folders:
 1. **API keys**: paste the ones you have (input is hidden). They go to `.env`, which git never sees.
 2. **Default model**: if your default provider has no key, it offers one that does.
 3. **Folders**: your Obsidian vault and the folders to keep in sync (separate several with `;`).
