@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookOpenText, History, Loader2, Search, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
-import { Empty, toast } from "../components/ui";
+import { Empty, toast, pressable } from "../components/ui";
 import { useBrainUI } from "../brain/bus";
 import { WikiGraph } from "../components/WikiGraph";
 
@@ -92,7 +92,7 @@ export function Wiki() {
           </div>
           {next?.documents.length ? (
             <div className="list" style={{ marginBottom: 8 }}>
-              {next.documents.map((d) => <div key={d.id} className="list-item small" style={{ cursor: "pointer" }} onClick={() => openItem({ doc: d.id })}>{d.title}</div>)}
+              {next.documents.map((d) => <div key={d.id} className="list-item small" {...pressable(() => openItem({ doc: d.id }))}>{d.title}</div>)}
             </div>
           ) : <div className="muted small" style={{ marginBottom: 8 }}>Everything is compiled and up to date.</div>}
           <div className="row">

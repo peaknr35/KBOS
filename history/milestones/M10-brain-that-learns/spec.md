@@ -1,6 +1,6 @@
 ---
 id: M10
-title: Brain that learns (from Nati OS)
+title: Brain that learns (from an earlier prototype)
 status: review
 updated: 2026-10-25
 ---

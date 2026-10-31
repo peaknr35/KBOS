@@ -48,7 +48,7 @@ export function Claims({ onChange }: { onChange?: () => void }) {
                 <div>{c.statement}</div>
                 <div className="small muted">r{c.revision} · {c.sources.length} sources · lowest trust {c.min_trust} · {c.reason} · {ago(c.updated_at)}</div>
                 <ul className="small" style={{ margin: "4px 0 0", paddingLeft: 16 }}>
-                  {c.sources.map((s) => <li key={s.id}><span className={`badge ${TRUST_BADGE[s.trust] || ""}`} style={{ fontSize: 9.5 }}>{s.trust}</span> {s.content}</li>)}
+                  {c.sources.map((s) => <li key={s.id}><span className={`badge ${TRUST_BADGE[s.trust] || ""}`} style={{ fontSize: 11 }}>{s.trust}</span> {s.content}</li>)}
                 </ul>
               </div>
               {c.status !== "superseded" && (
@@ -118,7 +118,7 @@ export function Insights({ onChange }: { onChange?: () => void }) {
             <div key={i.id} className="list-item" style={{ alignItems: "flex-start", opacity: i.status === "seen" ? 0.65 : 1 }}>
               <span className={`badge ${i.kind === "conflict" ? "badge-bad" : i.kind === "stale" || i.kind === "duplicate" ? "badge-warn" : "badge-accent"}`}>{i.kind}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <b>{i.title}</b> {i.status === "new" && <span className="badge badge-ok" style={{ fontSize: 9.5 }}>new</span>}
+                <b>{i.title}</b> {i.status === "new" && <span className="badge badge-ok" style={{ fontSize: 11 }}>new</span>}
                 <div className="small muted">{i.body}</div>
               </div>
               <div className="row" style={{ gap: 2, flexWrap: "nowrap" }}>

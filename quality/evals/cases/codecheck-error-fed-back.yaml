@@ -1,0 +1,6 @@
+id: codecheck-error-fed-back
+area: code-gate
+description: Code a worker wrote that doesn't build is accepted without the error going back to it, or without a flag.
+input: { type: codecheck, check: loop }
+expect:
+  equals: { fed_back: true, flagged: true }

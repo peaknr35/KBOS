@@ -1,0 +1,34 @@
+# A glossary (SKOS fields), the shape `kbos vocab import <file> --scope <scope>` reads and `kbos vocab export` writes.
+# One entry per term. `pref_label` is the one official name; `alt_labels` are the synonyms and abbreviations people
+# actually write, so tagging and search map them all to the official term. `type` is a key from types.yaml.
+# `links` are named relationships (relations.yaml) to other terms, by their pref_label.
+scope: global            # or client:<name> / project:<name>: that glossary is used only inside that scope
+terms:
+  - pref_label: Order Fulfilment
+    alt_labels: [order processing, fulfillment]
+    type: business-process
+    definition: Taking a confirmed order through picking, packing and delivery.
+    broader: [Operations]
+    links:
+      realizes: [Customer Delivery]
+      accesses: [Order Record]
+
+  - pref_label: CRM
+    alt_labels: [Salesforce, customer system, customer relationship management]
+    type: application-component
+    definition: The system that holds customers, contacts and deals.
+    links:
+      serves: [Order Fulfilment]
+
+  - pref_label: Order Record
+    alt_labels: [sales order, SO]
+    type: data-object
+    definition: The stored record of one confirmed order.
+
+  - pref_label: Customer Delivery
+    type: business-service
+    definition: Getting the ordered goods to the customer.
+
+  - pref_label: Operations
+    type: business-function
+    definition: The work of producing and delivering what was sold.

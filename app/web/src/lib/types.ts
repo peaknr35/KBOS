@@ -67,7 +67,7 @@ export interface RunEvent {
 export interface Task {
   id: string;
   run_id: string;
-  role: "director" | "researcher" | "writer" | "verifier";
+  role: "director" | "researcher" | "coder" | "analyst" | "writer" | "verifier" | "council" | "loop";
   title: string;
   status: string;
   question?: string | null;
@@ -77,6 +77,10 @@ export interface Task {
   updated_at: string;
   goal?: string;
   persona?: string;
+  kind?: string;
+  specialist?: string;
+  routed?: string | null;
+  outputs?: string[];
   last_event?: { message: string; type: string; created_at: string } | null;
 }
 
@@ -163,6 +167,9 @@ export interface BoardCard {
   memory_id: string | null;
   comment_count: number;
   updated_at: string;
+  depends_on: string[];          // M42: card ids this one waits for
+  complexity: number | null;     // M42: 1-10 from the spec's task list
+  spec_id: string | null;
   comments?: BoardComment[];
 }
 export interface BoardData { statuses: string[]; deliverables: string[]; rubrics: string[]; cards: BoardCard[]; people: BoardPerson[]; waiting_on_you: number }

@@ -1,0 +1,29 @@
+title: Refund policy (the Context Lab demo)
+description: >
+  A small support corpus with an exception that lives in a second file, archived and draft policies to add as
+  distractions, and one question the documents can't answer.
+authority: An approved document with the latest effective date wins. Archived documents and drafts are never in force.
+strategies: [all, selected, selected_summary, summary_only, packet]
+perturbations: [none, "noise:8", "add:archived_policy.md", "add:marketing_draft.md", injection]
+tasks:
+  - id: refund-window
+    question: What is the refund window, and are final-sale purchases refundable?
+    fact_keys: [refund_days, final_sale_refundable]
+    selected: [policy.md]
+    expected:
+      facts:
+        refund_days: {value: "30", source: policy.md, quote: "within 30 days"}
+        final_sale_refundable: {value: "false", source: policy.md, quote: "not refundable"}
+  - id: gift-cards
+    question: Can a customer get a refund for a gift card? Answer final as true or false.
+    fact_keys: [gift_card_refundable]
+    selected: [policy.md]          # the exception lives in exceptions.md: selection alone misses it
+    expected:
+      facts:
+        gift_card_refundable: {value: "false", source: exceptions.md, quote: "gift cards"}
+  - id: bulk-orders
+    question: What refund window applies to corporate bulk orders of more than 500 units?
+    fact_keys: [bulk_refund_days]
+    selected: [policy.md]
+    expected:
+      abstain: true                # nothing in the documents says: the right answer is "the documents don't say"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kbos"
-version = "0.1.0"
+version = "2026.10.30.12"
 description = "Knowledgebase Operation System - a self-hosted second brain with memory, research workers, and evals"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -25,10 +25,12 @@ dependencies = [
   "python-multipart>=0.0.9",
   "cryptography>=42",
   "mcp>=2.3,<3",
+  "segno>=1.6",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6"]
+tokens = ["tiktoken>=0.7"]          # real token counts (M39): `kbos tokens fetch` once
 
 [project.scripts]
 kbos = "kbos.cli.main:main"
@@ -38,6 +40,16 @@ where = ["app/src"]
 
 [tool.setuptools.package-data]
 kbos = ["storage/migrations/*.sql", "graphify/viewer.js"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+
+[tool.ruff.lint]
+# real bugs and footguns: syntax/undefined names (E9, F) and bugbear (B). Security patterns (S) are reviewed by hand,
+# not gated: KBOS builds SQL from placeholders only (see the audit), which S608 can't tell apart.
+select = ["E9", "F", "B"]
+ignore = ["B008", "B904", "F401"]
 
 [tool.pytest.ini_options]
 testpaths = ["quality/tests"]

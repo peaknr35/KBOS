@@ -1,0 +1,13 @@
+id: spec-task-graph
+area: spec
+description: An idea becomes four stage files and a task list that is a clean graph (no cycles, every task scored 1-10).
+input:
+  type: spec
+  idea: "Export the jobs list as CSV from the Jobs screen"
+expect:
+  equals: { stages: 4, acyclic: true, scored: true }
+variants:
+  - name: on-the-board
+    input: { board: true }
+    expect:
+      equals: { stages: 4, acyclic: true, first_in_next: true, dependents_wait: true }

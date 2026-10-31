@@ -1,0 +1,11 @@
+id: evidence-missing-reported
+area: retrieval
+description: The part of the question no passage covers is named, so the answer can say what the notes don't support.
+input:
+  type: fits_question
+  check: missing
+  notes: ["The office is in York, near the station."]
+  ask: where is the office and what is the parking fee
+expect:
+  equals: { missing: [parking, fee] }
+  contains: ["Not found in these passages"]

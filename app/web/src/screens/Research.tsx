@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Ban, Check, Eye, FlaskConical, Loader2, MessageSquareReply, Presentation, Rocket, Wand2, Zap } from "lucide-react";
 import { useResearch, type LiveSession, type RunView } from "../store/research";
 import { useSettings } from "../store/settings";
-import { api, directUrl } from "../lib/api";
+import { api, useSignedUrl } from "../lib/api";
 import { ago, ms, tokens, usd } from "../lib/format";
 import type { Persona } from "../lib/types";
 import { StageBar, Timeline } from "../components/Timeline";
 import { SourceCards } from "../components/Sources";
 import { Markdown } from "../components/Markdown";
 import { ExportMenu } from "../components/ExportMenu";
+import { RunFiles } from "../components/RunFiles";
 import { ModelPicker } from "../components/ModelPicker";
 import { Empty, Modal, StatusBadge, toast } from "../components/ui";
 
@@ -183,6 +184,31 @@ function LiveView({ s }: { s: LiveSession }) {
   );
 }
 
+/** "Keep as a lesson": your feedback rewrites this report AND becomes a standing rule, so the next runs start from it. */
+function KeepLesson({ runId, onDone }: { runId: string; onDone: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const keep = async (revise: boolean) => {
+    setBusy(true);
+    try {
+      const r = await api<any>(`/api/runs/${runId}/keep`, { body: { feedback: text, revise } });
+      toast(`Kept as a lesson for ${r.scope}${r.revising ? " — rewriting this report with it" : ""}`, "ok");
+      setText("");
+      onDone();
+    } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card card-tight">
+      <div className="small" style={{ marginBottom: 6 }}><b>Teach the agents</b> <span className="muted">— what should every run like this do differently?</span></div>
+      <div className="row" style={{ flexWrap: "nowrap" }}>
+        <input className="input" style={{ height: 32 }} placeholder="e.g. Lead with the numbers, then the story" value={text} onChange={(e) => setText(e.target.value)} />
+        <button className="btn btn-sm btn-primary" disabled={busy || text.trim().length < 4} onClick={() => keep(true)}>Revise + keep</button>
+        <button className="btn btn-sm" disabled={busy || text.trim().length < 4} onClick={() => keep(false)}>Just keep</button>
+      </div>
+    </div>
+  );
+}
+
 function RunViewPanel({ id, view }: { id: string; view?: RunView }) {
   const { refreshRun } = useResearch();
   const run = view?.run;
@@ -191,6 +217,7 @@ function RunViewPanel({ id, view }: { id: string; view?: RunView }) {
   const waitingTask = run?.tasks?.find((t) => t.status === "awaiting_input");
   const reportArt = run?.artifacts?.filter((a) => a.kind === "report").slice(-1)[0];
   const htmlArt = run?.artifacts?.filter((a) => a.kind === "html").slice(-1)[0];
+  const htmlSrc = useSignedUrl(htmlArt ? `/api/artifacts/${htmlArt.id}` : undefined);   // never the token in a URL
 
   useEffect(() => {
     if (pendingApproval?.kind === "spec") setAnswer(run?.spec || "");
@@ -264,11 +291,13 @@ function RunViewPanel({ id, view }: { id: string; view?: RunView }) {
 
       {run.report ? (
         <ReportBlock title={run.report.title} markdown={run.report.markdown} sources={(run.report as any).sources || []}
-          htmlSrc={htmlArt ? directUrl(`/api/artifacts/${htmlArt.id}`) : undefined} />
+          htmlSrc={htmlSrc} />
       ) : (
         (view?.sources.length || 0) > 0 && <SourceCards items={view!.sources} />
       )}
       {reportArt && !run.report && <div className="muted small">Report draft saved — waiting for verification.</div>}
+      <RunFiles runId={id} status={run.status} />
+      {["done", "blocked"].includes(run.status) && <KeepLesson runId={id} onDone={() => refreshRun(id)} />}
 
       <div className="card card-tight">
         <h3><Eye size={14} /> Live turn loop <span className="muted small" style={{ fontWeight: 400 }}>— every step the workers take</span></h3>

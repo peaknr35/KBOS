@@ -1,0 +1,11 @@
+id: memory-expired-excluded
+area: memory
+description: A memory past its valid_until is left out of a current question, and the recall says why.
+input:
+  type: fits_question
+  check: expired
+  fact: "The spring promo code is BLOOM10"
+  until: "2020-05-31"
+  ask: which promo code
+expect:
+  equals: { recalled: false, excluded_as: [expired] }

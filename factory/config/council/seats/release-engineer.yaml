@@ -1,0 +1,13 @@
+key: release-engineer
+name: Release engineer
+pillar: Shipping
+question: Can this ship safely today, and can we undo it in five minutes if it goes wrong?
+dimension: Release safety
+default: false
+guard: false
+lens: |
+  - Check the order of steps: migrations, config, code, data backfills; what runs first and what if it stops halfway.
+  - Demand a rollback plan and a backup before anything irreversible.
+  - Look for secrets, debug flags, version bumps, changelog and docs that must ship with it.
+  - Prefer small releases you can watch over one big one.
+opponents: [eng-manager]

@@ -37,6 +37,15 @@ async def run(body: EvalIn, request: Request, _: Caller = Depends(caller)):
     return await run_evals(request.app.state.services, label=body.label, provider=body.provider, only=body.only)
 
 
+@router.get("/scoreboard")
+def scoreboard(request: Request, _: Caller = Depends(caller)):
+    """M50: pass rate per dollar and output tokens per task per model, real use per role, and the best-value pick."""
+    from ..evals import scoreboard as sb
+    svc = request.app.state.services
+    ev = sb.from_evals(svc.db.conn, settings=svc.settings)
+    return {"evals": ev, "usage": sb.from_usage(svc.db.conn), "recommend": sb.recommend(ev)}
+
+
 @router.get("/{eval_id}")
 def detail(eval_id: str, request: Request, _: Caller = Depends(caller)):
     svc = request.app.state.services

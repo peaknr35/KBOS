@@ -6,15 +6,14 @@ from __future__ import annotations
 
 import json
 
-from . import blocked, cached, get
+from . import blocked, cached, get, offered
 from .client import ConnectorError, call, read_resources
 
 
 def check_sync_tools(settings, name: str) -> list[str]:
     """Problems with a connector's sync_tools: only read-only tools may be synced (a sync never changes anything)."""
     cfg = get(settings, name)
-    info = cached(settings, name) or {}
-    ro = {t["name"]: t["read_only"] for t in info.get("tools", [])}
+    ro = {t["name"]: t["read_only"] for t in offered(cfg, cached(settings, name))}
     out = []
     for st in cfg.sync_tools:
         t = st.get("tool", "")
@@ -28,6 +27,9 @@ def check_sync_tools(settings, name: str) -> list[str]:
 async def sync(svc, name: str) -> dict:
     s = svc.settings
     cfg = get(s, name)
+    if cfg.preset == "notebooklm":                 # walks notebooks → sources instead of fixed sync_tools
+        from .notebooklm import sync as notebooklm_sync
+        return await notebooklm_sync(svc, name)
     why = blocked(s, cfg)
     if why:
         raise ConnectorError(f"{name}: {why}")
@@ -68,7 +70,7 @@ async def sync_all(svc) -> list[dict]:
     from . import all_connectors
     out = []
     for c in all_connectors(svc.settings):
-        if (c.sync_resources or c.sync_tools) and not blocked(svc.settings, c):
+        if (c.sync_resources or c.sync_tools or c.preset) and not blocked(svc.settings, c):
             try:
                 out.append(await sync(svc, c.name))
             except ConnectorError as exc:

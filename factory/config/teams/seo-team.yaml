@@ -1,0 +1,60 @@
+# A content team for one topic: keywords → posts, technical SEO and outreach in parallel, then a 90-day plan.
+# Copy it to make it yours: kbos team new my-seo --from seo-team   (your copy lives in data/teams/)
+key: seo-team
+name: SEO content team
+description: Keyword research, three draft posts, technical SEO, link ideas and a 90-day content plan for one topic.
+mission: "SEO content about {topic} that sends readers to {url}"
+vars:
+  topic: what the content is about, e.g. "AI agents for small businesses"
+  url: optional - the page readers should end up on
+budget_tokens: 300000
+max_workers: 5
+done_when: every seat's files are written, the posts use the keyword clusters, and the report ranks what to publish first
+constraints:
+  - Drafts for a human to edit and publish; nothing is posted anywhere.
+  - Cite sources for any number or claim about competitors.
+  - Plain language, no filler; each post 900-1300 words.
+review:
+  model: default          # the strong model checks everything
+seats:
+  - label: keywords
+    role: researcher
+    specialist: growth-marketer
+    model: cheap
+    brief: >
+      Research search demand for {topic}: 30-50 keywords grouped into 4-6 topic clusters, each with intent
+      (learn / compare / buy) and the questions people ask. Note 3-5 gaps competitors leave open.
+    outputs: [keywords.md]
+  - label: posts
+    role: analyst
+    model: default
+    after: [keywords]
+    brief: >
+      Write three blog post drafts about {topic}, one per strongest cluster from the keyword research, each with a
+      title, meta description (under 155 characters), headings that answer the cluster's questions, and a closing
+      call to action pointing to {url}.
+    outputs: [posts/*.md]
+  - label: technical
+    role: analyst
+    model: cheap
+    after: [keywords]
+    brief: >
+      For a site about {topic}: a page structure (hub page plus cluster pages), JSON-LD for an article and an FAQ,
+      and Open Graph tags as a template.
+    outputs: [technical-seo.md]
+  - label: links
+    role: researcher
+    specialist: growth-marketer
+    model: cheap
+    brief: >
+      Find 15-25 realistic link and mention opportunities for content about {topic} (communities, newsletters,
+      resource pages, podcasts), each with why it fits, plus two short outreach messages to adapt.
+    outputs: [links.md]
+  - label: plan
+    role: analyst
+    model: default
+    after: [keywords, posts]
+    brief: >
+      A 90-day content calendar for {topic} built on the clusters and the three drafts: what to publish each week,
+      which keyword it targets, and how each piece links to the others. Add a one-page content brief template.
+    outputs: [calendar.md]

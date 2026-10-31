@@ -28,20 +28,55 @@ Follow the user's stated preferences in <memory> for tone and format. Be concise
 
 async def answer_stream(svc, question: str, *, conversation_id: str | None = None, provider: str | None = None,
                         model: str | None = None, byok_key: str | None = None, use_web: bool = True,
-                        channel: str = "web", persist: bool | None = None) -> AsyncIterator[dict]:
+                        channel: str = "web", persist: bool | None = None, notes: str = "auto") -> AsyncIterator[dict]:
+    """notes: "auto" (knowledge/intent.py decides), "always" (search your notes), "never"."""
     s = svc.settings
     persist = (not s.public) if persist is None else persist
+    explicit = bool(provider or model or byok_key)
     try:
         llm = svc.provider(provider, byok_key)
     except ProviderError as exc:
         yield {"type": "error", "message": str(exc)}
         return
+    history = _history(svc, conversation_id) if persist and conversation_id else []
 
-    memory_text, memory_ids = "", []
+    # Small talk and general learning don't dig through your notes; your own things do (knowledge/intent.py)
+    from .intent import CHAT_SYSTEM, LEARN_SYSTEM, classify
+    mode, mode_why = ("learn", "public mode") if s.public else classify(svc, question, history, notes)
+    mode_source = "rules"
+    if notes == "auto" and not s.public and s.small_models.intent and mode in ("chat", "learn", "maybe"):
+        from ..lab.small import classify_intent       # a small model you promoted with proof (M52); rules if it fails
+        if (m := await classify_intent(svc, question)):
+            mode, mode_why, mode_source = m, "your promoted small model says so", "model"
+    if notes == "always" and not s.public:      # "Search my notes" after a plain answer: that intent call was wrong (M52)
+        from ..lab.judgments import mark
+        mark(svc.db.conn, task="intent", text=question, right=False, correct_label="mine")
+    if mode in ("chat", "learn"):
+        async for ev in _plain(svc, llm, question, history, mode, mode_why, CHAT_SYSTEM if mode == "chat" else LEARN_SYSTEM,
+                               conversation_id=conversation_id, channel=channel, persist=persist, explicit=explicit,
+                               model=model, source=mode_source):
+            yield ev
+        return
+
+    # The same fresh question with nothing changed since: answered from the cache, instantly and for $0 (knowledge/cache.py)
+    cache_key = None
+    if persist and not s.public and not history and s.cache.answers_ttl_s > 0 and not byok_key:
+        from . import cache
+        cache_key = cache.key(s, svc.db.conn, question, provider or f"auto:{s.models.default}:{s.models.cheap}", model or "")
+        hit = cache.get(svc.db.conn, cache_key)
+        if hit:
+            async for ev in _from_cache(svc, question, hit, conversation_id, channel):
+                yield ev
+            return
+
+    memory_text, memory_ids, matched_ids, memory_abstained, memory_excluded = "", [], [], None, []
     if not s.public:
         yield {"type": "status", "message": "Recalling what I know about you"}
         packet = svc.memory.recall(question, profile="answer")
-        memory_text, memory_ids = packet.text, packet.ids
+        memory_text, memory_ids, matched_ids = packet.text, packet.ids, packet.matched_ids
+        memory_abstained, memory_excluded = packet.abstain_reason or None, packet.excluded
+        if packet.history:
+            yield {"type": "status", "message": "You asked about the past: replaced memories are included, marked OLD"}
 
     judge = svc.judge
     route = None
@@ -62,6 +97,13 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
         n_ref = sum(1 for i in evidence.items if i.collection == "reference")
         yield {"type": "status", "message": f"Found {len(evidence.items)} passages" + (f" ({n_ref} from reference material)" if n_ref else "")
                + ("" if evidence.strong else " (weak match)")}
+        if mode == "maybe" and not evidence.strong and not evidence.named:   # your notes don't really cover it: plain answer
+            async for ev in _plain(svc, llm, question, history, "learn", "your notes don't cover this, so a general answer",
+                                   LEARN_SYSTEM, conversation_id=conversation_id, channel=channel, persist=persist,
+                                   explicit=explicit, model=model):
+                yield ev
+            return
+        mode = "mine"
 
     judged = {"saved_tokens": 0, "dropped": 0}
     if evidence.items and judge.wants("evidence_filter"):
@@ -87,11 +129,154 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
 
     yield {"type": "sources", "items": evidence.to_json()}
 
-    history = _history(svc, conversation_id) if persist and conversation_id else []
-    system = SYSTEM + ("\n\n<memory>\n" + memory_text + "\n</memory>" if memory_text else "") + "\n\n" + evidence.render()
-    req = ChatRequest(messages=history + [{"role": "user", "content": question}], system=system, model=model or "", max_tokens=1500)
+    # Router (knowledge/router.py): a short factual question your notes clearly answer goes to the cheap model
+    from .router import route as pick
+    chosen = pick(s, question, evidence_strong=evidence.strong, has_history=bool(history), explicit=explicit,
+                  intent=route[0] if route else None)
+    if chosen.cheap:
+        try:
+            llm, model = svc.provider(chosen.provider), chosen.model
+        except ProviderError:
+            chosen.reason, chosen.cheap = "big model: the cheap model isn't available", False
 
-    yield {"type": "status", "message": f"Writing answer with {llm.name}"}
+    from ..privacy import Masker, policy_flags, profile_block
+    from ..providers import health
+    profile = profile_block(s)
+    lesson_text, lesson_ids, lessons_skipped = "", [], []
+    if not s.public:               # your standing rules for the chat (scope "chat" or "all"), before KBOS's rules, which win
+        try:
+            from ..memory.procedural import lessons
+            taught = lessons.for_task(svc.db.conn, s, "chat", task=question, skipped=lessons_skipped)
+            if taught:
+                lesson_text, lesson_ids = lessons.block(taught) + "\n\n", [t["id"] for t in taught]
+                lessons.mark_used(svc.db.conn, lesson_ids)
+        except Exception:  # noqa: BLE001 - an answer never fails because of lessons (e.g. before migration 0018)
+            lesson_text, lesson_ids = "", []
+    # The part that's the same on every call comes first, so providers can cache it (M50); what changes per question
+    # (your lessons for it, memory, evidence) follows. Lessons say KBOS's own rules come first, wherever they sit.
+    stable = SYSTEM + ("\n\n" + profile if profile else "")
+    base_system = (stable + ("\n\n" + lesson_text.rstrip() if lesson_text else "")
+                   + ("\n\n<memory>\n" + memory_text + "\n</memory>" if memory_text else "") + "\n\n" + evidence.render())
+    base_messages = history + [{"role": "user", "content": question}]
+    mode = s.privacy.mask_pii
+    from ..observability import capture_prompt, current_request_id
+    if not explicit and not health.healthy(llm.name):     # known to be down (quota, missing model): skip it up front
+        nxt, why = health.pick(s, llm.name)
+        if nxt:
+            llm, model = svc.provider(nxt), ""
+            yield {"type": "status", "message": f"Fallback: {why}"}
+    tried: set[str] = set()
+    while True:
+        tried.add(llm.name)
+        masker = Masker() if mode == "all" or (mode == "cloud" and not llm.cfg.local) else None
+        system, messages, prefix = base_system, base_messages, stable
+        if masker:   # emails, phones, IBANs, cards, IDs become placeholders before a cloud model (restored below)
+            system = masker.mask(system)
+            messages = [{**m, "content": masker.mask(m["content"])} for m in messages]
+            prefix = Masker().mask(stable)   # the same placeholders the full mask gave it (numbered from the start)
+        req = ChatRequest(messages=messages, system=system, model=model or "", max_tokens=1500, cache_prefix=prefix)
+        prompt_file = capture_prompt(s, "chat", conversation_id or "", system, messages, model or llm.cfg.model)
+        yield {"type": "status", "message": f"Writing answer with {llm.name}" + (" (cheap model: short factual question)" if chosen.cheap else "")}
+        parts: list[str] = []
+        completion = None
+        try:
+            async for ch in llm.stream(req):
+                if ch.completion:
+                    completion = ch.completion
+                else:
+                    parts.append(ch.delta)
+                    shown = masker.stream(ch.delta) if masker else ch.delta
+                    if shown:
+                        yield {"type": "delta", "text": shown}
+            if masker and (rest := masker.flush()):
+                yield {"type": "delta", "text": rest}
+            break
+        except ProviderError as exc:
+            kind = health.mark(exc.provider, exc)
+            nxt = health.pick(s, exc.provider)[0] if kind and not explicit and not parts else None
+            if not nxt or nxt in tried:                  # explicit choice, mid-answer, transient, or nothing left: report it
+                yield {"type": "error", "message": str(exc)}
+                return
+            yield {"type": "status", "message": f"{exc.provider} {kind.replace('_', ' ')} — answering with {nxt} instead"}
+            llm, model = svc.provider(nxt), ""
+            chosen.cheap = False
+
+    answer = "".join(parts)
+    if masker:
+        answer = masker.unmask(answer)
+    flags = policy_flags(s, answer)
+    citations = evidence.cited(answer)
+    usage = {"provider": llm.name, "model": completion.model if completion else llm.cfg.model,
+             "tokens_in": completion.tokens_in if completion else 0, "tokens_out": completion.tokens_out if completion else 0,
+             "latency_ms": completion.latency_ms if completion else 0, "cost_usd": completion.cost_usd if completion else 0.0,
+             "tokens_cached": completion.tokens_cached if completion else 0, "saved_usd": completion.saved_usd if completion else 0.0}
+
+    context = context_ledger(SYSTEM, memory_text, evidence, history, question, citations, usage)
+    context["judge_saved_tokens"] = judged["saved_tokens"]
+    context["judge_dropped_passages"] = judged["dropped"]
+    context["route"] = {"cheap": chosen.cheap, "reason": chosen.reason}
+    context["cache"] = {"stable_prefix_tokens": _tok(stable), "cached_tokens": usage["tokens_cached"], "saved_usd": usage["saved_usd"]}
+    context["profile"] = bool(profile)
+    context["pii_masked"] = masker.count if masker else 0
+    context["policy_flags"] = flags
+    context["prompt_file"] = prompt_file
+
+    decisions: list[dict] = []
+    answer_id = None
+    if persist:
+        trace = {"question": question[:2000], "memory_ids": memory_ids, "matched_ids": matched_ids,
+                 "evidence_ids": [i.id for i in evidence.items], "cited_ids": [c["id"] for c in citations],
+                 "evidence_titles": {i.id: i.title for i in evidence.items}, "memory_abstained": memory_abstained,
+                 "lesson_ids": lesson_ids, "excluded": memory_excluded + [{**x, "lesson": True} for x in lessons_skipped],
+                 "missing": evidence.missing,
+                 "provider": usage["provider"], "model": usage["model"]}
+        conversation_id, user_msg_id, answer_id = _archive(svc, conversation_id, question, answer, citations, usage, channel, trace)
+        if notes == "auto":
+            from ..lab.judgments import record
+            record(svc.db.conn, "intent", question, "mine", mode_source, ref=answer_id)
+        import asyncio
+        for d in await asyncio.to_thread(svc.memory.observe, question, ("message", user_msg_id)):
+            decisions.append(d.as_dict())
+        # retrieval alone teaches nothing: count the recall; links change only when you say how the answer went
+        svc.memory.mark_recalled(memory_ids)
+        activity(svc.db.conn, "usage", f"Answered with {usage['provider']}: {usage['tokens_in']} in / {usage['tokens_out']} out",
+                 {"role": "writer", "persona": "chat", "channel": channel, **usage, "context": context, "cached": False,
+                  "route": context["route"], "request_id": current_request_id(), "policy_flags": flags,
+                  "conversation_id": conversation_id, "scope": _answer_scope(svc, citations),
+                  "cited_scopes": _cited_scopes(svc, citations)})
+        if cache_key and citations and not evidence.used_web:
+            from . import cache
+            cache.put(svc.db.conn, cache_key, question, answer, citations, usage["provider"], usage["model"], s.cache.answers_ttl_s)
+
+    yield {"type": "done", "answer": answer, "citations": citations, "usage": usage, "conversation_id": conversation_id,
+           "answer_id": answer_id, "memory_abstained": memory_abstained, "excluded": memory_excluded + lessons_skipped,
+           "missing": evidence.missing,
+           "memory": decisions, "used_web": evidence.used_web, "abstained": not citations, "context": context,
+           "suggest": "research" if route and route[0] == "deep_research" else None, "cached": False, "policy_flags": flags,
+           "mode": "mine", "mode_why": mode_why}
+
+
+async def _plain(svc, llm, question: str, history: list[dict], mode: str, why: str, system_rules: str, *,
+                 conversation_id, channel: str, persist: bool, explicit: bool, model: str | None, source: str = "rules"):
+    """A conversational or teaching answer: no note search, no memory recall, no citations. Your profile (name,
+    preferences) still shapes it. Small talk goes to the cheap model when one is set."""
+    from ..privacy import Masker, profile_block
+    s = svc.settings
+    yield {"type": "status", "message": "Just talking" if mode == "chat" else "Answering from general knowledge (not your notes)"}
+    if mode == "chat" and not explicit and s.models.cheap and "/" in s.models.cheap:
+        prov, _, cheap_model = s.models.cheap.partition("/")
+        try:
+            llm, model = svc.provider(prov), cheap_model
+        except ProviderError:
+            pass
+    profile = profile_block(s)
+    system = system_rules + ("\n\n<memory>\n" + profile + "\n</memory>" if profile else "")
+    messages = history + [{"role": "user", "content": question}]
+    masker = Masker() if s.privacy.mask_pii == "all" or (s.privacy.mask_pii == "cloud" and not llm.cfg.local) else None
+    if masker:
+        system = masker.mask(system)
+        messages = [{**m, "content": masker.mask(m["content"])} for m in messages]
+    req = ChatRequest(messages=messages, system=system, model=model or "", max_tokens=300 if mode == "chat" else 1200)
     parts: list[str] = []
     completion = None
     try:
@@ -100,34 +285,54 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
                 completion = ch.completion
             else:
                 parts.append(ch.delta)
-                yield {"type": "delta", "text": ch.delta}
+                shown = masker.stream(ch.delta) if masker else ch.delta
+                if shown:
+                    yield {"type": "delta", "text": shown}
+        if masker and (rest := masker.flush()):
+            yield {"type": "delta", "text": rest}
     except ProviderError as exc:
         yield {"type": "error", "message": str(exc)}
         return
-
     answer = "".join(parts)
-    citations = evidence.cited(answer)
+    if masker:
+        answer = masker.unmask(answer)
     usage = {"provider": llm.name, "model": completion.model if completion else llm.cfg.model,
              "tokens_in": completion.tokens_in if completion else 0, "tokens_out": completion.tokens_out if completion else 0,
-             "latency_ms": completion.latency_ms if completion else 0, "cost_usd": completion.cost_usd if completion else 0.0}
-
-    context = context_ledger(SYSTEM, memory_text, evidence, history, question, citations, usage)
-    context["judge_saved_tokens"] = judged["saved_tokens"]
-    context["judge_dropped_passages"] = judged["dropped"]
-
-    decisions: list[dict] = []
+             "latency_ms": completion.latency_ms if completion else 0, "cost_usd": completion.cost_usd if completion else 0.0,
+             "tokens_cached": completion.tokens_cached if completion else 0, "saved_usd": completion.saved_usd if completion else 0.0}
+    answer_id = None
     if persist:
-        conversation_id, user_msg_id = _archive(svc, conversation_id, question, answer, citations, usage, channel)
-        import asyncio
-        for d in await asyncio.to_thread(svc.memory.observe, question, ("message", user_msg_id)):
-            decisions.append(d.as_dict())
-        svc.memory.mark_recalled(memory_ids)
+        trace = {"question": question[:2000], "mode": mode, "provider": usage["provider"], "model": usage["model"]}
+        conversation_id, _user_msg_id, answer_id = _archive(svc, conversation_id, question, answer, [], usage, channel, trace)
+        from ..lab.judgments import record
+        record(svc.db.conn, "intent", question, mode, source, ref=answer_id)
         activity(svc.db.conn, "usage", f"Answered with {usage['provider']}: {usage['tokens_in']} in / {usage['tokens_out']} out",
-                 {"role": "writer", "persona": "chat", "channel": channel, **usage, "context": context})
+                 {"role": "writer", "persona": "chat", "channel": channel, **usage, "mode": mode, "cached": False,
+                  "conversation_id": conversation_id})
+    yield {"type": "done", "answer": answer, "citations": [], "usage": usage, "conversation_id": conversation_id,
+           "answer_id": answer_id, "memory_abstained": None, "excluded": [], "missing": [], "memory": [], "used_web": False,
+           "abstained": False, "context": {"mode": mode}, "suggest": None, "cached": False, "policy_flags": [],
+           "mode": mode, "mode_why": why}
 
-    yield {"type": "done", "answer": answer, "citations": citations, "usage": usage, "conversation_id": conversation_id,
-           "memory": decisions, "used_web": evidence.used_web, "abstained": not citations, "context": context,
-           "suggest": "research" if route and route[0] == "deep_research" else None}
+
+async def _from_cache(svc, question: str, hit: dict, conversation_id, channel: str):
+    """Replay a cached answer: same citations, nothing sent to a model. Your question is still archived and can
+    still be remembered."""
+    import asyncio
+    from ..observability import current_request_id
+    yield {"type": "status", "message": "Answered from the cache (same question, nothing changed since)"}
+    yield {"type": "sources", "items": hit["citations"]}
+    yield {"type": "delta", "text": hit["answer"]}
+    usage = {"provider": hit["provider"], "model": hit["model"], "tokens_in": 0, "tokens_out": 0, "latency_ms": 0, "cost_usd": 0.0}
+    conversation_id, user_msg_id, answer_id = _archive(svc, conversation_id, question, hit["answer"], hit["citations"], usage, channel,
+                                                       {"question": question[:2000], "cached": True, "memory_ids": [], "matched_ids": [],
+                                                        "cited_ids": [c["id"] for c in hit["citations"]]})
+    decisions = [d.as_dict() for d in await asyncio.to_thread(svc.memory.observe, question, ("message", user_msg_id))]
+    activity(svc.db.conn, "usage", "Answered from the cache", {"role": "writer", "persona": "chat", "channel": channel, **usage,
+                                                               "cached": True, "request_id": current_request_id()})
+    yield {"type": "done", "answer": hit["answer"], "citations": hit["citations"], "usage": usage, "conversation_id": conversation_id,
+           "answer_id": answer_id, "memory": decisions, "used_web": False, "abstained": not hit["citations"], "context": {"cached": True},
+           "suggest": None, "cached": True, "policy_flags": []}
 
 
 async def _judge_filter(judge, question: str, packet: EvidencePacket, judged: dict):
@@ -146,8 +351,35 @@ async def _judge_filter(judge, question: str, packet: EvidencePacket, judged: di
     yield {"type": "status", "message": msg}
 
 
+def _cited_scopes(svc, citations: list[dict]) -> list[str]:
+    """Every brain an answer drew on (M41): an answer citing two brains sends a signal along the nerve between them."""
+    try:
+        from ..brains.scope import doc_scope
+        return sorted({s for c in citations if c.get("document_id") and (s := doc_scope(svc.db.conn, c["document_id"]))})[:8]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _answer_scope(svc, citations: list[dict]) -> str | None:
+    """The brain an answer belongs to (M40): the deepest folder shared by the documents it cited. None = the root."""
+    try:
+        from ..brains.scope import doc_scope, parts
+        scopes = [doc_scope(svc.db.conn, c["document_id"]) for c in citations if c.get("document_id")]
+        scopes = [s for s in scopes if s]
+        if not scopes or len({parts(s)[1] for s in scopes}) != 1:   # from several projects: the whole brain answered
+            return None
+        common = scopes[0]
+        for s in scopes[1:]:
+            while common and not (s == common or s.startswith(common + "/")):
+                common = common.rsplit("/", 1)[0] if "/" in common.split(":", 1)[1] else ""
+        return common or None
+    except Exception:  # noqa: BLE001 - a scope is extra; the answer is already given
+        return None
+
+
 def _tok(text: str) -> int:
-    return (len(text) + 3) // 4  # ≈ tokens; good enough to see where context goes
+    from ..tokens import count
+    return count(text)          # real tokens with tiktoken (M39), else the ÷4 estimate
 
 
 def context_ledger(system: str, memory_text: str, evidence, history: list[dict], question: str, citations: list[dict], usage: dict) -> dict:
@@ -180,7 +412,9 @@ def _history(svc, conversation_id: str, max_messages: int = 6) -> list[dict]:
     return [{"role": r["role"], "content": r["content"]} for r in reversed(rs)]
 
 
-def _archive(svc, conversation_id, question, answer, citations, usage, channel) -> tuple[str, str]:
+def _archive(svc, conversation_id, question, answer, citations, usage, channel, trace: dict | None = None) -> tuple[str, str, str]:
+    """Store the exchange. `trace` = what the answer relied on (memory ids, evidence ids, what it cited), so feedback
+    on it later teaches the right memories (memory/episodic/feedback.py). Returns (conversation, question, answer) ids."""
     conn = svc.db.conn
     ts = now()
     with tx(conn):
@@ -192,8 +426,9 @@ def _archive(svc, conversation_id, question, answer, citations, usage, channel) 
         user_id = new_id("msg")
         conn.execute("INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?,?,?,?,?)",
                      (user_id, conversation_id, "user", question, ts))
-        conn.execute("""INSERT INTO messages (id, conversation_id, role, content, citations, provider, model, tokens_in, tokens_out, created_at)
-                        VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                     (new_id("msg"), conversation_id, "assistant", answer, json.dumps(citations), usage["provider"], usage["model"],
-                      usage["tokens_in"], usage["tokens_out"], now()))
-    return conversation_id, user_id
+        answer_id = new_id("msg")
+        conn.execute("""INSERT INTO messages (id, conversation_id, role, content, citations, provider, model, tokens_in, tokens_out, created_at, trace)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                     (answer_id, conversation_id, "assistant", answer, json.dumps(citations), usage["provider"], usage["model"],
+                      usage["tokens_in"], usage["tokens_out"], now(), json.dumps(trace) if trace is not None else None))
+    return conversation_id, user_id, answer_id

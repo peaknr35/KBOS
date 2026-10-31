@@ -1,0 +1,6 @@
+id: intent-labelled-by-search-button
+area: chat
+description: Pressing "Search my notes" after a general answer labels that intent call wrong (should have been mine).
+input: { type: judgments, message: "What is photosynthesis?" }
+expect:
+  equals: { outcome: wrong, truth: mine }

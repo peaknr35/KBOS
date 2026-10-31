@@ -136,14 +136,57 @@ async def _shell_run(svc, args, ctx) -> dict:
         return _err(exc)
     cfg = svc.settings.computer
     argv = (["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd] if sys.platform == "win32" else ["/bin/sh", "-c", cmd])
+    code, out, err, timed_out = await asyncio.to_thread(run_tree, argv, cwd, cfg.command_timeout, cfg.max_output)
+    if timed_out:
+        return {"summary": "timed out", "content": f"`{cmd}` ran longer than {cfg.command_timeout}s; it and everything it started were stopped"}
+    text = out + (f"\n[stderr]\n{err}" if err.strip() else "")
+    return {"summary": f"`{cmd[:60]}` → exit {code}", "content": "", "evidence": [
+        {"kind": "command", "title": cmd[:120], "location": str(cwd), "date": "", "passage": (text[:cfg.max_output] or "(no output)")}]}
+
+
+def run_tree(argv: list[str], cwd, timeout: float, cap: int) -> tuple[int | None, str, str, bool]:
+    """Run a command so that it AND everything it spawns can be stopped together (a timeout that only killed the shell
+    would leave its children running). Output is read with a byte cap; the excess is discarded, never stored."""
+    import threading
+    kw = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True})
+    p = subprocess.Popen(argv, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, **kw)
+    bufs: dict[str, bytearray] = {"out": bytearray(), "err": bytearray()}
+
+    def drain(stream, key: str) -> None:
+        for chunk in iter(lambda: stream.read(8192), b""):
+            room = cap - len(bufs[key])
+            if room > 0:
+                bufs[key] += chunk[:room]                # keep reading so the child never blocks on a full pipe
+    readers = [threading.Thread(target=drain, args=(p.stdout, "out"), daemon=True),
+               threading.Thread(target=drain, args=(p.stderr, "err"), daemon=True)]
+    for t in readers:
+        t.start()
+    timed_out = False
     try:
-        r = await asyncio.to_thread(subprocess.run, argv, cwd=str(cwd), capture_output=True, text=True, timeout=cfg.command_timeout,
-                                    encoding="utf-8", errors="replace")
+        p.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        return {"summary": "timed out", "content": f"`{cmd}` ran longer than {cfg.command_timeout}s and was stopped"}
-    out = (r.stdout or "") + (f"\n[stderr]\n{r.stderr}" if r.stderr.strip() else "")
-    return {"summary": f"`{cmd[:60]}` → exit {r.returncode}", "content": "", "evidence": [
-        {"kind": "command", "title": cmd[:120], "location": str(cwd), "date": "", "passage": (out[:cfg.max_output] or "(no output)")}]}
+        timed_out = True
+        kill_tree(p.pid)
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    for t in readers:
+        t.join(timeout=5)
+    dec = lambda b: bytes(b).decode("utf-8", errors="replace")   # noqa: E731
+    return p.returncode, dec(bufs["out"]), dec(bufs["err"]), timed_out
+
+
+def kill_tree(pid: int) -> None:
+    """Stop a process and all its descendants: taskkill /T on Windows, the process group elsewhere."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+    else:
+        import signal
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
 
 
 async def _file_write(svc, args, ctx) -> dict:
@@ -158,7 +201,7 @@ async def _file_write(svc, args, ctx) -> dict:
             f.write(text)
     else:
         p.write_text(text, encoding="utf-8")
-    return {"summary": f"wrote {p.name}", "content": f"wrote {len(text)} chars to {p}"}
+    return {"summary": f"wrote {p.name}", "content": f"wrote {len(text)} chars to {p}", "path": str(p)}
 
 
 async def _open(svc, args, ctx) -> dict:

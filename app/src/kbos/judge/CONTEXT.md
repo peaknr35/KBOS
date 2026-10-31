@@ -15,7 +15,7 @@ It replaces KBOS's fragile regexes and thresholds wherever it's available. Brain
 ## Where it decides
 | Decision | Caller | Fallback when off/failed |
 |---|---|---|
-| Worth remembering? as what? (remember / review / skip) | `memory.Memory._classify` | `memory/policy.py` regexes |
+| Worth remembering? as what? (remember / review / skip) | `memory.Memory._classify` | `memory/metamemory/admission.py` regexes |
 | Does a new memory contradict an old one? | `memory.Memory._find_rival` | same-subject + polarity |
 | Keep / drop each retrieved passage (relevance, evidence, injection) | `knowledge/answer.py::_judge_filter` | keyword coverage + regex flags |
 | Needs the web? A full research run? | `knowledge/answer.py` (route) | coverage → web fallback |

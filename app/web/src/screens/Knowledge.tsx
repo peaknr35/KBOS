@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { BookOpen, FolderInput, FolderKanban, Loader2, NotebookPen, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
-import { Empty, toast } from "../components/ui";
+import { Empty, toast, pressable } from "../components/ui";
 import { useBrainUI } from "../brain/bus";
 
 interface Doc { id: string; source: string; title: string; location: string; ts: string; ingested_at: string; chunks: number; collection: string; project?: string }
@@ -96,7 +96,7 @@ export function Knowledge() {
       <div className="grid grid-2" style={{ marginBottom: 16 }}>
         <div className="card">
           <h3><Upload size={15} /> Add files</h3>
-          <div className={`dropzone ${over ? "over" : ""}`} onClick={() => file.current?.click()}
+          <div className={`dropzone ${over ? "over" : ""}`} {...pressable(() => file.current?.click())} aria-label="Add files: click or drop them here"
             onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files); }}>
             {busy === "upload" ? <Loader2 className="spin" /> : <Upload />}

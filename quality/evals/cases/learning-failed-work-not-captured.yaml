@@ -1,0 +1,6 @@
+id: learning-failed-work-not-captured
+area: learning-loop
+description: A failed run is captured as experience to reuse (scratch work must never become memory).
+input: { type: learning, check: failed_not_captured }
+expect:
+  equals: { captured: false }

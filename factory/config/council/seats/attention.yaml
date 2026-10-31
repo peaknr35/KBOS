@@ -1,0 +1,12 @@
+key: attention
+name: Attention and distribution
+pillar: Marketing and attention
+question: Where does the attention come from, and is it underpriced?
+dimension: Attention and distribution
+default: true
+lens: |
+  - Ask where the buyers already spend their attention, and whether reaching them there is cheap now.
+  - Prefer a channel the team can feed every week over a one-off launch.
+  - Content and reputation compound; paid reach stops when the money stops.
+  - Name the first 100 people and exactly how they hear about it.
+opponents: [money]

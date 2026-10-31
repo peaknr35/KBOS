@@ -259,3 +259,75 @@ def test_files_api_disabled(services):
     c = TestClient(create_app(services, embed_worker=False))
     assert c.get("/api/files").json()["status"]["enabled"] is False
     assert c.post("/api/files", files={"file": ("a.txt", b"a", "text/plain")}).status_code == 409
+
+
+def test_store_init_write_puts_key_in_env_without_showing_it(tmp_path, monkeypatch, capsys):
+    import argparse
+    from kbos.cli import main as cli
+    from kbos.storage_remote import crypto
+    env = tmp_path / ".env"
+    env.write_text("KBOS_API_TOKEN=abc\n", encoding="utf-8")
+    monkeypatch.setattr("kbos.paths.ENV_FILE", env)
+    monkeypatch.setenv(crypto.KEY_ENV, "x")             # recorded, so teardown removes the key cmd_store sets
+    monkeypatch.delenv(crypto.KEY_ENV)
+    cli.cmd_store(argparse.Namespace(action="init", write=True, target=None, out=None))
+    line = next(x for x in env.read_text(encoding="utf-8").splitlines() if x.startswith(crypto.KEY_ENV + "="))
+    key = line.split("=", 1)[1]
+    assert crypto.parse_key(key) is not None
+    assert key not in capsys.readouterr().out          # never on screen
+    cli.cmd_store(argparse.Namespace(action="init", write=True, target=None, out=None))
+    assert env.read_text(encoding="utf-8").count(crypto.KEY_ENV + "=") == 1   # an existing key is kept
+
+
+def test_backup_is_compressed_and_restores_as_the_database(services, store, bot, tmp_path):
+    services.db.conn.execute("INSERT INTO runs (id, kind, goal, status, created_at, updated_at) VALUES ('r9','research','zipped goal','done',?,?)",
+                             (now(), now()))
+    rec = archive.backup_db(services)
+    assert rec["name"].endswith(".sqlite.gz") and rec["meta"]["compressed"] == "gzip"
+    out = store.restore_to(rec["id"], tmp_path / "back.sqlite")
+    assert rec["size"] < out.stat().st_size                                  # compressed on the way out, whole on the way back
+    assert sqlite3.connect(out).execute("SELECT goal FROM runs WHERE id='r9'").fetchone()[0] == "zipped goal"
+    fresh = RemoteStore(services.db, tmp_path, client=client(bot))           # disaster recovery unpacks it too
+    fresh.recover_db(tmp_path / "recovered.sqlite")
+    assert (tmp_path / "recovered.sqlite").read_bytes() == out.read_bytes()
+    assert archive.pending_backup(services) is None                          # nothing left waiting
+
+
+def test_a_cut_off_upload_resumes_from_the_last_chunk(services, bot, keys, monkeypatch, tmp_path):
+    small = RemoteStore(services.db, services.settings.data_dir, client=client(bot), chunk_size=4096)
+    services._remote_store = small
+    services.db.conn.execute("CREATE TABLE IF NOT EXISTS filler (x TEXT)")
+    services.db.conn.executemany("INSERT INTO filler VALUES (?)", [(os.urandom(64).hex(),) for _ in range(400)])
+    sent = {"n": 0}
+    real = small._client.send_document
+
+    def flaky(data, filename, caption=""):
+        if sent["n"] == 3:
+            raise KeyboardInterrupt                                           # KBOS stopped mid-upload
+        sent["n"] += 1
+        return real(data, filename, caption)
+    monkeypatch.setattr(small._client, "send_document", flaky)
+    with pytest.raises(KeyboardInterrupt):
+        archive.backup_db(services)
+    snap = archive.pending_backup(services)
+    assert snap is not None and archive.backup_due(services)                  # it's waiting to finish, not lost
+    monkeypatch.setattr(small._client, "send_document", real)
+    calls_before = bot.calls.count("sendDocument")
+    rec = archive.backup_db(services)
+    resent = bot.calls.count("sendDocument") - calls_before
+    assert resent == len(rec["chunks"]) - 3 + 1                               # the rest, plus the pinned manifest
+    assert small.restore_to(rec["id"], tmp_path / "r.sqlite").exists()
+
+
+def test_the_upload_never_holds_the_job_slot(services, store, monkeypatch):
+    from kbos.jobs import busy
+    seen = []
+    real = store._client.send_document
+
+    def spy(data, filename, caption=""):
+        if filename.endswith(".kbos") and "manifest" not in filename:
+            seen.append(busy(services))
+        return real(data, filename, caption)
+    monkeypatch.setattr(store._client, "send_document", spy)
+    archive.backup_db(services)
+    assert seen and not any(seen)                                             # other jobs can run while it uploads

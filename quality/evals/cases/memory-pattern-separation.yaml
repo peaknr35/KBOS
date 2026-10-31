@@ -1,0 +1,12 @@
+id: memory-pattern-separation
+area: memory
+description: >
+  Two near-identical facts; the question must bring the RIGHT one first (pattern separation, after ICM-Memory-Agent).
+input:
+  type: memory
+  steps:
+    - { remember: "The staging release label is cedar-aaa111", kind: fact }
+    - { remember: "The production release label is cedar-bbb222", kind: fact }
+    - { new_session: true }
+  recall: "what is the production release label"
+expect: { first_contains: "cedar-bbb222" }

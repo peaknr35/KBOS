@@ -123,10 +123,52 @@ def embed_memories(svc) -> int:
             vecs = e.embed([t for _, t in batch])
         except (httpx.HTTPError, KeyError, ValueError):
             break
-        for (i, _), v in zip(batch, vecs):
+        for (i, _), v in zip(batch, vecs, strict=False):
             conn.execute("INSERT OR REPLACE INTO memory_embeddings (memory_id, model, dim, vector) VALUES (?,?,?,?)", (i, e.key, len(v), _blob(v)))
             made += 1
     return made
+
+
+RAM_SHARE = 0.25   # semantic search holds every vector in one matrix: refuse to plan past a quarter of this machine's RAM
+
+
+def total_ram() -> int:
+    """Physical memory in bytes (0 when unknown)."""
+    import os
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class MEMSTAT(ctypes.Structure):
+                _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("avail", ctypes.c_ulonglong), ("pt", ctypes.c_ulonglong), ("pa", ctypes.c_ulonglong),
+                            ("vt", ctypes.c_ulonglong), ("va", ctypes.c_ulonglong), ("ve", ctypes.c_ulonglong)]
+            m = MEMSTAT()
+            m.len = ctypes.sizeof(MEMSTAT)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return int(m.total)
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def _dims(conn, model: str) -> int:
+    r = conn.execute("SELECT vector FROM embeddings WHERE model=? LIMIT 1", (model,)).fetchone()
+    if r:
+        return len(r[0]) // 2
+    m = model.lower()
+    return 768 if "nomic" in m else 1536 if "3-small" in m or "ada" in m else 3072 if "3-large" in m else 1024
+
+
+def vector_guard(conn, model: str, pending: int = 0) -> dict:
+    """Size of the in-memory vector matrix once `pending` more passages are embedded, against this machine's RAM.
+    Past RAM_SHARE, brute-force search is the bottleneck: use an ANN index (sqlite-vec / HNSW) or embed less."""
+    have = conn.execute("SELECT COUNT(*) FROM embeddings WHERE model=?", (model,)).fetchone()[0]
+    n = have + pending
+    need = n * _dims(conn, model) * 2 * 2          # float16, and the build briefly holds two copies
+    ram = total_ram()
+    return {"vectors": n, "matrix_gb": round(need / 1e9, 2), "ram_gb": round(ram / 1e9, 1),
+            "too_big": bool(ram and need > ram * RAM_SHARE)}
 
 
 def estimate(svc, include_code: bool = False) -> dict:
@@ -134,7 +176,8 @@ def estimate(svc, include_code: bool = False) -> dict:
     chunks, mems = _pending(svc.db.conn, e.key, include_code, None)
     tokens = sum(len(t) for _, t in chunks + mems) // 4
     return {"model": e.key, "available": e.available, "chunks": len(chunks), "memories": len(mems), "tokens": tokens,
-            "cost_usd": round(tokens / 1e6 * PRICE_PER_MTOK.get(e.provider, 0.02), 4)}
+            "cost_usd": round(tokens / 1e6 * PRICE_PER_MTOK.get(e.provider, 0.02), 4),
+            "guard": vector_guard(svc.db.conn, e.key, len(chunks))}
 
 
 def embed_pending(svc, include_code: bool = False, limit: int | None = None) -> dict:
@@ -157,7 +200,7 @@ def embed_pending(svc, include_code: bool = False, limit: int | None = None) -> 
                 failed += len(batch)
                 job.log(f"batch failed: {str(exc)[:120]}")
                 continue
-            for (kind, i, t), v in zip(batch, vecs):
+            for (kind, i, t), v in zip(batch, vecs, strict=False):
                 if kind == "chunk":
                     conn.execute("INSERT OR REPLACE INTO embeddings (chunk_id, model, dim, vector) VALUES (?,?,?,?)", (i, e.key, len(v), _blob(v)))
                 else:
@@ -165,6 +208,8 @@ def embed_pending(svc, include_code: bool = False, limit: int | None = None) -> 
                                  (i, e.key, len(v), _blob(v)))
                 tokens += len(t) // 4
             done += len(batch)
+            if start // BATCH % 50 == 49:       # a whole library takes hours: every ~50 batches, let a waiting job go first
+                job.yield_turn()
         job.progress(done, force=True)
         cost = round(tokens / 1e6 * PRICE_PER_MTOK.get(e.provider, 0.02), 6)
         job.log(f"{done} embedded · {failed} failed · ≈${cost:.4f}")

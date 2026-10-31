@@ -5,12 +5,15 @@ import { ms, tokens, usd } from "../lib/format";
 import { useBrainUI } from "./bus";
 import { useJobs, countsFrom, useBrainStats, useLedger, type LedgerEntry } from "./feed";
 import { REGION, REGIONS, TOKEN_IN_COLOR, TOKEN_OUT_COLOR, UNITS, stageOf } from "./regions";
+import { SensesPanel } from "./SensesPanel";
+import { GlideBar, GlideNum } from "../components/Glide";
+import { useMovable } from "../components/useMovable";
 
 function Bar({ label, value, color, title }: { label: string; value: number; color: string; title: string }) {
   return (
     <div className="nbar" title={title}>
       <span>{label}</span>
-      <div className="nbar-track"><div className="nbar-fill" style={{ width: `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`, background: color, boxShadow: `0 0 10px ${color}` }} /></div>
+      <div className="nbar-track"><GlideBar value={value} className="nbar-fill" style={{ background: color }} /></div>
     </div>
   );
 }
@@ -26,9 +29,10 @@ export function NeuralStats() {
   const mods = s?.modulators;
   const vals = Object.values(firing).map((v) => v || 0);
   const busy = vals.length ? Math.max(...vals) : 0;
+  const mv = useMovable("neural-stats");
   const wasteShare = s && s.tokens_in_24h ? Math.min(1, s.context_waste_24h / s.tokens_in_24h) : 0;
   return (
-    <div className="glass neural-stats">
+    <div className="glass neural-stats movable" {...mv}>
       <button className="panel-title as-btn" onClick={() => setOpen(!open)}>
         KBOS NEURAL ACTIVITY
         <span className={`live ${alive ? "" : "off"}`} title={alive ? "Server answered the last health check" : "Server not answering"}><i />{alive ? "LIVE" : "OFFLINE"}</span>
@@ -37,18 +41,22 @@ export function NeuralStats() {
       {open && (
         <>
           <div className="stat-group">STORED</div>
-          <div className="stat" title="Lit neurons in the brain = these items"><span>Neurons</span><b>{s ? (s.passages + s.memories).toLocaleString() : "—"}</b></div>
-          <div className="stat"><span>Knowledge</span><b>{s?.passages ?? "—"} <em>passages / {s?.documents ?? 0} docs</em></b></div>
-          <div className="stat"><span>Memory</span><b>{s?.memories ?? "—"} <em>/ {s?.memory_links ?? 0} source links</em></b></div>
+          <div className="stat" title="Lit neurons in the brain = these items"><span>Neurons</span><b>{s ? <GlideNum value={s.passages + s.memories} /> : "—"}</b></div>
+          <div className="stat"><span>Knowledge</span><b>{s ? <GlideNum value={s.passages} /> : "—"} <em>passages / {s?.documents ?? 0} docs</em></b></div>
+          <div className="stat"><span>Memory</span><b>{s ? <GlideNum value={s.memories} /> : "—"} <em>/ {s?.memory_links ?? 0} source links</em></b></div>
           <div className="stat" title="Learned while sleeping: synapses between memories, insights, approved claims (release)">
             <span>Learned</span><b>{s?.synapses ?? 0} <em>synapses · {s?.insights ?? 0} insights{s?.insights_new ? ` (${s.insights_new} new)` : ""} · {s?.claims_approved ?? 0} claims{s?.release ? ` v${s.release}` : ""}</em></b>
           </div>
           <div className={`stage-badge s-${stage.label}`} title="Grows with passages + memories×5 + runs×10">{stage.label}</div>
 
           <div className="stat-group">METABOLISM · 24H</div>
-          <div className="stat" title="Model calls and tokens: context fed in vs tokens generated"><span>Model calls</span><b>{s?.model_calls_24h ?? 0}</b></div>
-          <div className="stat"><span>Tokens</span><b><em style={{ color: TOKEN_IN_COLOR }}>{tokens(s?.tokens_in_24h ?? 0)} in</em> · <em style={{ color: TOKEN_OUT_COLOR }}>{tokens(s?.tokens_out_24h ?? 0)} out</em></b></div>
+          <div className="stat" title="Model calls and tokens: context fed in vs tokens generated"><span>Model calls</span><b><GlideNum value={s?.model_calls_24h ?? 0} /></b></div>
+          <div className="stat"><span>Tokens</span><b><em style={{ color: TOKEN_IN_COLOR }}><GlideNum value={s?.tokens_in_24h ?? 0} format={tokens} /> in</em> · <em style={{ color: TOKEN_OUT_COLOR }}><GlideNum value={s?.tokens_out_24h ?? 0} format={tokens} /> out</em></b></div>
           <div className="stat"><span>Cost</span><b>{usd(s?.cost_24h ?? 0)}</b></div>
+          {(s?.cached_24h || 0) > 0 && (
+            <div className="stat" title="Prompt tokens your providers reused from their cache instead of reading again (M50)">
+              <span>From cache</span><b>{tokens(s!.cached_24h!)} <em>{s?.saved_24h ? `saved ${usd(s.saved_24h)}` : ""}</em></b></div>
+          )}
           <div className="stat" title="Evidence tokens sent to a model but never cited in its answer"><span>Wasted context</span><b className={wasteShare > 0.5 ? "warn-val" : ""}>{tokens(s?.context_waste_24h ?? 0)} <em>{s?.tokens_in_24h ? `${Math.round(wasteShare * 100)}% of input` : ""}</em></b></div>
 
           <div className="stat-group">NOW</div>
@@ -90,7 +98,8 @@ function LedgerRow({ e }: { e: LedgerEntry }) {
         <i style={{ width: `${(e.tokensOut / total) * 100}%`, background: TOKEN_OUT_COLOR }} />
       </div>
       <div className="ledger-meta">
-        <span>{e.tokensIn.toLocaleString()} in · {e.tokensOut.toLocaleString()} out</span>
+        <span>{e.tokensIn.toLocaleString()} in · {e.tokensOut.toLocaleString()} out
+          {(e.cached || 0) > 0 && <em title="Prompt tokens the provider reused from its cache"> · {e.cached!.toLocaleString()} cached{e.saved ? ` (saved ${usd(e.saved)})` : ""}</em>}</span>
         {e.evidenceSent != null && (
           <span className={e.wasted && e.wasted > (e.tokensIn || 1) * 0.3 ? "warn-val" : ""}>
             cited {e.evidenceCited}/{e.evidenceSent} sources{e.wasted ? ` · ${e.wasted.toLocaleString()} tok wasted` : ""}
@@ -114,14 +123,17 @@ export function RegionsPanel() {
   const ledger = useLedger((x) => x.entries);
   const stats = useBrainStats((x) => x.stats);
   const counts = stats ? countsFrom(stats) : null;
-  const [tab, setTab] = useState<"regions" | "stream" | "context">("regions");
+  const [tab, setTab] = useState<"regions" | "stream" | "context" | "senses">("regions");
+  const mv = useMovable("regions-panel");
   return (
-    <div className="glass regions-panel">
+    <div className="glass regions-panel movable" {...mv}>
       <div className="row" style={{ gap: 4, marginBottom: 8, flexWrap: "nowrap" }}>
         <button className={`panel-tab ${tab === "regions" ? "on" : ""}`} onClick={() => setTab("regions")}>REGIONS</button>
         <button className={`panel-tab ${tab === "stream" ? "on" : ""}`} onClick={() => setTab("stream")}>THOUGHTS</button>
         <button className={`panel-tab ${tab === "context" ? "on" : ""}`} onClick={() => setTab("context")}>CONTEXT</button>
+        <button className={`panel-tab ${tab === "senses" ? "on" : ""}`} onClick={() => setTab("senses")}>SENSES</button>
       </div>
+      {tab === "senses" && <SensesPanel />}
       {tab === "regions" && (
         <div className="region-list">
           {REGIONS.map((r) => {
@@ -131,7 +143,7 @@ export function RegionsPanel() {
               <button key={r.id} className={`region-row ${selected === r.id ? "sel" : ""}`} onClick={() => select(selected === r.id ? null : r.id)} title={r.does}>
                 <span className="dot" style={{ background: r.color, opacity: c ? 1 : 0.35, boxShadow: L > 0.25 ? `0 0 10px ${r.color}` : "none" }} />
                 <span className="region-names"><b>{r.role}</b><small>{c.toLocaleString()} {UNITS[r.id]}</small></span>
-                <span className="region-meter"><i style={{ width: `${Math.round(L * 100)}%`, background: r.color }} /></span>
+                <span className="region-meter"><GlideBar value={L} style={{ background: r.color }} /></span>
                 <span className="region-pct">{(L * 100).toFixed(0)}%</span>
               </button>
             );
@@ -180,7 +192,7 @@ function JobsNow() {
       {running.map((j) => (
         <div key={j.job_id} className={`job ${j.status}`} title={j.current}>
           <div className="job-top"><b>{j.name}</b><span>{j.status === "waiting" ? "waiting" : j.total ? `${Math.round((j.done / j.total) * 100)}%` : `${j.done} ${j.unit}`}</span></div>
-          <div className="job-bar"><div style={{ width: j.total ? `${Math.min(100, (j.done / j.total) * 100)}%` : "8%" }} /></div>
+          <div className="job-bar"><GlideBar value={j.total ? j.done / j.total : 0.08} /></div>
           <div className="job-sub">
             {j.total ? `${j.done.toLocaleString()} / ${j.total.toLocaleString()} ${j.unit}` : ""}{j.eta_s ? ` · ~${fmtSecs(j.eta_s)} left` : ""}
           </div>

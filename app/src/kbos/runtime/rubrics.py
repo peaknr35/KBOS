@@ -51,10 +51,17 @@ def run_report(svc, run_id: str) -> str:
     return svc.artifacts.read_json(latest["id"]).get("markdown", "")
 
 
-async def grade(svc, name: str, deliverable: str, provider: str | None = None) -> str:
-    """Grade one deliverable against one rubric; returns the grader's verdict text (the rubric's output contract)."""
+async def grade(svc, name: str, deliverable: str, provider: str | None = None, run_id: str | None = None) -> str:
+    """Grade one deliverable against one rubric; returns the grader's verdict text (the rubric's output contract).
+    The verdict is kept (memory/episodic/work.py rubric_verdicts, M37), so reflection can see how rubrics fare."""
     rubric = load(name)
     llm = svc.provider(provider)
     out = await llm.complete(ChatRequest(system=GRADER, max_tokens=1500, temperature=0.0, messages=[{
         "role": "user", "content": f"=== RUBRIC ({name}) ===\n{rubric}\n\n=== DELIVERABLE ===\n<deliverable>\n{deliverable}\n</deliverable>"}]))
+    if not svc.settings.public:
+        try:
+            from ..memory.episodic.work import record_grade
+            record_grade(svc.db.conn, run_id, name, out.text)
+        except Exception:  # noqa: BLE001 - before migration 0023
+            pass
     return out.text.strip()

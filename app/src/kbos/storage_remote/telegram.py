@@ -80,6 +80,38 @@ class TelegramClient:
             raise TelegramError(f"Telegram {name}: {body.get('description') or 'HTTP ' + str(r.status_code)}")
         return body["result"]
 
+    # ------------------------------------------------------------ messages (notify/: alerts and replies, M27)
+    def send_message(self, text: str, buttons: list[list[dict]] | None = None, chat: str = "",
+                     reply_to: int | None = None) -> int:
+        """Send a message (optionally with inline buttons); returns its message id. Plain text: no parse mode, so
+        nothing in a run's goal can turn into markup or links."""
+        payload = {"chat_id": chat or self.channel_id, "text": text[:4000], "disable_web_page_preview": True}
+        if buttons:
+            payload["reply_markup"] = {"inline_keyboard": buttons}
+        if reply_to:
+            payload["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+        return int(self._call("sendMessage", self._send, json=payload)["message_id"])
+
+    def edit_message(self, message_id: int, text: str, chat: str = "") -> bool:
+        """Replace a message's text and drop its buttons (an alert that's been dealt with)."""
+        try:
+            self._call("editMessageText", self._send, json={"chat_id": chat or self.channel_id, "message_id": message_id,
+                                                             "text": text[:4000], "disable_web_page_preview": True})
+            return True
+        except TelegramError:
+            return False
+
+    def answer_callback(self, callback_id: str, text: str = "") -> None:
+        try:
+            self._call("answerCallbackQuery", self._read, json={"callback_query_id": callback_id, "text": text[:190]})
+        except TelegramError:
+            pass
+
+    def get_updates(self, offset: int = 0, timeout: int = 25) -> list[dict]:
+        """Long-poll for button presses and replies (no webhook, so nothing on this PC is exposed)."""
+        return self._call("getUpdates", self._read, json={"offset": offset, "timeout": timeout,
+                                                          "allowed_updates": ["message", "callback_query"]})
+
     # ------------------------------------------------------------ API
     def send_document(self, data: bytes, filename: str, caption: str = "") -> tuple[int, str]:
         """Post a file to the channel. Returns (message_id, file_id)."""

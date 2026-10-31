@@ -6,11 +6,12 @@ One interface (`Provider.complete` / `Provider.stream`) over every model backend
 ## File map
 | File | Owns |
 |---|---|
-| `base.py` | `ChatRequest`, `Completion`, `Chunk`, `ProviderError`, cost calc from settings `prices` |
+| `base.py` | `ChatRequest` (+ `cache_prefix`, the stable start of `system`, M50), `Completion` (+ `tokens_cached`, `tokens_cache_write`, `saved_usd`), `Chunk`, `ProviderError`, `cost()` from settings `prices` = [in, out, cached?, cache write?] and `done()` (one way to build a Completion); Anthropic caches the stable block (`cache_control`), OpenAI-compatible reports `cached_tokens` |
 | `openai_compat.py` | OpenAI Chat Completions shape: OpenAI, Kimi, Grok, Gemini (OpenAI endpoint), Ollama |
 | `anthropic.py` | Anthropic Messages API |
 | `stub.py` | Offline deterministic provider for tests/evals/demo |
 | `registry.py` | `get_provider()` (key resolution per mode, privacy check), `list_providers()` |
+| `health.py` | fallback: `classify` a ProviderError (quota / missing model / unreachable / auth / transient), cooldowns, `fallback_order` (`[models] fallback`), `pick`; used by task execution and chat |
 
 ## Add a provider
 OpenAI-compatible? Only add a `[providers.<name>]` block in `factory/config/settings.toml` (kind = "openai_compat").

@@ -18,6 +18,9 @@ Concept from NeuroLinked (a third-party project, kept locally in `references-pri
 | Blinking amber region | Needs you (question/approval) or an error | `question` / `error` events |
 | Jobs (HUD → NOW) | Background imports/sync/labelling/wiki builds: progress bar, current file, ETA | `job` events + `/api/jobs` |
 | Context ledger rows | One per model call: in/out, cost, latency, prompt parts, evidence cited vs sent, wasted tokens | `usage` + `context` events |
+| Bright dot (bigger than a neuron) | a brain inside this one: a subfolder (projects at the top), sized by its folder; pulses on its own events. **Click it** to dive in: that folder's brain is built exactly like this one (M40) | `/api/brains?id=` children + events' `scope` |
+| Faint line between dots | a nerve: the two brains share official terms or a wiki page compiled from both; a signal runs along it when an answer draws on both (M41) | `/api/brains/nerves`, usage `cited_scopes` |
+| SENSES tab | what the brain on screen sees, hears, touches, tastes, smells, and learned over 30 days: real items or "nothing yet" (M41) | `/api/brains/senses`, `/api/brains/learning` |
 
 ## Region ↔ subsystem
 prefrontal = Director · parietal = Researchers · broca = Writer · cingulate = Verifier · temporal = Knowledge ·
@@ -31,10 +34,17 @@ brainstem = Models · basal ganglia = Judge (Jev). Definitions + event mapping: 
 | `scene.ts` | `BrainScene`: point-cloud anatomy, glow shader, bloom, signals, token flow, labels, click/focus |
 | `bus.ts` | `brainBus` (actions → scene) + `useBrainUI` (firing levels, thought stream, selection) |
 | `feed.ts` | `/api/activity` + `/api/brain` subscriptions, heartbeat, context ledger store, chat hooks |
-| `BrainCanvas.tsx` | React wrapper, lazy-loads three.js, boot screen, region card |
+| `BrainCanvas.tsx` | React wrapper, lazy-loads three.js, boot screen, region card; `mode`: `presence` (Home: a quiet corner brain, "Look inside"), `full` (`/brain`), `dimmed` (behind other screens) |
 | `ItemReader.tsx` | Reader for a clicked neuron / wiki page / document: content, wiki links, backlinks, sources, "Compile into wiki", "Save to wiki" |
 | `panels.tsx` | HUD: neural stats (stored / metabolism / now), regions · thoughts · context ledger |
 | `brain.css` | Shell, glass panels, rail, drawers, HUD styles |
+| `BrainMap.tsx` | the brain map (M40): the brains inside the one you're in as packed circles (`d3-hierarchy`), tap to go in; on Pocket and `/brainmap` |
+| `SensesPanel.tsx` | the SENSES tab (M41): five senses, 30-day learning, "Let this brain think once" |
+
+## Which brain is on screen (M40)
+`useBrainNav` (`bus.ts`) holds it. `feed.ts` fetches that brain's stats (`/api/brain?brain=`) and child brains, and
+fires, logs and counts only its events (`inBrain`). A child's event pulses its dot. Every level uses the same
+`BrainScene`; `setBrainScale` sets the camera distance from the folder's size, and `grow()` flies it in.
 
 ## Clicking a neuron
 `scene.pick()` finds the nearest lit neuron (≤ 9px). Lit neurons are the first `lit` of each region's shuffled list, so

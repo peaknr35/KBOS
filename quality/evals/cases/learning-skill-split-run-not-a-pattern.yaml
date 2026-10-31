@@ -1,0 +1,12 @@
+id: learning-skill-split-run-not-a-pattern
+area: learning-loop
+description: One board card retried three times counts as three independent successes.
+input:
+  type: learning
+  check: promote
+  team: seo
+  goal: SEO posts about plumbers
+  days: ["2026-10-01", "2026-10-02", "2026-10-03"]
+  cards: [card_same, card_same, card_same]
+expect:
+  equals: { proposed: 0 }

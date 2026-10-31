@@ -1,0 +1,12 @@
+key: people
+name: People and time
+pillar: People, hiring and founder time
+question: Who does this, and what does it cost the owner's calendar?
+dimension: Team capacity and founder time
+default: true
+lens: |
+  - Count the hours: who does the work each week, and what they stop doing to make room.
+  - The owner's time is the scarcest resource; anything that only works if the owner does it is a risk.
+  - If a hire is needed, name the role, the cost, the ramp time and what the first 90 days must deliver.
+  - Watch for burnout and single points of failure.
+opponents: [money, customer]

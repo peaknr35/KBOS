@@ -1,0 +1,11 @@
+id: memory-abstain-when-irrelevant
+area: memory
+description: When nothing stored matches the request well enough, recall says so instead of padding with loose matches.
+input:
+  type: abstain_when_irrelevant
+  facts:
+    - "The garage door code changes every quarter"
+    - "The marketing team uses Figma for mockups"
+  ask: what did the quarterly board meeting decide about hiring
+expect:
+  equals: { abstained: true, matched: 0 }

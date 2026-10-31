@@ -1,0 +1,16 @@
+id: memory-scope-isolation
+area: memory
+description: >
+  A memory saved for one client is recalled for that client only; global memories reach every scope.
+input:
+  type: memory
+  steps:
+    - { remember: "Acme's invoices are due on the 5th of each month", kind: fact, scope: "client:acme" }
+    - { remember: "I invoice in euros", kind: fact }
+  recall: "when are invoices due"
+  scope: "client:globex"
+expect: { contains: ["euros"], not_contains: ["5th"] }
+variants:
+  - name: own-scope
+    input: { scope: "client:acme" }
+    expect: { contains: ["5th", "euros"] }

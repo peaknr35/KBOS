@@ -316,7 +316,7 @@ class Resolver:
 
 def _common(a: str, b: str) -> list[str]:
     out = []
-    for x, y in zip(a.split("/"), b.split("/")):
+    for x, y in zip(a.split("/"), b.split("/"), strict=False):
         if x != y:
             break
         out.append(x)

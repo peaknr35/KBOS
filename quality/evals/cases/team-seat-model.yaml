@@ -1,0 +1,28 @@
+id: team-seat-model
+area: teams
+description: A team seat runs on the model its template names and with its specialist, and the router line says so.
+setup:
+  documents:
+    - title: Plumbing leads
+      text: "# Leads\n\nMost plumbers book jobs by phone and lose leads after hours."
+input:
+  type: team
+  team: eval-seats
+  vars: { topic: plumbers }
+  team_yaml: |
+    key: eval-seats
+    name: Eval seats
+    mission: "Notes about {topic}"
+    vars: { topic: what it's about }
+    done_when: the file exists
+    constraints: [Keep it short.]
+    seats:
+      - label: scout
+        role: researcher
+        specialist: growth-marketer
+        model: stub/stub-1
+        brief: Find what matters about {topic}.
+        outputs: [scout.md]
+expect:
+  equals: { status: done, files: [scout.md] }
+  contains: ["researcher @growth-marketer · stub/stub-1 (seat model)"]

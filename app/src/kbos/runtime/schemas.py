@@ -15,7 +15,7 @@ ROLE_SCHEMA = {"director": "spec", "researcher": "evidence", "coder": "evidence"
 WORKER_ROLES = ("researcher", "coder", "analyst")
 # verifier issue types: the first four are about evidence, the last three about reasoning ("assumption" never fails a report)
 ISSUE_TYPES = ("missing_evidence", "unsupported_claim", "citation", "requirement", "logic", "causal", "assumption")
-CREW_LINE = re.compile(r"^(?P<label>[\w\-]+)\s*\[(?P<role>\w+)\](?:\s*\(after:\s*(?P<after>[^)]*)\))?\s*:\s*(?P<brief>.+)$")
+CREW_LINE = re.compile(r"^(?P<label>[\w\-]+)\s*\[(?P<role>\w+)(?:\s+@(?P<specialist>[\w\-]+))?\](?:\s*\(after:\s*(?P<after>[^)]*)\))?\s*:\s*(?P<brief>.+)$")
 
 
 def coerce_crew(crew) -> list[dict]:
@@ -30,9 +30,13 @@ def coerce_crew(crew) -> list[dict]:
         role = str(w.get("role", "researcher")).lower()
         role = role if role in WORKER_ROLES else "analyst" if role == "writer" else "researcher"
         after = [str(a).strip() for a in (w.get("after") or w.get("depends_on") or []) if str(a).strip() in seen]
-        out.append({"label": label, "role": role, "brief": str(w["brief"]).strip()[:600], "after": after})
+        item = {"label": label, "role": role, "brief": str(w["brief"]).strip()[:600], "after": after}
+        sp = re.sub(r"[^a-z0-9\-]", "", str(w.get("specialist") or "").lstrip("@").lower())[:60]
+        if sp:
+            item["specialist"] = sp                       # a lens from the specialist catalog (runtime/specialists.py)
+        out.append(item)
         seen.add(label)
-    return out[:6]
+    return out[:12]      # the hard ceiling; a run takes [runtime] max_workers of them, a team its own cap ([teams])
 
 
 @lru_cache
@@ -66,6 +70,8 @@ def coerce(role: str, out, goal: str = "") -> dict:
         rubrics = [str(r).strip().lower() for r in (out.get("rubrics") or []) if str(r).strip()]
         if rubrics:
             spec["rubrics"] = rubrics
+        if out.get("scope"):
+            spec["scope"] = str(out["scope"])
         crew = coerce_crew(out.get("crew"))
         if crew:
             spec["crew"] = crew
@@ -104,7 +110,8 @@ def render_spec(spec: dict) -> str:
     lines.append("## Research questions")
     lines += [f"- {q}" for q in spec["questions"]]
     if spec.get("crew"):
-        lines += ["", "## Crew"] + [f"- {w['label']} [{w['role']}]" + (f" (after: {', '.join(w['after'])})" if w.get("after") else "")
+        lines += ["", "## Crew"] + [f"- {w['label']} [{w['role']}" + (f" @{w['specialist']}" if w.get("specialist") else "") + "]"
+                                   + (f" (after: {', '.join(w['after'])})" if w.get("after") else "")
                                    + f": {w['brief']}" for w in spec["crew"]]
     if spec.get("constraints"):
         lines += ["", "## Constraints"] + [f"- {c}" for c in spec["constraints"]]
@@ -120,6 +127,7 @@ def parse_spec(markdown: str) -> dict:
     deliv = re.search(r"\*\*Deliverable:\*\*\s*(.+)", markdown)
     done = re.search(r"\*\*Done when:\*\*\s*(.+)", markdown)
     rubrics = re.search(r"\*\*Rubrics:\*\*\s*(.+)", markdown)
+    scope = re.search(r"\*\*Scope:\*\*\s*(\S+)", markdown)
 
     def section(name):
         m = re.search(rf"^##\s+{name}\s*$(.*?)(?=^##\s|\Z)", markdown, re.M | re.S | re.I)
@@ -130,13 +138,14 @@ def parse_spec(markdown: str) -> dict:
     for line in section("Crew"):
         m = CREW_LINE.match(line)
         if m:
-            crew.append({"label": m["label"], "role": m["role"], "brief": m["brief"],
+            crew.append({"label": m["label"], "role": m["role"], "brief": m["brief"], "specialist": m["specialist"] or "",
                          "after": [a.strip() for a in (m["after"] or "").split(",") if a.strip()]})
     return coerce("director", {"title": title.group(1).strip() if title else "Research", "objective": obj.group(1).strip() if obj else "",
                                "questions": qs, "deliverable": deliv.group(1).strip() if deliv else "report",
                                "constraints": section("Constraints"), "out_of_scope": section("Out of scope"), "crew": crew,
                                "done_when": done.group(1).strip() if done else "",
-                               "rubrics": re.split(r"[,\s]+", rubrics.group(1).strip()) if rubrics else []},
+                               "rubrics": re.split(r"[,\s]+", rubrics.group(1).strip()) if rubrics else [],
+                               "scope": scope.group(1).strip() if scope else ""},
                   goal=title.group(1) if title else "")
 
 

@@ -34,7 +34,7 @@ leave your machine. The Settings screen states this.
 ## Secrets
 - Live only in `.env` (gitignored). `settings.toml` names env vars (`api_key_env = "OPENAI_API_KEY"`), never values.
 - `kbos.logging_setup.RedactingFilter` masks key-shaped strings in every log record.
-- `memory/policy.py` rejects any memory that looks like a secret; `knowledge/ingest.py` masks them before storing.
+- `memory/metamemory/admission.py` rejects any memory that looks like a secret; `knowledge/ingest.py` masks them before storing.
 - Browser key storage is opt-in; export bundles are AES-GCM encrypted with a passphrase. Anything in localStorage
   is readable by scripts on that origin — the UI says so.
 

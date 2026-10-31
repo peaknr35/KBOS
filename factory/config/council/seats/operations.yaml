@@ -1,0 +1,12 @@
+key: operations
+name: Operations
+pillar: Operations and scaling
+question: Can the business run this without the owner holding it together?
+dimension: Operational readiness
+default: true
+lens: |
+  - Ask what process, owner and weekly number make this repeatable.
+  - Find the step that breaks at twice the volume.
+  - Prefer fewer priorities done fully over many half-done.
+  - Name who is accountable and how anyone would know it is off track within a week.
+opponents: [customer, attention]

@@ -72,7 +72,7 @@ async def handle_message(svc, msg: dict) -> str | None:
         d = svc.memory.remember(text[10:], source=("whatsapp", msg["id"]))
         reply = f"Saved ({d.kind})." if d.action == "accept" else f"{d.action}: {d.reason}"
     elif text.startswith("/today"):
-        from ..memory.briefing import render_briefing
+        from ..memory.reports.briefing import render_briefing
         reply = render_briefing(svc.memory.today())
     elif text.startswith(("/task ", "/agent ")):
         reply = _capture(svc, msg["from"], text)

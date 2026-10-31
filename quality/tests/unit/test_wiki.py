@@ -55,7 +55,8 @@ async def test_compile_writes_linked_pages_index_log_and_skips_unchanged(tmp_pat
     w = svc.wiki
     assert (w.root / "sources" / "brief.md").exists() and (w.root / "projects" / "acme-kitchen.md").exists()
     assert (w.root / "SCHEMA.md").exists()
-    assert "[[Online Booking]]" in (w.root / "index.md").read_text(encoding="utf-8")
+    assert "concepts/_index/o.md" in (w.root / "index.md").read_text(encoding="utf-8")      # the hub links the shard
+    assert "[[Online Booking]]" in (w.root / "concepts" / "_index" / "o.md").read_text(encoding="utf-8")
     log = w.log_entries()
     assert log[0]["op"] == "ingest" and "contradiction" in log[0]["detail"]
     # the source is data inside <source>, and the schema is in the system prompt
@@ -165,13 +166,13 @@ def test_build_command_passes_concurrency_and_cap(monkeypatch, tmp_path):
 def test_build_skip_folders():
     """--skip leaves out sources under a folder (case and slash insensitive); * stays inside one folder name."""
     from kbos.wiki.compile import skipped
-    skip = ("E:/MY STUFF/messy project/requirement/Git", r"E:\FlowForge-aI\claude-skills-*")
-    assert skipped(r"E:\MY STUFF\messy project\requirement\Git\usr\share\help.txt", skip)
-    assert skipped(r"e:\my stuff\MESSY PROJECT\requirement\git\a.md", skip)
-    assert not skipped(r"E:\MY STUFF\messy project\requirement\GitHub notes\a.md", skip)       # a different folder
-    assert skipped(r"E:\FlowForge-aI\claude-skills-pms\claude-skills-pms\files\x.md", skip)
-    assert not skipped(r"E:\FlowForge-aI\my-own-skills\x.md", skip)
-    assert not skipped(r"E:\FlowForge-aI\claude-skills-notes.md", skip)                          # a file, not a folder
+    skip = ("D:/Notes/old project/vendor/Git", r"D:\Work\vendor-skills-*")
+    assert skipped(r"D:\Notes\old project\vendor\Git\usr\share\help.txt", skip)
+    assert skipped(r"d:\notes\OLD PROJECT\vendor\git\a.md", skip)
+    assert not skipped(r"D:\Notes\old project\vendor\GitHub notes\a.md", skip)       # a different folder
+    assert skipped(r"D:\Work\vendor-skills-pms\vendor-skills-pms\files\x.md", skip)
+    assert not skipped(r"D:\Work\my-own-skills\x.md", skip)
+    assert not skipped(r"D:\Work\vendor-skills-notes.md", skip)                          # a file, not a folder
     assert not skipped("", skip) and not skipped(r"E:\anything\a.md", ())
 
 

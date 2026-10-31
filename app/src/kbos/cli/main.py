@@ -31,6 +31,48 @@ def cmd_doctor(a):
     sys.exit(run_doctor(skip_mcp=a.quick))
 
 
+def cmd_bench(a):
+    """Where a request's time goes (cli/bench.py, M39)."""
+    from .bench import previous, run_bench
+    svc = _svc()
+    r = run_bench(svc, model=a.model, provider=a.provider)
+    p = r["python"]
+    print(f"Python steps ({p['doc_kb']} KB document): clean+split {p['clean_split_ms']} ms · key terms ×1000 "
+          f"{p['key_terms_1000_ms']} ms · tokens {p['tokens_doc_ms']} ms ({'tiktoken' if p['tokens_exact'] else 'estimate'}) · "
+          f"json {p['json_500kb_ms']} ms")
+    for q, t in r["search"].items():
+        print(f"Search {q!r}: cold {t['cold_ms']} ms, warm {t['warm_ms']} ms")
+    d = r["disk"]
+    if d.get("random_read_avg_ms") is not None:
+        print(f"Drive: {d['drive']} · {d['db_gb']} GB database · random 4 KB read {d['random_read_avg_ms']} ms (p90 {d['random_read_p90_ms']})")
+    if r.get("model"):
+        print(f"Model: {r['model']}")
+    print("\n" + "\n".join(f"• {v}" for v in r["verdicts"]))
+    if a.compare and (old := previous(svc)):
+        ow = max((v["cold_ms"] for v in old["search"].values()), default=0)
+        nw = max((v["cold_ms"] for v in r["search"].values()), default=0)
+        print(f"\nvs {old['at']}: slowest cold search {ow:.0f} → {nw:.0f} ms")
+
+
+def cmd_tokens(a):
+    """Real token counts (tokens.py, M39): status, or fetch the tokenizer's encoding once."""
+    from .. import tokens
+    svc = _svc()
+    if a.action == "fetch":
+        if svc.settings.privacy.level == "local" and not a.yes:
+            sys.exit("Privacy level is local, so KBOS doesn't download by itself. The encoding file comes from "
+                     "openaipublic.blob.core.windows.net (about 4 MB, no data sent). Add --yes to fetch it anyway.")
+        try:
+            print(f"Fetched into {tokens.fetch()}")
+        except Exception as exc:  # noqa: BLE001 - network or install problems, said plainly
+            sys.exit(f"Couldn't fetch the encoding: {exc}")
+    st = tokens.status()
+    installed = "installed" if st["installed"] else 'not installed (pip install "kbos[tokens]")'
+    cached = "cached" if st["fetched"] else "not fetched"
+    counts = f"exact ({st['encoding']})" if st["exact"] else "the ÷4 estimate"
+    print(f"tiktoken {installed} · encoding {cached} · counts are {counts}")
+
+
 def cmd_serve(a):
     import uvicorn
     from ..config import get_settings
@@ -106,7 +148,7 @@ def cmd_sync(a):
             where = f"folder {n}/{len(k.sync)} {src.path}"
             try:
                 s = svc.knowledge.ingest_path(src.path, collection=src.collection, exclude=k.sync_exclude, full=a.full,
-                                              progress=lambda i, total, f: job.progress(i, current=f"{where} · {f}", total=total))
+                                              progress=lambda i, total, f, where=where: job.progress(i, current=f"{where} · {f}", total=total))
             except FileNotFoundError:
                 print(f"{src.path}: not found, skipped")
                 job.log(f"{src.path}: not found, skipped")
@@ -160,7 +202,7 @@ def cmd_ask(a):
     svc = _svc()
 
     async def go():
-        async for ev in answer_stream(svc, a.question, provider=a.provider, use_web=not a.no_web):
+        async for ev in answer_stream(svc, a.question, provider=a.provider, use_web=not a.no_web, notes="always"):
             if ev["type"] == "delta":
                 print(ev["text"], end="", flush=True)
             elif ev["type"] == "status":
@@ -169,7 +211,139 @@ def cmd_ask(a):
                 print()
                 for c in ev.get("citations", []):
                     print(f"  [{c['id']}] {c['title']} — {c['location']}", file=sys.stderr)
+                if ev.get("memory_abstained"):
+                    print("  · memory: nothing reliable for this", file=sys.stderr)
+                if ev.get("answer_id"):
+                    print(f"  · was this right?  kbos feedback {ev['answer_id']} good   |   "
+                          f"kbos feedback {ev['answer_id']} bad \"what's actually true\"", file=sys.stderr)
     asyncio.run(go())
+
+
+def cmd_feedback(a):
+    from ..memory.episodic.feedback import FeedbackError, give
+    try:
+        r = give(_svc(), a.answer_id, a.verdict, " ".join(a.correction) or None)
+    except FeedbackError as exc:
+        sys.exit(str(exc))
+    ep = r["episode"]
+    print(f"recorded {ep['id']} ({ep['outcome']}) · memories {'helped' if ep['outcome'] == 'good' else 'marked'}: "
+          f"{r['learned']['memories']} · links changed: {r['learned']['links']}")
+    if r["attribution"]:
+        print(f"what went wrong: {r['attribution']} — {r['fix']}")
+    for lid in r["lessons_proposed"]:
+        print(f"proposed a lesson for your review: {lid}  (kbos lesson review)")
+    for d in r["memory"]:
+        print(f"remembered from your correction: {d.get('action')} {d.get('memory_id') or ''}")
+
+
+def _lab_small(svc, a):
+    """Small models for narrow jobs (M52): measure on your own labelled decisions, switch only with proof."""
+    from ..config import save_section
+    from ..lab import judgments as J
+    from ..lab import small
+    from ..paths import settings_file
+    ref = a.model or svc.settings.models.cheap or "ollama/qwen2.5:3b"
+    if a.action == "demote":
+        save_section(settings_file(), "small_models", {"intent": ""})
+        print("Intent is decided by the rules again (restart KBOS).")
+        return
+    if a.action == "tasks":
+        for task, c in J.counts(svc.db.conn).items():
+            print(f"  {task:<12} {c['decisions']:>6} decisions logged · {c['labelled']:>5} with an outcome from what you did")
+        for task in small.LABELS:
+            r = asyncio.run(small.evaluate(svc, task, ref))
+            print(f"  {task:<12} {ref}: {r['why']}")
+        cur = svc.settings.small_models.intent
+        print(f"Intent now: {'the small model ' + cur if cur else 'the rules'}. Switch with proof: kbos lab promote intent [--model provider/model]")
+        return
+    task = a.task or "intent"
+    if task != "intent":
+        sys.exit("only intent can be switched for now (the memory gate is measured, its labels come in slower)")
+    r = asyncio.run(small.evaluate(svc, task, ref))
+    print(r["why"])
+    if not r.get("wins"):
+        sys.exit("Not switched: the small model has to beat the rules on your own decisions first.")
+    save_section(settings_file(), "small_models", {"intent": ref}, "set by `kbos lab promote` after it beat the rules")
+    print(f"Intent now decided by {ref}. Restart KBOS (kbos up --restart); kbos lab demote goes back to the rules.")
+
+
+def cmd_lab(a):
+    """The adapter lab (M30): every step is a command you give; nothing trains or ships on its own."""
+    from pathlib import Path
+
+    from .. import lab
+    from ..lab import dataset, release, train
+    svc = _svc()
+    if a.action in ("tasks", "promote", "demote"):
+        return _lab_small(svc, a)
+    try:
+        if a.action == "status":
+            st = lab.status(svc)
+            for c in st["checks"]:
+                print(f"  {'✓' if c['ok'] else '✗'} {c['check']}: {c['detail']}")
+            print("eligible to train" if st["eligible"] else "not eligible: memory and lessons first (docs/concepts/learning.md)")
+        elif a.action == "dataset":
+            m = dataset.build(svc)
+            print(f"dataset {m['hash'][:16]}: {m['counts']} · behaviours {m['behaviours']}  ({m['path']})")
+        elif a.action == "approve":
+            ds = dataset.latest(svc.settings)
+            if not ds:
+                sys.exit("no dataset yet: kbos lab dataset")
+            print(f"approved training on dataset {lab.approve(svc.settings, ds['hash'])['dataset'][:16]}")
+        elif a.action == "prepare":
+            p = train.prepare(svc)
+            print(f"wrote {p['dir']}\\config.json + train.py\nrun it in your training environment:\n  {p['command']}"
+                  + ("" if p["eligible"] else "\n(not eligible yet: `kbos lab train` will refuse; see `kbos lab status`)"))
+        elif a.action == "train":
+            r = train.run(svc)
+            print(f"adapter ready: {r['adapter']}\nnext: kbos lab compare --candidate <ollama model> (create it from the adapter first)")
+        elif a.action == "compare":
+            if not a.candidate:
+                sys.exit("kbos lab compare --candidate ollama/<model made from the adapter>")
+            from ..evals.runner import run_evals
+            ds = dataset.latest(svc.settings)
+            base = f"ollama/{svc.settings.lab.ollama_base}"
+            rb = asyncio.run(run_evals(svc, label="lab-base", provider=base))
+            rc = asyncio.run(run_evals(svc, label="lab-candidate", provider=a.candidate))
+            hb = asyncio.run(release.heldout_score(svc, base, str(Path(ds["path"]) / "heldout.jsonl")))
+            hc = asyncio.run(release.heldout_score(svc, a.candidate, str(Path(ds["path"]) / "heldout.jsonl")))
+            cmp = release.compare(rb, rc, hb, hc)
+            (Path(svc.settings.data_dir) / "lab" / "last-compare.json").write_text(json.dumps(cmp, indent=2), encoding="utf-8")
+            print(f"held-out: base {hb:.0%} · candidate {hc:.0%} · {'SHIPS' if cmp['ships'] else 'does not ship'}: {cmp['why']}")
+        elif a.action == "release":
+            f = Path(svc.settings.data_dir) / "lab" / "last-compare.json"
+            if not f.exists() or not a.adapter:
+                sys.exit("run `kbos lab compare` first, then: kbos lab release --adapter <adapter-gguf folder>")
+            ds = dataset.latest(svc.settings)
+            m = release.release(svc.settings, a.adapter, ds["hash"] if ds else "", json.loads(f.read_text(encoding="utf-8")))
+            print(f"released {m['model']} (v{m['version']}). To use it, set in settings.toml:  [models] default = \"{m['model']}\"")
+        elif a.action == "rollback":
+            prev = release.rollback(svc.settings)
+            print(f"current release is now {prev['model']}" if prev else
+                  "no adapter is current now: set [models] default back to your base model")
+    except (lab_errors()) as exc:
+        sys.exit(str(exc))
+
+
+def lab_errors():
+    from ..lab.release import ReleaseError
+    from ..lab.train import LabError
+    return (LabError, ReleaseError)
+
+
+def cmd_episodes(a):
+    from ..memory.episodic import episodes
+    svc = _svc()
+    if a.stats:
+        print(json.dumps(episodes.stats(svc.db.conn), indent=2))
+        return
+    for e in episodes.listing(svc.db.conn, a.kind, a.outcome, a.limit):
+        line = f"{e['created_at'][:16]}  {e['kind']:<7} {e['outcome']:<7} {e['task'][:70]}"
+        if e.get("attribution"):
+            line += f"  [{e['attribution']}]"
+        print(line)
+        if e.get("feedback"):
+            print(f"    you said: {e['feedback'][:120]}")
 
 
 def cmd_graphify(a):
@@ -195,6 +369,16 @@ def cmd_graphify(a):
         print(r["report"])
 
 
+def _changed_files(root: str) -> list[str]:
+    """Files changed since the last commit (plus new, untracked ones), relative to the graph's folder."""
+    import subprocess
+    out = []
+    for cmd in (["diff", "--name-only", "--relative", "HEAD"], ["ls-files", "--others", "--exclude-standard"]):
+        r = subprocess.run(["git", "-c", "safe.directory=*", "-C", root, *cmd], capture_output=True, text=True)
+        out += [x.strip() for x in r.stdout.splitlines() if x.strip()]
+    return list(dict.fromkeys(out))
+
+
 def cmd_graph(a):
     from ..config import get_settings
     from ..graphify import find_graph, list_graphs
@@ -205,7 +389,18 @@ def cmd_graph(a):
         return
     g = q.load(find_graph(get_settings(), a.graph))
     try:
-        if a.action == "explain":
+        if a.action == "impact":
+            from pathlib import Path
+            files = [str(Path(t).resolve()) if Path(t).exists() else t for t in a.terms] or _changed_files(g.root)
+            if not files:
+                print(f"No changes in {g.root} (git diff is empty). Name files: kbos graph impact <file> ...")
+                return
+            r = q.impact(g, files, depth=a.depth)
+            text = q.impact_text(r)
+        elif a.action == "symbol":
+            r = q.symbols(g, " ".join(a.terms))
+            text = "\n".join(f"{h['kind']:<9} {h['name']}  {h['file']}:{h['line']}  used by {h['used_by']}" for h in r) or "no match"
+        elif a.action == "explain":
             r = q.explain(g, " ".join(a.terms))
             text = q.explain_text(r)
         elif a.action == "path":
@@ -221,6 +416,28 @@ def cmd_graph(a):
     print(json.dumps(r, indent=1, ensure_ascii=False) if a.json else text)
 
 
+def _backup_vault(svc, titles: bool = False):
+    """Before the first layout (index.md still the old full catalog) or any retitling: copy index.md, log.md and the
+    pages that will change to data/backups/vault-<time>/. Returns the folder, or None when there was nothing to keep."""
+    import shutil
+    import time
+    from pathlib import Path
+
+    from ..wiki.layout import bad_titles
+    w = svc.wiki
+    first = (w.root / "index.md").exists() and not (w.root / "AGENTS.md").exists()
+    pages = [p["path"] for p in bad_titles(w.pages())] if titles else []
+    if not first and not pages:
+        return None
+    dest = svc.settings.data_dir / "backups" / f"vault-{time.strftime('%Y%m%d-%H%M%S')}"
+    for rel in ([w.root / "index.md", w.root / "log.md"] if first else []) + [Path(p) for p in pages]:
+        if Path(rel).exists():
+            target = dest / Path(rel).relative_to(w.root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(rel, target)
+    return dest
+
+
 def cmd_wiki(a):
     svc = _svc()
     w = svc.wiki
@@ -234,6 +451,20 @@ def cmd_wiki(a):
     elif a.action == "log":
         for e in w.log_entries(15):
             print(f"[{e['date']}] {e['op']:7} {e['title']}")
+    elif a.action in ("layout", "fix-titles"):
+        backup = None if a.dry_run else _backup_vault(svc, titles=a.action == "fix-titles")
+        if a.action == "fix-titles":
+            changes = w.fix_titles(dry_run=a.dry_run)
+            for c in changes[:20]:
+                print(f"  {' '.join(c['old'].split())[:70]}  →  {c['new']}")
+            print(f"{len(changes)} page(s) {'would be' if a.dry_run else ''} retitled"
+                  + ("" if a.dry_run or not changes else f" (originals in {backup})"))
+            if a.dry_run or not changes:
+                return
+        r = w.layout()
+        print(f"Vault layout: {r['pages']} pages · index.md {r['hub_bytes'] / 1024:.1f} KB · largest shard "
+              f"{r['largest_shard_bytes'] / 1024:.1f} KB · log {r['log']['entries']} entries in {r['log']['months']} "
+              f"month file(s) · {r['bad_titles']} bad title(s) left" + (f"\nBacked up first: {backup}" if backup else ""))
     elif a.action == "lint":
         issues = w.lint()
         w.log("lint", f"{issues['total']} issues")
@@ -270,7 +501,7 @@ def cmd_wiki(a):
 
 
 def cmd_claims(a):
-    from ..memory import claims
+    from ..memory.semantic import claims
     svc = _svc()
     conn = svc.db.conn
     if a.action == "build":
@@ -289,7 +520,7 @@ def cmd_claims(a):
 
 
 def cmd_decide(a):
-    from ..memory.decisions import render
+    from ..memory.semantic.decisions import render
     dec = _svc().decisions
     if a.action == "add":
         if not a.args:
@@ -311,7 +542,7 @@ def cmd_decide(a):
 
 
 def cmd_release(a):
-    from ..memory import claims
+    from ..memory.semantic import claims
     conn = _svc().db.conn
     if a.action == "publish":
         r = claims.publish(conn, note="published by you")
@@ -329,7 +560,7 @@ def cmd_import_memory(a):
     """Seed KBOS's memory from a Claude memory export or a Perplexity data export (see memory/importers.py)."""
     from pathlib import Path
     from ..jobs import Job
-    from ..memory.importers import run_import
+    from ..memory.semantic.importers import run_import
     svc = _svc()
     if a.dry_run:
         print(json.dumps(run_import(svc, Path(a.path), dry_run=True), indent=2))
@@ -365,13 +596,18 @@ def cmd_embed(a):
                  "in factory/config/settings.toml, and make sure that provider works.")
     print(f"{est['model']}: {est['chunks']:,} passages + {est['memories']:,} memories to embed, ≈{est['tokens']:,} tokens, "
           f"≈${est['cost_usd']:.2f}")
+    g = est["guard"]
+    if g["too_big"] and not a.limit:
+        sys.exit(f"Too big for this machine: {g['vectors']:,} vectors ≈ {g['matrix_gb']} GB in memory, more than a quarter of "
+                 f"{g['ram_gb']} GB RAM. Semantic search keeps every vector in one matrix; at this size it needs an ANN index "
+                 "(see docs/operations/production-readiness.md). Embed part of the library with --limit, or --include-code off.")
     if a.dry_run:
         return
     print(json.dumps(embed_pending(svc, include_code=a.include_code, limit=a.limit), indent=2))
 
 
 def cmd_sleep(a):
-    from ..neuro.sleep import consolidate
+    from ..memory.loop.consolidate import consolidate
     print(json.dumps(asyncio.run(consolidate(_svc(), use_llm=not a.no_llm)), indent=2))
 
 
@@ -381,13 +617,20 @@ def cmd_trust(a):
 
 
 def cmd_remember(a):
-    d = _svc().memory.remember(a.text, kind=a.kind, pinned=a.pin)
-    print(f"{d.action}: {d.memory_id or ''} {d.reason}")
+    m = _svc().memory
+    d = m.remember(a.text, kind=a.kind, pinned=a.pin, scope=a.scope)
+    if d.memory_id and (a.valid_from or a.until):
+        try:
+            m.set_validity(d.memory_id, a.valid_from, a.until)
+        except ValueError as exc:
+            sys.exit(str(exc))
+    window = f" (applies {a.valid_from or 'now'} to {a.until or 'open-ended'})" if (a.valid_from or a.until) else ""
+    print(f"{d.action}: {d.memory_id or ''} {d.reason}{window}")
 
 
 def cmd_recall(a):
     m = _svc().memory
-    items = m.recent(days=a.days) if a.recent or not a.query else m.search(" ".join(a.query), limit=a.limit)
+    items = m.recent(days=a.days) if a.recent or not a.query else m.search(" ".join(a.query), limit=a.limit, scope=a.scope)
     for it in items:
         flag = "*" if it["pinned"] else " "
         print(f"{flag} {it['id']}  [{it['kind']}] {it['content']}  ({it['created_at'][:10]}, {it['status']})")
@@ -406,7 +649,7 @@ def cmd_correct(a):
 
 
 def cmd_today(a):
-    from ..memory.briefing import render_briefing
+    from ..memory.reports.briefing import render_briefing
     print(render_briefing(_svc().memory.today()))
 
 
@@ -419,6 +662,129 @@ def cmd_brainstorm(a):
         f.write(spec)
     print(spec)
     print(f"\nSaved to {path}. Edit it, then: kbos dispatch {path}")
+
+
+def cmd_spec(a):
+    from ..runtime import spec as S
+    svc = _svc()
+    w = a.words
+    try:
+        if not w or w[0] == "list":
+            items = S.listing(svc)
+            for m in items:
+                print(f"{m['id']}  {'/'.join(m['stages_done']) or '-':<32} {m['idea'][:70]}")
+            if not items:
+                print('No specs yet: kbos spec "what you want built"')
+            return
+        if w[0] in ("show", "next", "split", "board"):
+            if len(w) < 2:
+                sys.exit(f"usage: kbos spec {w[0]} <spec id>" + (" <task key>" if w[0] == "split" else ""))
+            sid = w[1]
+            if w[0] == "next":
+                m = asyncio.run(S.advance(svc, sid, provider=a.provider, all_stages=a.all))
+            elif w[0] == "split":
+                if len(w) < 3:
+                    sys.exit("usage: kbos spec split <spec id> <task key>")
+                m = asyncio.run(S.split(svc, sid, w[2], provider=a.provider))
+            elif w[0] == "board":
+                cards = S.to_board(svc, sid, agent=a.agent)
+                print(f"{len(cards)} cards on the board; the ones with nothing to wait for are in Next:")
+                for c in cards:
+                    print("  " + _card_line(c))
+                return
+            else:
+                m = S.status(svc, sid)
+        else:
+            m = S.start(svc, " ".join(w), project=a.project or "")
+            if a.all:
+                m = asyncio.run(S.advance(svc, m["id"], provider=a.provider, all_stages=True))
+    except S.SpecError as e:
+        sys.exit(str(e))
+    print(f"{m['id']}  {m['idea'][:90]}\nFolder: {m['folder']}")
+    for st in S.STAGES:
+        print(f"  {'✓' if st in m['stages_done'] else '·'} {S.FILES[st]}")
+    for t in m.get("tasks") or []:
+        deps = f"  after {', '.join(t['depends_on'])}" if t["depends_on"] else ""
+        print(f"    {t['key']:<6} [{t['complexity']}/10]{' SPLIT THIS' if t['split'] else ''}  {t['title'][:70]}{deps}")
+    if m["next_stage"]:
+        print(f"\nEdit any file above, then: kbos spec next {m['id']}   (writes {S.FILES[m['next_stage']]}; --all to finish)")
+    else:
+        print(f"\nReady: kbos spec board {m['id']} [--agent coder]   (cards wait for the cards they depend on)")
+
+
+def cmd_secure(a):
+    from ..config import secret
+    from ..security import audit as A
+    svc = _svc()
+    if a.action == "probe":
+        from ..security.probe import ProbeError, probe
+        base = a.target or f"http://127.0.0.1:{svc.settings.server.port}"
+        try:
+            found, stats = probe(base, secret(svc.settings.server.api_token_env) or None)
+        except ProbeError as e:
+            sys.exit(str(e))
+        d = A.report(svc, base, found, kind="probe", extra=stats)
+        print(f"Probed {base}: {stats['routes']} routes, {stats['protected_gets']} protected GETs tried without a token "
+              f"({stats['requests']} requests, GET only)")
+    else:
+        folder = a.target or "."
+        try:
+            found = A.scan(folder, only=a.rule)
+        except FileNotFoundError as e:
+            sys.exit(str(e))
+        if a.variants:
+            seed = next((f for f in found if f.id == a.variants), None)
+            if not seed:
+                sys.exit(f"no finding {a.variants} in {folder} (run kbos secure audit {folder} first and copy its id)")
+            found = [seed] + A.variants(folder, seed)
+            print(f"{len(found) - 1} variant(s) with the same shape as {seed.id} ({A.shape(seed.snippet)}):")
+        if a.triage:
+            found = asyncio.run(A.triage(svc, folder, found))
+        d = A.report(svc, folder, found, kind="audit")
+    for f in found[: a.limit]:
+        print(f"  [{f.severity:<6}] {f.rule:<20} {f.path}{':' + str(f.line) if f.line else ''}  ({f.id})")
+        print(f"           {f.snippet[:150]}")
+        if f.verdict:
+            print(f"           triage: {f.verdict}")
+    counts = {s: sum(f.severity == s for f in found) for s in ("high", "medium", "low")}
+    print(f"\n{counts['high']} high · {counts['medium']} medium · {counts['low']} low"
+          + (f" (showing {a.limit})" if len(found) > a.limit else "") + f"\nReport: {d / 'security.md'}")
+
+
+def cmd_debt(a):
+    from ..runtime import debt as D
+    conn = _svc().db.conn
+    if a.action == "resolve":
+        if not a.id:
+            sys.exit("usage: kbos debt resolve <debt id>")
+        print("Paid back." if D.resolve(conn, a.id) else f"No open debt {a.id}.")
+        return
+    if a.action == "add":
+        d = D.add(conn, a.id or "", a.path or "")
+        print(f"{d['id']}  noted")
+        return
+    items = D.listing(conn, open_only=not a.all)
+    for d in items:
+        where = f"  {d['path']}" if d["path"] else ""
+        print(f"{d['id']}  {d['created_at'][:10]}{'  PAID' if d['resolved_at'] else ''}{where}" + "\n    " + d["note"])
+    print(f"{len(items)} {'shortcut' if len(items) == 1 else 'shortcuts'}" + ("" if a.all else " open")
+          + ("" if items else ": nothing owed"))
+
+
+def cmd_design(a):
+    from pathlib import Path
+
+    from ..runtime.designcheck import check_tree
+    found = check_tree(Path(a.path), advice=a.advice)
+    n = 0
+    for f, probs in found.items():
+        for p in probs:
+            n += 1
+            if n <= a.limit:
+                print(f"{f}:{p.split(':', 2)[1]}  {p.split(': ', 1)[1]}")
+    blocking = sum(1 for v in found.values() for p in v if "[raw-hex]" not in p)
+    print(f"\n{blocking} problem(s) the design gate blocks" + (f", {n - blocking} advice" if a.advice else "")
+          + f" in {len(found)} file(s)" + (f" (showing {a.limit})" if n > a.limit else ""))
 
 
 def cmd_dispatch(a):
@@ -434,9 +800,103 @@ def cmd_dispatch(a):
             print(f"  {i}. {m}")
         print(f"Edit {a.spec} and dispatch again (or --force to send it as is).")
         sys.exit(2)
+    persona = a.persona
+    if a.specialist:
+        from ..runtime.specialists import get
+        if not get(svc.settings, a.specialist):
+            sys.exit(f"no specialist '{a.specialist}' (kbos agents list)")
+        persona = "@" + a.specialist.lstrip("@")
     run = create_run(svc, goal=a.goal or spec.splitlines()[0].lstrip("# ").strip(), spec=spec,
-                     persona=a.persona, provider=a.provider, approved=True, budget_tokens=a.budget, model=a.model)
+                     persona=persona, provider=a.provider, approved=True, budget_tokens=a.budget, model=a.model)
     print(f"queued {run['id']}  ->  kbos monitor {run['id']}   (needs a running `kbos worker`)")
+
+
+def cmd_agents(a):
+    from ..config import load_settings
+    from ..runtime import specialists as sp
+    s = load_settings()
+    if a.action == "import":
+        if not a.target:
+            sys.exit("usage: kbos agents import <folder>")
+        r = sp.import_folder(s, a.target)
+        print(f"{r['added']} added, {r['updated']} updated, {r['total']} imported in all"
+              + (f" (licence file: {r['licence']} — keep its terms if you share them)" if r["licence"] else "")
+              + "\nThey live in data/specialists/ (private). Star the ones you use: kbos agents star <slug>")
+        return
+    if a.action in ("star", "unstar"):
+        sp.set_star(s, a.target or "", a.action == "star")
+        print(f"{a.action}red {a.target}")
+        return
+    if a.action == "set":
+        sp.set_role(s, a.target or "", a.role or "")
+        print(f"{a.target} now works as a {a.role}")
+        return
+    items = sp.catalog(s)
+    if a.search:
+        q = a.search.lower()
+        items = [x for x in items if q in f"{x['name']} {x['description']}".lower()]
+    elif not a.all:
+        items = [x for x in items if x["starred"]] or items[:20]
+    for x in items:
+        print(f"{'★' if x['starred'] else ' '} @{x['slug']:<32} {x['role']:<10} {x['division']:<18} {x['description'][:70]}")
+    total = len(sp.catalog(s))
+    print(f"\n{len(items)} shown of {total}. --all for every one, --search <word> to find one.")
+
+
+def cmd_council(a):
+    from ..runtime import council
+    words = a.words or []
+    svc = _svc()
+    s = svc.settings
+    seats = council.load_seats(s)
+    if words[:1] == ["board"]:
+        if a.mode or a.default:
+            council.save_roster(s, board=a.mode, default=[k.strip() for k in a.default.split(",")] if a.default else None)
+        r = council.roster(s)
+        for k, seat in seats.items():
+            star = "●" if k in r["default"] else " "
+            print(f"{star} {k:<18} {seat['name']:<26} {seat['pillar']:<34} {'(simulation)' if seat['kind'] == 'lens' else ''}")
+        print({"ask": "\nThe Chair recommends a board for each decision and asks you.",
+               "auto": "\nThe Chair picks the board for each decision without asking.",
+               "default": "\nEvery council seats your default board (●)."}[r["board"]]
+              + "  Change: kbos council board --mode ask|auto|default --default offer,money,...")
+        return
+    if words[:1] == ["lens"]:
+        sub = words[1] if len(words) > 1 else "list"
+        if sub == "add":
+            name = " ".join(words[2:]).strip()
+            if not (name and a.pillar and a.question):
+                sys.exit('usage: kbos council lens add <name> --pillar "..." --question "..." [--collection c] [--voice "..."]')
+            d = council.add_lens(s, name, a.pillar, a.question, collection=a.collection or "", voice=a.voice or "")
+            print(f"added lens {d['key']} (a simulation built from public work). Import their sources into a collection and set "
+                  f"--collection so quotes can be checked. Seat it with --seats {d['key']}.")
+        elif sub == "remove":
+            council.remove_lens(s, words[2] if len(words) > 2 else "")
+            print("removed")
+        else:
+            lenses = [x for x in seats.values() if x["kind"] == "lens"]
+            print("\n".join(f"{x['key']:<20} {x['name']:<28} {x['pillar']}  [collection: {x.get('collection') or 'none'}]"
+                            for x in lenses) or "no named lenses yet (kbos council lens add <name> --pillar ... --question ...)")
+        return
+    if words[:1] == ["ask"]:
+        if len(words) < 3:
+            sys.exit("usage: kbos council ask <seat> <question>")
+        c = asyncio.run(council.ask_seat(svc, words[1], " ".join(words[2:]), provider=a.provider))
+        print(f"{c['name']}: {c['stance']} · ruin {c['ruin_risk']} · {c['door']} door\n\n{c['call']}")
+        for w in c.get("why", []):
+            print(f"- {w.get('point', '')}" + (f" [{w['cite']}]" if w.get("cite") and w["cite"] != "reasoning" else ""))
+        print(f"\nRisk: {c['risk']}\nWould change my mind: {c['change_mind']}\nThis week: {c['this_week']}\nQuestion for you: {c['question']}")
+        return
+    question = " ".join(words).strip()
+    if len(question) < 10:
+        sys.exit('usage: kbos council "<your decision, options, numbers, limits, what success looks like>" [--quick] [--seats a,b] [--all]')
+    if a.ship:
+        a.seats = ",".join(council.SHIP_SEATS)
+    run = council.create_council(svc, question, quick=a.quick, seats=[k.strip() for k in a.seats.split(",")] if a.seats else None,
+                                 everyone=a.all, provider=a.provider)
+    mode = "quick: 4 seats, 2 rounds" if a.quick else "full: 5-7 seats, 3 rounds"
+    print(f"council {run['id']} convened ({mode}, budget {run['budget_tokens']:,} tokens)\n"
+          f"  follow it: kbos monitor {run['id']}   ·   dashboard: Council screen   ·   answer the Chair: kbos answer {run['id']} \"yes\"")
 
 
 def cmd_monitor(a):
@@ -446,8 +906,92 @@ def cmd_monitor(a):
 
 def cmd_runs(a):
     from ..runtime.scheduler import list_runs
+    if a.archive:
+        print(f"archived to {_archive_run(_svc(), a.archive)}")
+        return
     for r in list_runs(_svc(), limit=a.limit):
         print(f"{r['id']}  {r['status']:<15} {r['stage']:<13} {r['goal'][:70]}")
+
+
+def _archive_run(svc, run_id: str):
+    """A run's delivered files as one dated zip in data/runs/archive/ (the files stay where they are)."""
+    import zipfile
+    from pathlib import Path
+
+    from ..runtime.scheduler import get_run
+    from ..runtime.teams import team_of
+    run = get_run(svc, run_id)
+    if not run:
+        sys.exit(f"no run {run_id}")
+    base = Path(svc.settings.data_dir) / "runs" / run_id / "files"
+    files = [f for f in base.rglob("*") if f.is_file() and f.name != "work.sqlite"] if base.is_dir() else []
+    if not files:
+        sys.exit(f"{run_id} has no delivered files")
+    dest = Path(svc.settings.data_dir) / "runs" / "archive" /         f"{run['created_at'][:10]}-{team_of(run) or run['kind']}-{run_id}.zip"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in files:
+            z.write(f, f.relative_to(base).as_posix())
+    return dest
+
+
+def cmd_team(a):
+    from ..config import load_settings
+    from ..runtime import teams
+    svc = _svc() if a.action in ("run", "schedule") else None
+    s = svc.settings if svc else load_settings()
+    try:
+        if a.action == "list":
+            for key, t in teams.load(s).items():
+                sched = teams.schedules(s).get(key)
+                print(f"{key:<20} {len(t.get('seats') or []):>2} seats  {t['source']:<5}  {t.get('description', '')[:70]}"
+                      + (f"  [every {sched['when']}]" if sched else ""))
+        elif a.action == "show":
+            info = teams.summary(s, teams.get(s, a.key))
+            print(f"{info['name']} ({info['key']}, {info['source']}): {info['description']}")
+            for n, v in info["vars"].items():
+                print(f"  --var {n}=…  {v['help']}")
+            for seat in info["seats"]:
+                sp = f" @{seat['specialist']}" if seat["specialist"] else ""
+                print(f"  - {seat['label']} [{seat['role']}{sp}] model={seat['model'] or 'default'} -> {', '.join(seat['outputs'])}")
+        elif a.action == "run":
+            run = teams.launch(svc, a.key, _vars(a.var), provider=a.provider, budget=a.budget)
+            print(f"queued {run['id']}  ->  kbos monitor {run['id']}   (files: data/runs/{run['id']}/files/)")
+        elif a.action == "new" and a.from_run:
+            print(f"wrote {teams.team_from_run(_svc(), a.key, a.from_run)} — add {{vars}} to its mission, then: "
+                  f"kbos team run {a.key}")
+        elif a.action == "new":
+            print(f"wrote {teams.new_team(s, a.key, a.base)} — edit it, then: kbos team run {a.key} --var topic=…")
+        elif a.action == "schedule":
+            if a.off:
+                teams.set_schedule(s, a.key, None)
+                print(f"{a.key}: schedule removed")
+            elif not a.when:
+                for key, v in teams.schedules(s).items():
+                    print(f"{key:<20} every {v['when']:<14} last {v.get('last_run', '')[:16]}  {v.get('last_run_id', '')}")
+            else:
+                v = teams.set_schedule(s, a.key, a.when, _vars(a.var))
+                print(f"{a.key}: every {v['when']} (from now on; runs need `kbos up` running)")
+                if not (s.budget.daily_usd or s.budget.daily_tokens):
+                    print("  tip: set [budget] daily_usd in settings.toml so a scheduled team can't overspend")
+    except teams.TeamError as exc:
+        sys.exit(str(exc))
+
+
+def _vars(items) -> dict:
+    out = {}
+    for item in items or []:
+        if "=" not in item:
+            sys.exit(f"--var takes name=value, got {item!r}")
+        k, v = item.split("=", 1)
+        out[k.strip()] = v.strip()
+    return out
+
+
+def cmd_update(a):
+    from ..config import load_settings
+    from .update import run_update
+    sys.exit(run_update(a, load_settings()))
 
 
 def cmd_answer(a):
@@ -458,8 +1002,407 @@ def cmd_answer(a):
 
 def cmd_revise(a):
     from ..runtime.scheduler import revise_run
-    run = revise_run(_svc(), a.run_id, a.feedback)
-    print(f"revising {a.run_id} ({run['status']})  ->  kbos monitor {a.run_id}   (needs a running `kbos worker`)")
+    run = revise_run(_svc(), a.run_id, a.feedback, keep=a.keep)
+    print(f"revising {a.run_id} ({run['status']})  ->  kbos monitor {a.run_id}   (needs a running `kbos worker`)"
+          + ("\nkept as a lesson: the next runs it applies to start from it (kbos lesson list)" if a.keep else ""))
+
+
+def cmd_loop(a):
+    from ..runtime import loop
+    svc = _svc()
+    if not a.task:
+        for r in svc.db.conn.execute("SELECT id, status, goal, cost_usd FROM runs WHERE kind='loop' "
+                                     "ORDER BY created_at DESC LIMIT 15"):
+            print(f"{r[0]}  {r[1]:<10} ${r[3] or 0:.3f}  {r[2][:70]}")
+        return
+    if not a.done:
+        sys.exit('say what "done" means: kbos loop "<task>" --done "<the bar the judge grades against>"')
+    try:
+        run = loop.create_loop(svc, " ".join(a.task), a.done, builder=a.builder, judge=a.judge, pass_score=a.pass_score,
+                               max_rounds=a.rounds, budget=a.budget)
+    except loop.LoopError as exc:
+        sys.exit(str(exc))
+    p = loop.detail(svc, run["id"])["params"]
+    print(f"queued {run['id']}: builder {p['builder']}, judge {p['judge']}, pass at {p['pass_score']}, "
+          f"up to {p['max_rounds']} rounds  ->  kbos monitor {run['id']}  (files: data/runs/{run['id']}/files/)")
+
+
+def cmd_lesson(a):
+    from ..memory.procedural import lessons as L
+    conn = _svc().db.conn
+    try:
+        if a.action == "add":
+            x = L.add(conn, " ".join(a.words), a.scope)
+            print(f"{x['id']}  active for {x['scope']}: {x['text']}")
+        elif a.action in ("approve", "retire", "edit"):
+            if not a.words:
+                sys.exit(f"usage: kbos lesson {a.action} <id>" + (' "new text"' if a.action == "edit" else ""))
+            status = {"approve": "active", "retire": "retired", "edit": "active"}[a.action]
+            x = L.set_status(conn, a.words[0], status, " ".join(a.words[1:]) or None)
+            print(f"{x['id']}  {x['status']}: {x['text']}")
+        elif a.action == "review":
+            items = L.to_review(conn)
+            for x in items:
+                why = "proposed by KBOS" if x["status"] == "proposed" else f"unused since {(x['last_used'] or x['created_at'])[:10]}"
+                print(f"{x['id']}  [{why}] {x['scope']}: {x['text']}")
+            print(f"{len(items)} to review: kbos lesson approve|retire|edit <id>" if items else "Nothing to review.")
+        else:
+            for x in L.listing(conn, "lesson", None if a.all else "active"):
+                print(f"{x['id']}  {x['status']:<8} {x['scope']:<22} used {x['uses']:>3}x  {x['text'][:90]}")
+    except L.LessonError as exc:
+        sys.exit(str(exc))
+
+
+def cmd_contextlab(a):
+    """Context Lab (contextlab/, M34): the same question under different context strategies, measured and graded by code."""
+    import asyncio
+    import json
+    from pathlib import Path
+
+    from ..contextlab import LabError, corpus, report, runner
+    svc = _svc()
+    split = lambda v: [x.strip() for x in v.split(",") if x.strip()] if v else None  # noqa: E731
+    try:
+        if a.action == "suites":
+            for s in corpus.list_suites(svc.settings.paths.data_dir):
+                print(f"{s['name']:<18} {s['tasks']} task(s){' · contracts' if s['contracts'] else ''} · {s['source']}  {s['title']}")
+            return
+        if a.action == "list":
+            for r in runner.list_labs(svc.settings):
+                best = (r.get("best") or {}).get("strategy") or "—"
+                print(f"{r['id']}  {r['suite']:<18} {r['state']:<8} {r['done']}/{r['total']}  best: {best}  {r['started_at']}")
+            return
+        if a.action == "report":
+            if not a.target:
+                sys.exit("kbos contextlab report <ctx id>")
+            d = runner.lab_detail(svc.settings, a.target)
+            if not d:
+                sys.exit(f"no lab {a.target}")
+            if a.csv:
+                Path(a.csv).write_text(report.to_csv(d["results"]), encoding="utf-8")
+                print(f"wrote {a.csv}")
+            if a.md:
+                Path(a.md).write_text(report.to_markdown(d), encoding="utf-8")
+                print(f"wrote {a.md}")
+            if not (a.csv or a.md):
+                _print_lab(d["config"], d.get("report") or {})
+            return
+        if not a.target:
+            sys.exit(f"kbos contextlab {a.action} <suite | project:<name>>")
+        if a.target.startswith("project:"):
+            exp = runner.load_experiment(svc, project=a.target.split(":", 1)[1], tasks_file=a.tasks)
+        else:
+            exp = runner.load_experiment(svc, suite=a.target)
+        if a.action == "preview":
+            task = a.task or exp["tasks"][0]["id"]
+            for p in runner.preview(svc, exp, task, split(a.strategies), (split(a.perturbations) or ["none"])[0], a.provider):
+                print(f"\n=== {p['strategy']}  ·  {len(p['documents'])} document(s)  ·  ~{p['estimated_tokens']} tokens")
+                print(json.dumps({"documents": p["documents"], "summary_of": p["summary_sources"]}, ensure_ascii=False))
+                if a.full:
+                    print("--- system ---\n" + p["system"] + "\n--- user ---\n" + p["user"])
+            return
+        p = runner.plan(exp, split(a.strategies), split(a.perturbations), a.repeats, split(a.task))
+        print(f"{exp['title']}: {len(p['tasks'])} task(s) × {len(p['perturbations'])} perturbation(s) × "
+              f"{len(p['strategies'])} strateg{'y' if len(p['strategies']) == 1 else 'ies'} × {p['repeats']} = "
+              f"{p['trials']} answering request(s), plus summaries")
+        done = asyncio.run(runner.run(svc, exp, strategies_=split(a.strategies), perturbations=split(a.perturbations),
+                                      repeats=a.repeats, provider=a.provider, model=a.model, budget_tokens=a.budget,
+                                      fresh_summary=a.fresh_summary, seed=a.seed, only_tasks=split(a.task),
+                                      progress=lambda n, t, r: print(f"  {n}/{t} {r['strategy']:<20} {r['task']:<22} "
+                                                                     f"{r['status']}{' ✓' if (r.get('grade') or {}).get('passed') else ''}")))
+        d = runner.lab_detail(svc.settings, done["id"])
+        _print_lab(d["config"], done["report"])
+        print(f"\nSaved to {done['dir']}  ·  kbos contextlab report {done['id']} --html report.html")
+    except LabError as exc:
+        sys.exit(str(exc))
+
+
+def _print_lab(cfg: dict, rep: dict) -> None:
+    print(f"\n{cfg['title']}  ({cfg['id']}, {cfg['provider']}/{cfg['model']}, suite sha {cfg['suite_sha256'][:12]})")
+    print(f"{'strategy':<22}{'passed':>8}{'facts':>8}{'tokens in':>11}{'$/answer':>11}{'ms':>8}{'bad cites':>11}{'infeasible':>12}")
+    for s, v in (rep.get("by_strategy") or {}).items():
+        pct = lambda x: "—" if x is None else f"{x:.0%}"  # noqa: E731
+        cost = "—" if v["cost_per_answer_usd"] is None else f"{v['cost_per_answer_usd']:.4f}"
+        ms = round(v["latency_ms"]) if v["latency_ms"] else "—"
+        tok = round(v["tokens_in"]) if v["tokens_in"] else "—"
+        print(f"{s:<22}{pct(v['pass_rate']):>8}{pct(v['facts_accuracy']):>8}{tok:>11}"
+              f"{cost:>11}{ms:>8}"
+              f"{v['invalid_citations']:>11}{v['infeasible']:>12}")
+    best = rep.get("best")
+    print(f"best: {best['strategy']} ({best['pass_rate']:.0%})" + (f", tied with {', '.join(best['tied_with'])}" if best and best["tied_with"] else "")
+          if best else "best: none passed")
+    if rep.get("note"):
+        print(rep["note"])
+
+
+def cmd_vocab(a):
+    """The business vocabulary (vocab/, M31): official terms with synonyms, per scope."""
+    from pathlib import Path
+
+    import yaml
+
+    from ..vocab import VocabError, store, tagger
+    svc = _svc()
+    conn = svc.db.conn
+    w = a.words
+    try:
+        if a.action == "add":
+            if not w:
+                sys.exit('usage: kbos vocab add "Official Name" --type business-process --alt "synonym, other" --scope client:acme')
+            t = store.add(conn, " ".join(w), a.type or "concept", a.scope, alt_labels=[x.strip() for x in (a.alt or "").split(",") if x.strip()],
+                          definition=a.definition)
+            n = tagger.retag_term(conn, svc.settings, t["id"])
+            print(f"{t['id']}  {t['pref_label']} ({t['type']}, {t['scope']})  synonyms: {', '.join(t['alt_labels']) or '-'}  "
+                  f"tagged {n} documents")
+        elif a.action == "import":
+            if not w:
+                sys.exit("usage: kbos vocab import glossary.yaml [--scope client:acme]")
+            r = store.import_glossary(conn, yaml.safe_load(Path(w[0]).read_text(encoding="utf-8")) or {},
+                                      a.scope if a.scope != "global" else None)
+            tagged = sum(tagger.retag_term(conn, svc.settings, t["id"]) for t in store.listing(conn, scope=r["scope"], status="active"))
+            print(f"{r['terms']} terms into {r['scope']}, {tagged} document tags")
+            for x in r["refused"]:
+                print(f"  refused {x['term']}: {x['why']}")
+        elif a.action == "export":
+            text = yaml.safe_dump(store.export_glossary(conn, a.scope, include_proposed=a.all), sort_keys=False, allow_unicode=True)
+            if a.out:
+                Path(a.out).write_text(text, encoding="utf-8")
+                print(f"wrote {a.out}")
+            else:
+                print(text)
+        elif a.action == "review":
+            items = store.to_review(conn)
+            for t in items:
+                ex = t["examples"][0] if t["examples"] else {}
+                print(f"{t['id']}  {t['pref_label']}  [{t['type']}?, {t['scope']}, seen in {t['seen']} docs]\n"
+                      f"    why: {ex.get('why', '')}\n    in \"{ex.get('title', '')}\": {ex.get('sentence', '')}")
+            print(f"{len(items)} proposed: kbos vocab approve <id> [--type ...] | retire <id>" if items else "Nothing to review.")
+        elif a.action in ("approve", "retire"):
+            if not w:
+                sys.exit(f"usage: kbos vocab {a.action} <id>")
+            t = store.set_status(conn, w[0], "active" if a.action == "approve" else "retired", type=a.type)
+            n = tagger.retag_term(conn, svc.settings, t["id"]) if a.action == "approve" else 0
+            print(f"{t['id']}  {t['status']}: {t['pref_label']} ({t['type']})" + (f"  tagged {n} documents" if n else ""))
+        elif a.action == "tag":
+            ids = w or [r[0] for r in conn.execute("SELECT id FROM documents ORDER BY ingested_at DESC LIMIT ?", (a.limit,))]
+            total = 0
+            for doc_id in ids:
+                r = tagger.tag_document(conn, svc.settings, doc_id)
+                if a.infer:
+                    r["inferred"] = asyncio.run(tagger.infer_document(svc, doc_id))["inferred"]
+                total += r.get("terms", 0) + r.get("inferred", 0)
+            print(f"tagged {len(ids)} documents: {total} term tags" + (" (with the model pass)" if a.infer else ""))
+        elif a.action == "show":
+            t = store.resolve(conn, " ".join(w), a.scope)
+            if not t:
+                sys.exit(f'no active term "{" ".join(w)}" in {a.scope}')
+            print(f"{t['pref_label']} ({t['type']}, {t['scope']}): {t['definition'] or ''}\n  synonyms: {', '.join(t['alt_labels']) or '-'}")
+            for lk in store.links_for(conn, term_id=t["id"]):
+                where = f"doc {lk['document_id']}" if lk["document_id"] else "glossary"
+                print(f"  {lk['term']} --{lk['relation']}--> {lk['target'] or '(document)'}  [{lk['provenance']}, {where}]")
+        elif a.action == "graph":
+            from ..vocab.graph import build
+            r = build(svc, a.scope)
+            print(f"{r['nodes']} nodes, {r['edges']} edges -> {r['out']}  (kbos graph ask/explain/path --graph {r['name']})")
+        else:
+            for t in store.listing(conn, scope=None if a.scope == "global" and a.all else a.scope,
+                                   status=None if a.all else "active"):
+                print(f"{t['id']}  {t['status']:<8} {t['type']:<22} {t['pref_label']}"
+                      + (f"  ({', '.join(t['alt_labels'][:4])})" if t["alt_labels"] else ""))
+    except VocabError as exc:
+        sys.exit(str(exc))
+
+
+def cmd_unknown(a):
+    """Research that ends in a decision (memory/semantic/unknowns.py, M35)."""
+    from ..memory.semantic import unknowns as U
+    svc = _svc()
+    mem, conn = svc.memory, svc.db.conn
+    text = " ".join(a.words).strip()
+    try:
+        if a.action == "list":
+            items = U.listing(conn, None if a.all else "open") + ([] if a.all else U.listing(conn, "later", limit=10))
+            if not items:
+                print("No open research questions. Add one: kbos unknown add \"…\" --decision \"…\" --test \"…\" --due 3d")
+            for u in items:
+                due = f" due {u['due_on']}" if u["due_on"] else ""
+                print(f"{u['id']}  [{u['status']}{due}] {u['question']}"
+                      + (f"\n    decision {u['decision_id']}" if u["decision_id"] else "")
+                      + (f" · test: {u['cheapest_test']}" if u["cheapest_test"] else "")
+                      + (f"\n    {u['note']}" if u["note"] else "")
+                      + (f"\n    → {u['outcome']}: {u['finding'][:160]}" if u["outcome"] else ""))
+        elif a.action == "add":
+            u = U.add(mem, text, decision=a.decision or "", category=a.category, evidence=a.evidence or "",
+                      test=a.test or "", due=a.due, scope=a.scope)
+            print(f"{u['id']} [{u['status']}] {u['question']}" + (f"\n  {u['note']}" if u["note"] else "")
+                  + (f"\n  affects {u['decision_id']}" if u["decision_id"] else ""))
+        elif a.action == "answer":
+            if not a.words:
+                sys.exit('kbos unknown answer <id> --finding "…" --outcome proceed|change|stop')
+            r = U.answer(mem, a.words[0], a.finding or "", a.outcome or "", revisit_when=a.revisit or "",
+                         next_step=a.next or "", done_when=a.done_when or "", board=svc.board)
+            print(f"{r['unknown']['id']} answered: {r['unknown']['outcome']}\n  decision {r['decision']['id']}: "
+                  f"{r['decision']['conclusion'][:200]}" + (f"\n  board card {r['task']['id']}: {r['task']['title']}" if r["task"] else ""))
+        elif a.action in ("park", "open"):
+            if not a.words:
+                sys.exit(f"kbos unknown {a.action} <id>")
+            u = (U.park if a.action == "park" else U.open_up)(conn, a.words[0])
+            print(f"{u['id']} is {u['status']}")
+    except (U.UnknownError, ValueError, KeyError) as exc:
+        sys.exit(str(exc))
+
+
+def cmd_skill(a):
+    """Skills learned from repeated success (memory/procedural/skills.py, M38)."""
+    import asyncio
+    from pathlib import Path
+
+    from ..memory.procedural import skills as S
+    svc = _svc()
+    conn = svc.db.conn
+    try:
+        if a.action in ("list", "review"):
+            items = S.to_review(conn) if a.action == "review" else S.listing(conn)
+            if not items:
+                print("No skills yet. They're proposed by `kbos sleep` once the same kind of work has passed 3 independent times."
+                      if a.action == "list" else "Nothing to review.")
+            for s in items:
+                print(f"{s['id']}  [{s['status']}{', approved' if s['approved'] else ''}] v{s['version']} {s['name']}  "
+                      f"· from {len(s['from_runs'])} runs · used {s['uses']}×")
+        elif a.action == "propose":
+            made = S.propose(svc)
+            print(f"{len(made)} new proposed skill(s)" + "".join(f"\n  {s['id']}  {s['name']}" for s in made))
+            if a.draft:
+                for s in made:
+                    asyncio.run(S.draft_steps(svc, s["id"], a.provider))
+                    print(f"  drafted the steps of {s['id']} with a model (still waiting for your approval)")
+        else:
+            if not a.words:
+                sys.exit(f"kbos skill {a.action} <skill id>")
+            sid = a.words[0]
+            if a.action == "show":
+                s = S.get(conn, sid)
+                if not s:
+                    sys.exit(f"no skill {sid}")
+                print(s["body"])
+            elif a.action == "approve":
+                print(f"{S.approve(conn, sid)['name']}: active; workers on this kind of work get it from now on")
+            elif a.action == "retire":
+                print(f"{S.retire(conn, sid)['name']}: retired")
+            elif a.action == "edit":
+                if not a.file:
+                    sys.exit("kbos skill edit <id> --file sop.md")
+                s = S.edit(svc, sid, Path(a.file).read_text(encoding="utf-8"))
+                print(f"{s['name']}: version {s['version']} saved; approve it to use it")
+    except S.SkillError as exc:
+        sys.exit(str(exc))
+
+
+def cmd_reflect(a):
+    """Reflection (M38): proposed owner-model changes with their evidence, and how the rubrics are doing."""
+    from ..memory.episodic.work import rubric_health
+    from ..memory.semantic import owner_model as OM
+    svc = _svc()
+    conn = svc.db.conn
+    try:
+        if a.action == "approve" or a.action == "reject":
+            for cid in a.words:
+                c = OM.decide(svc, cid, a.action == "approve")
+                print(f"{c['id']} {c['status']}: {c['text'][:120]}")
+            return
+        if a.action == "show":
+            print(OM.render(conn))
+            return
+        r = OM.reflect(svc)
+        waiting = OM.changes(conn, "proposed")
+        print(f"{len(r['proposed'])} new proposal(s); {len(waiting)} waiting for you (kbos reflect approve <id> …)")
+        for c in waiting:
+            print(f"  {c['id']}  {c['action']} · {OM.SECTIONS[c['section']]}: {c['text'][:140]}\n      evidence: {', '.join(c['evidence'][:5])}")
+        health = rubric_health(conn)
+        if health:
+            print("\nRubrics (last 60 days):")
+            for h in health:
+                print(f"  {h['rubric']:<16} applied {h['applied']:>3}  failed {h['failed']:>3}  {h['status']}"
+                      + (f"\n      most common miss: {h['top_miss'][:140]}" if h["top_miss"] else ""))
+        path = OM.export(svc)
+        if path:
+            print(f"\nYour approved owner model: {path}")
+    except OM.OwnerModelError as exc:
+        sys.exit(str(exc))
+
+
+def cmd_work(a):
+    """Finished work as searchable experience (memory/episodic/work.py, M37)."""
+    from ..memory.episodic import work
+    svc = _svc()
+    items = work.similar(svc, " ".join(a.words), limit=a.limit) if a.words else work.listing(svc.db.conn, limit=a.limit)
+    if not items:
+        print("No finished work recorded yet." if not a.words else "Nothing like that in your finished work.")
+    for r in items:
+        verdicts = ", ".join(f"{v['rubric']} {'✓' if v['passed'] else '✗'}" for v in r["verdicts"]) or "no rubrics"
+        print(f"{r['run_id']}  {r['created_at'][:10]}  [{r['outcome']}] {r['title']}  · {verdicts}"
+              + (f"  · {len(r['files'])} file(s)" if r["files"] else ""))
+
+
+def cmd_blueprint(a):
+    """A business-blueprint run's decisions.md → draft decisions to confirm, and its open questions → unknowns (M36)."""
+    from ..runtime.blueprint import BlueprintError, import_run
+    svc = _svc()
+    try:
+        r = import_run(svc, a.run_id)
+    except BlueprintError as exc:
+        sys.exit(str(exc))
+    print(f"{len(r['decisions'])} new draft decision(s) of {r['total_decisions']}, {len(r['unknowns'])} unknown(s)")
+    for d in r["decisions"]:
+        print(f"  {d['id']}  {d['title']}  (a draft: kbos decide confirm {d['id']})")
+    for u in r["unknowns"]:
+        print(f"  {u['id']}  [{u['status']}] {u['question']}")
+    for s in r["skipped"]:
+        print(f"  skipped: {s}")
+
+
+def cmd_goal(a):
+    from ..memory.procedural import lessons as L
+    conn = _svc().db.conn
+    try:
+        if a.action == "add":
+            x = L.add(conn, " ".join(a.words), kind="objective")
+            print(f"{x['id']}  objective: {x['text']}  (the director plans with it; Today and the daily log show it)")
+        elif a.action in ("done", "drop"):
+            x = L.set_status(conn, a.words[0], "done" if a.action == "done" else "retired")
+            print(f"{x['id']}  {x['status']}")
+        else:
+            for x in L.listing(conn, "objective", None if a.all else "active"):
+                print(f"{x['id']}  {x['status']:<8} {x['text']}")
+    except (L.LessonError, IndexError) as exc:
+        sys.exit(str(exc) or "usage: kbos goal done <id>")
+
+
+def cmd_remote(a):
+    from ..config import load_settings
+    from ..paths import CONFIG_DIR
+    from .remote import run_remote
+    sys.exit(run_remote(a.action, load_settings(), CONFIG_DIR / "settings.toml"))
+
+
+def cmd_notify(a):
+    from .. import notify
+    svc = _svc()
+    if not notify.enabled(svc.settings):
+        sys.exit("Alerts are off: they need TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID (or [notify] chat) in .env, "
+                 "and [notify] telegram not set to off.")
+    if a.action == "test":
+        notify.test_message(svc)
+        print("Sent a test message to your Telegram chat.")
+    else:
+        r = notify.pass_once(svc, notify.client(svc.settings))
+        print(f"sent {r['sent']} alert(s), marked {r['settled']} handled")
+
+
+def cmd_log(a):
+    from ..memory.reports.daily_log import write_daily_log
+    r = write_daily_log(_svc(), a.day if a.day and a.day != "today" else None)
+    print(f"wrote {r['path']}: {r['finished']} finished, {r['waiting']} waiting on you, ${r['cost_usd']:.2f}")
 
 
 def cmd_connect(a):
@@ -497,15 +1440,25 @@ def cmd_connect(a):
             print(f"{a.name}: {len(info['tools'])} tools, {len(info['resources'])} resources")
         elif a.action == "tools":
             info = C.cached(s, a.name) or asyncio.run(C.test(s, a.name))
-            for t in info["tools"]:
-                print(f"  {C.tool_name(a.name, t['name']):<40} {'read-only' if t['read_only'] else 'asks you'}  {t['description'][:80]}")
+            for t in C.offered(C.get(s, a.name), info):
+                kind = ("read-only" if t["server_read_only"] else "read-only (you)") if t["read_only"] else "asks you"
+                print(f"  {C.tool_name(a.name, t['name']):<40} {kind:<15}  {t['description'][:80]}")
             for r in info["resources"]:
                 print(f"  resource {r['uri']}  {r['name']}")
         elif a.action == "sync":
             from ..connectors.sync import sync
             r = asyncio.run(sync(svc, a.name))
-            print(f"{a.name}: {r['resources']} resources · {r['tools']} tool results · {r['updated']} changed"
-                  + (f" · errors: {'; '.join(r['errors'])}" if r["errors"] else ""))
+            got = (f"{r['notebooks']} notebooks · {r['sources']} sources" + (f" ({r['skipped']} over the cap)" if r["skipped"] else "")
+                   if "notebooks" in r else f"{r['resources']} resources · {r['tools']} tool results")
+            print(f"{a.name}: {got} · {r['updated']} changed" + (f" · errors: {'; '.join(r['errors'])}" if r["errors"] else ""))
+        elif a.action == "notebooklm":
+            from ..connectors import notebooklm
+            r = asyncio.run(notebooklm.connect(s, a.command))
+            print(f"! {r['warning']}")
+            if r["error"]:
+                sys.exit(f"added notebooklm, but it didn't answer: {r['error']}")
+            print(f"notebooklm: {r['tools']} tools ready" + (f" (missing: {', '.join(r['missing'])})" if r["missing"] else "")
+                  + ".  Next: kbos connect sync notebooklm  ·  kbos notebook list")
         elif a.action == "import":
             from ..connectors.importer import apply, preview
             rows = preview(s)
@@ -523,6 +1476,31 @@ def cmd_connect(a):
             print(f"added: {', '.join(added) or 'nothing new'}" + ("  ·  test them with `kbos connect test <name>`" if added else ""))
     except (KeyError, ValueError, ConnectorError) as exc:
         sys.exit(str(exc).strip("'\""))
+
+
+def cmd_notebook(a):
+    from ..connectors import notebooklm
+    from ..connectors.client import ConnectorError
+    svc = _svc()
+    try:
+        if a.action == "list":
+            for nb in asyncio.run(notebooklm.notebooks(svc.settings)):
+                print(f"{nb.get('id', '')}  {nb.get('source_count', 0):>3} sources  {nb.get('title', '')}")
+        elif a.action == "ask":
+            if len(a.words) < 2:
+                sys.exit('kbos notebook ask "<notebook>" <question>')
+            r = asyncio.run(notebooklm.ask(svc.settings, a.words[0], " ".join(a.words[1:])))
+            print(f"[{r['notebook']}]\n{r['answer']}")
+        else:
+            if len(a.words) != 2:
+                sys.exit(f'kbos notebook studio "<notebook>" <{"|".join(notebooklm.STUDIO_TYPES)}>')
+            print(f"making a {a.words[1]} in NotebookLM (this can take several minutes)…", flush=True)
+            r = asyncio.run(notebooklm.studio(svc, a.words[0], a.words[1], a.prompt))
+            print(f"saved {r['file']}" + (f"\nvault page: {r['page']}" if r["page"] else ""))
+    except KeyError:
+        sys.exit("NotebookLM isn't connected yet: kbos connect notebooklm")
+    except ConnectorError as exc:
+        sys.exit(str(exc))
 
 
 def cmd_computer(a):
@@ -570,8 +1548,8 @@ def _set_setting(section: str, key: str, value: str, path=None) -> None:
         else:
             body = "\n" + line + body
         text = text[:start] + body + text[end:]
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(text, encoding="utf-8")
+    from ..storage.atomic import atomic_write_text
+    atomic_write_text(f, text)
 
 
 def cmd_grade(a):
@@ -584,17 +1562,31 @@ def cmd_grade(a):
     if not a.target:
         sys.exit("give a file or a run id to grade")
     body = open(a.target, encoding="utf-8").read() if os.path.isfile(a.target) else rubrics.run_report(svc, a.target)
-    print(asyncio.run(rubrics.grade(svc, a.rubric, body, provider=a.provider)))
+    print(asyncio.run(rubrics.grade(svc, a.rubric, body, provider=a.provider,
+                                    run_id=None if os.path.isfile(a.target) else a.target)))
 
 
 def _card_line(c: dict) -> str:
     who = f"  → {c['assignee']}" if c.get("assignee") else ""
     labels = f"  ({', '.join(c['labels'])})" if c["labels"] else ""
-    return f"{c['id']}  {c['title'][:70]}{who}{labels}" + (f"  run {c['run_id']}" if c.get("run_id") else "")
+    size = f"  [{c['complexity']}/10]" if c.get("complexity") else ""
+    deps = f"  waits on {', '.join(c['depends_on'])}" if c.get("depends_on") and c["status"] != "done" else ""
+    return f"{c['id']}  {c['title'][:70]}{who}{labels}{size}{deps}" + (f"  run {c['run_id']}" if c.get("run_id") else "")
 
 
 def cmd_board(a):
     from ..board import STATUSES
+    if a.action == "next":
+        c = _svc().board.next(person="you" if a.mine else None)
+        if not c:
+            print("Nothing to do: every open card is waiting on another card, or the board is empty.")
+            return
+        print(_card_line(c))
+        if c["brief"]:
+            print("\n" + c["brief"][:1200])
+        if c["done_when"]:
+            print("\nDone when: " + c["done_when"])
+        return
     cards = _svc().board.list(status=a.status, person="you" if a.mine else None)
     for st in ([a.status] if a.status else STATUSES):
         group = [c for c in cards if c["status"] == st]
@@ -696,8 +1688,135 @@ def cmd_eval(a):
         print_report(report)
         print(f"  average score {report['summary']['avg_score']:.0%} (share of checks passed per question)")
         return
+    if a.action == "gate":
+        from ..evals.runner import baseline_run, gate
+        svc = _svc()
+        base = baseline_run(svc)
+        report = asyncio.run(run_evals(svc, label="gate", provider=a.provider, only=a.only))
+        print_report(report)
+        problems = gate(report, base)
+        if problems:
+            print("\nGATE FAILED — do not ship this change:\n  " + "\n  ".join(problems))
+            sys.exit(2)
+        if base is None:
+            svc.db.conn.execute("UPDATE eval_runs SET label='baseline' WHERE id=?", (report["id"],))
+            print("\nGate passed. No baseline yet: this run is now the baseline.")
+        else:
+            print(f"\nGate passed (baseline {base['id']}). Prompts fingerprint {report['summary']['prompts']}.")
+        return
+    if a.action == "compare":
+        return _eval_compare(a)
+    if a.action == "prompts":
+        return _eval_prompts()
     report = asyncio.run(run_evals(_svc(), label=a.label, provider=a.provider, only=a.only))
     print_report(report)
+    if a.strict and report["summary"]["passed"] != report["summary"]["cases"]:
+        sys.exit(2)
+
+
+def _eval_prompts():
+    """Per prompt group: which changed since the run before, and how its own cases did (M52)."""
+    from ..evals.runner import eval_detail, group_scores, prompt_parts
+    svc = _svc()
+    ids = [r[0] for r in svc.db.conn.execute("SELECT id FROM eval_runs ORDER BY created_at DESC LIMIT 2")]
+    if not ids:
+        sys.exit("no eval runs yet: kbos eval run --provider stub")
+    now_parts = prompt_parts(svc.settings)
+    last = eval_detail(svc, ids[0])
+    prev = eval_detail(svc, ids[1]) if len(ids) > 1 else None
+    ran_parts = (last.get("summary") or {}).get("prompt_parts") or {}
+    g_last, g_prev = group_scores(last["results"]), group_scores(prev["results"]) if prev else {}
+    print(f"Prompt groups (newest run {ids[0]}" + (f" vs {ids[1]}" if prev else "") + "):")
+    for g in ("chat", "agents", "memory", "rubrics", "profile", "other"):
+        changed = ran_parts.get(g) and now_parts.get(g) and ran_parts[g] != now_parts[g]
+        cur, old = g_last.get(g), g_prev.get(g)
+        score = f"{cur['pass_rate']:.0%} of {cur['cases']}" if cur else "no cases"
+        delta = f" (was {old['pass_rate']:.0%})" if cur and old and old["pass_rate"] != cur["pass_rate"] else ""
+        flag = "  CHANGED since that run: re-run evals before shipping" if changed else ""
+        if cur or changed:
+            print(f"  {g:<8} {score}{delta}{flag}")
+
+
+def _eval_compare(a):
+    """The same offline suite on several models, one after another (M50). Paid models need --yes and stop at the cap."""
+    from ..budget import status as budget_status
+    from ..evals import scoreboard
+    from ..evals.runner import run_evals
+    svc = _svc()
+    s = svc.settings
+    refs = [m.strip() for m in (a.models or "").split(",") if m.strip()]
+    if not refs:
+        sys.exit('usage: kbos eval compare --models "ollama/qwen2.5:7b-instruct,ollama/qwen2.5:3b" [--only <area>] [--yes]')
+    for ref in refs:
+        prov, _, model = ref.partition("/")
+        cfg = s.providers.get(prov)
+        if cfg is None:
+            sys.exit(f"no provider {prov!r} in settings.toml")
+        if not s.provider_allowed(prov):
+            sys.exit(f"{prov} isn't allowed by your privacy level ({s.privacy.level}); compare local models, or change it")
+        paid = bool(cfg.prices.get(model or cfg.model)) and not cfg.local
+        if paid and not a.yes:
+            sys.exit(f"{ref} costs money per call: add --yes to include it (it stops at your daily cap)")
+    for ref in refs:
+        if (b := budget_status(svc))["over"]:
+            sys.exit(f"stopped: {b['over']}")
+        prov, _, model = ref.partition("/")
+        print(f"\n== {ref}")
+        report = asyncio.run(run_evals(svc, label="compare", provider=prov, only=a.only, model=model or None))
+        sm = report["summary"]
+        print(f"  {sm['passed']}/{sm['cases']} passed · ${sm['cost_usd']:.4f} · {sm.get('tokens_out', 0)} output tokens")
+    print("\n" + _score_text(svc))
+
+
+def _score_text(svc) -> str:
+    from ..evals import scoreboard
+    ev = scoreboard.from_evals(svc.db.conn, settings=svc.settings)
+    lines = ["Model value (newest offline-suite run per model):"]
+    for r in ev:
+        ppd = ("price not set" if r["unpriced"] else "local, free" if r["free"]
+               else f"{r['pass_per_dollar']:,.0f} per $" if r["pass_per_dollar"] else "—")
+        tok = f"{r['output_tokens_per_task']:>5}" if r["output_tokens_per_task"] else "    —"
+        lines.append(f"  {r['model']:<40} {r['pass_rate']:>4.0%} passed · {ppd:>14} · ${r['cost_per_task']:.4f}/task · "
+                     f"{tok} out tok/task · {r['latency_ms']} ms")
+    if not ev:
+        lines.append('  no runs yet: kbos eval compare --models "provider/model,provider/model"')
+    if rec := scoreboard.recommend(ev):
+        lines.append(f"\nBest value: {rec['model']} ({rec['why']}). Apply per role: kbos models use <role> {rec['model']}")
+    use = scoreboard.from_usage(svc.db.conn)
+    if use:
+        lines.append("\n" + "Real use, last 30 days:")
+        for u in use:
+            thumbs = f" · {u['thumbs_up']:.0%} 👍" if u["thumbs_up"] is not None else ""
+            lines.append(f"  {u['role']:<11} {u['model']:<40} {u['calls']:>5} calls · {u['output_tokens_per_call']:>5} out tok/call · "
+                         f"${u['cost_usd']:.4f}{thumbs}")
+    return "\n".join(lines)
+
+
+def cmd_architecture(a):
+    from . import architecture as A
+    if a.check:
+        missing = A.unexplained()
+        for p in missing:
+            print(f"  no recorded reason: {p}/  (write an ADR in docs/decisions/, or a `Why:` line in its CONTEXT.md)")
+        print(f"{len(A.parts()) - len(missing)} of {len(A.parts())} parts have a recorded reason.")
+        sys.exit(1 if missing and a.strict else 0)
+    out = A.write()
+    print(f"Wrote {out.relative_to(A.ROOT)}: {len(A.parts())} parts, {len(A.unexplained())} without a recorded reason.")
+
+
+def cmd_models(a):
+    from ..evals import scoreboard
+    from ..paths import settings_file
+    svc = _svc()
+    if a.action == "use":
+        if not (a.role and a.ref):
+            sys.exit("usage: kbos models use <role> <provider/model>   (roles: " + ", ".join(scoreboard.SETTABLE) + ")")
+        try:
+            print("Set " + scoreboard.use_model(settings_file(), a.role, a.ref) + ". Restart KBOS to use it (kbos up --restart).")
+        except ValueError as e:
+            sys.exit(str(e))
+        return
+    print(_score_text(svc))
 
 
 def _golden(a):
@@ -733,13 +1852,34 @@ def cmd_maintenance(a):
     print(json.dumps(run_maintenance(_svc()), indent=2))
 
 
+def cmd_cache(a):
+    from ..knowledge import cache
+    svc = _svc()
+    if a.action == "clear":
+        print(f"cleared {cache.clear(svc.db.conn)} cached answers")
+        return
+    st = cache.stats(svc.db.conn, hours=a.hours)
+    print(f"last {a.hours}h: {st['questions']} questions, {st['cache_hits']} from the cache ({st['cache_hit_rate']:.0%}), "
+          f"{st['cheap_share']:.0%} of model answers on the cheap model")
+
+
 def cmd_store(a):
     from .. import storage_remote as sr
     if a.action == "init":
         gone = sr.missing()
         if sr.crypto.KEY_ENV not in gone:
             print("KBOS_STORAGE_KEY is already set in .env — keeping it (it is never shown). Back it up somewhere safe.")
+        elif getattr(a, "write", False):    # straight into .env: the key never appears on screen or in a transcript
+            import os
+            from .. import paths
+            from .install import _set_env
+            key = sr.generate_key()
+            _set_env(paths.ENV_FILE, sr.crypto.KEY_ENV, key)
+            os.environ[sr.crypto.KEY_ENV] = key
+            print(f"KBOS_STORAGE_KEY written to {paths.ENV_FILE.name} (not shown). Back up .env somewhere safe: without this "
+                  "key the stored files can't be decrypted.")
         else:
+            print("Or run `kbos store init --write` to put the key into .env without showing it.")
             print("Add this line to .env (and back it up — without it the stored files can't be decrypted):\n")
             print(f"{sr.crypto.KEY_ENV}={sr.generate_key()}\n")
         rest = [n for n in gone if n != sr.crypto.KEY_ENV]
@@ -778,6 +1918,23 @@ def cmd_store(a):
         print("Stop KBOS, then replace data/kbos.sqlite with it to get everything back.")
     elif a.action == "sync":
         print(json.dumps(sr.sync_pass(svc, backup=False), indent=2))
+    elif a.action == "cleanup":
+        from ..storage_remote import archive
+        found = archive.leftover_snapshots(svc)
+        gb = sum(p.stat().st_size for p in found) / 1e9
+        for p in found:
+            print(f"  {p}  {p.stat().st_size / 1e9:.1f} GB")
+        if not found:
+            print("No leftover backup copies.")
+        elif not a.yes:
+            print(f"{len(found)} leftover copies, {gb:.1f} GB. They're copies of your database from backups that were cut off; "
+                  "your real database (data/kbos.sqlite) isn't touched. Delete them: kbos store cleanup --yes")
+        else:
+            try:
+                n, size = archive.remove_leftovers(svc)
+            except RuntimeError as e:
+                sys.exit(str(e))
+            print(f"Removed {n} leftover copies ({size / 1e9:.1f} GB).")
 
 
 def cmd_mcp(a):
@@ -827,14 +1984,40 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("question"); s.add_argument("--provider"); s.add_argument("--no-web", action="store_true")
     s.set_defaults(fn=cmd_ask)
 
+    s = sub.add_parser("feedback", help="was an answer right? kbos feedback <answer id> good | bad \"what's actually true\"")
+    s.add_argument("answer_id"); s.add_argument("verdict", choices=["good", "bad"])
+    s.add_argument("correction", nargs="*", help="bad: what the right answer is (saved as your words)")
+    s.set_defaults(fn=cmd_feedback)
+
+    s = sub.add_parser("episodes", help="what happened: answers, runs, loops and revises with their outcomes")
+    s.add_argument("--kind", choices=["answer", "run", "loop", "council", "revise"])
+    s.add_argument("--outcome", choices=["good", "bad", "passed", "failed", "partial", "unknown"])
+    s.add_argument("--limit", type=int, default=20); s.add_argument("--stats", action="store_true")
+    s.set_defaults(fn=cmd_episodes)
+
+    s = sub.add_parser("lab", help="the adapter lab (last rung, only with proof): status | dataset | approve | prepare | "
+                                   "train | compare | release | rollback")
+    s.add_argument("action", choices=["status", "dataset", "approve", "prepare", "train", "compare", "release", "rollback",
+                                      "tasks", "promote", "demote"], nargs="?", default="status")
+    s.add_argument("task", nargs="?", help="promote: the narrow job to move to a small model (intent)")
+    s.add_argument("--model", help="tasks/promote: the small model, provider/model (default: [models] cheap)")
+    s.add_argument("--candidate", help="compare: the Ollama model made from the adapter, e.g. ollama/kbos-candidate")
+    s.add_argument("--adapter", help="release: the adapter-gguf folder from training")
+    s.set_defaults(fn=cmd_lab)
+
     s = sub.add_parser("remember", help="save a memory")
     s.add_argument("text"); s.add_argument("--kind", default="note",
                                           choices=["preference", "fact", "commitment", "decision", "note", "thread"])
-    s.add_argument("--pin", action="store_true"); s.set_defaults(fn=cmd_remember)
+    s.add_argument("--pin", action="store_true")
+    s.add_argument("--scope", default="global", help='global, or "project:<name>" / "client:<name>": only recalled there')
+    s.add_argument("--from", dest="valid_from", help="applies from this date (2026-12-01); not recalled before it")
+    s.add_argument("--until", help="applies until this date; after it, recalled only for questions about the past")
+    s.set_defaults(fn=cmd_remember)
 
     s = sub.add_parser("recall", help="search or list recent memories")
     s.add_argument("query", nargs="*"); s.add_argument("--recent", action="store_true")
     s.add_argument("--days", type=int, default=7); s.add_argument("--limit", type=int, default=10)
+    s.add_argument("--scope", default="global", help="also this project's/client's memories (global ones always come)")
     s.set_defaults(fn=cmd_recall)
 
     s = sub.add_parser("claims", help="claims: statements >= 2 independent memories agree on (list | build | approve | reject)")
@@ -894,14 +2077,184 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--provider"); s.add_argument("--budget", type=int, help="token budget for the run (default [runtime] default_budget_tokens)")
     s.add_argument("--model", help="model id for this run (default: the provider's model)")
     s.add_argument("--force", action="store_true", help="send it even if the spec misses a done-state, constraints or questions")
+    s.add_argument("--specialist", help="give every worker this specialist's lens (kbos agents list)")
     s.set_defaults(fn=cmd_dispatch)
 
+    s = sub.add_parser("council", help="advisors argue a decision over 3 rounds, then a scored verdict: "
+                       '"<decision>" | ask <seat> <q> | board | lens add|list|remove')
+    s.add_argument("words", nargs="*", help="the decision, or: ask <seat> <question> · board · lens add <name> · lens list")
+    s.add_argument("--quick", action="store_true", help="4 seats, 2 rounds (reversible, smaller calls)")
+    s.add_argument("--seats", help="exactly these seats, e.g. offer,money,people")
+    s.add_argument("--all", action="store_true", help="every seat (up to 9)")
+    s.add_argument("--ship", action="store_true", help="review a build plan: CEO, engineering manager, QA lead, release engineer")
+    s.add_argument("--provider")
+    s.add_argument("--mode", choices=["ask", "auto", "default"], help="board: how the board is picked")
+    s.add_argument("--default", help="board: your default board, e.g. strategy,offer,money")
+    s.add_argument("--pillar"); s.add_argument("--question"); s.add_argument("--collection"); s.add_argument("--voice")
+    s.set_defaults(fn=cmd_council)
+
+    s = sub.add_parser("agents", help="specialist catalog: list | import <folder> | star | unstar | set <slug> --role")
+    s.add_argument("action", choices=["list", "import", "star", "unstar", "set"], nargs="?", default="list")
+    s.add_argument("target", nargs="?", help="import: a folder of specialist .md files · star/unstar/set: a slug")
+    s.add_argument("--role", help="set: researcher | coder | analyst | writer | verifier")
+    s.add_argument("--all", action="store_true", help="list: every specialist, not only the starred ones")
+    s.add_argument("--search", help="list: only names/descriptions containing this")
+    s.set_defaults(fn=cmd_agents)
+
     s = sub.add_parser("revise", help="rewrite a finished run's report with your feedback (re-verified; the old version stays)")
-    s.add_argument("run_id"); s.add_argument("feedback"); s.set_defaults(fn=cmd_revise)
+    s.add_argument("run_id"); s.add_argument("feedback")
+    s.add_argument("--keep", action="store_true", help="also keep the feedback as a lesson for the next runs")
+    s.set_defaults(fn=cmd_revise)
+
+    s = sub.add_parser("loop", help='builder drafts, a different model judges /100, repeat until it passes: '
+                       'kbos loop "<task>" --done "<the bar>"')
+    s.add_argument("task", nargs="*", help="what to make (empty: list recent loops)")
+    s.add_argument("--done", help='what "done" means: the bar the judge grades against')
+    s.add_argument("--builder", help="cheap | default | provider/model (default [loop] builder)")
+    s.add_argument("--judge", help="a different model from the builder (default [loop] judge)")
+    s.add_argument("--pass", dest="pass_score", type=int, help="pass score out of 100 (default 85)")
+    s.add_argument("--rounds", type=int, help="most rounds before it stops (default 4)")
+    s.add_argument("--budget", type=int)
+    s.set_defaults(fn=cmd_loop)
+
+    s = sub.add_parser("lesson", help="standing rules your agents learn from you: list | add | review | approve | retire | edit")
+    s.add_argument("action", choices=["list", "add", "review", "approve", "retire", "edit"], nargs="?", default="list")
+    s.add_argument("words", nargs="*", help='add: the lesson · approve/retire/edit: its id (edit: then the new text)')
+    s.add_argument("--for", dest="scope", default="all", help="all | a role (writer) | team:<key> | specialist:<slug>")
+    s.add_argument("--all", action="store_true", help="list: include proposed and retired")
+    s.set_defaults(fn=cmd_lesson)
+
+    s = sub.add_parser("vocab", help="business vocabulary: list | add | import | export | review | approve | retire | tag | show | graph")
+    s.add_argument("action", choices=["list", "add", "import", "export", "review", "approve", "retire", "tag", "show", "graph"],
+                   nargs="?", default="list")
+    s.add_argument("words", nargs="*", help="add: the official name · import: a glossary file · approve/retire: an id · "
+                                            "tag: document ids (default: the newest) · show: a term")
+    s.add_argument("--scope", default="global", help="global | client:<name> | project:<name>")
+    s.add_argument("--type", help="a type from factory/config/vocabulary/types.yaml (business-process, data-object…)")
+    s.add_argument("--alt", help='synonyms, comma separated: "Salesforce, customer system"')
+    s.add_argument("--def", dest="definition", help="one-sentence definition")
+    s.add_argument("--out", help="export: write the glossary to this file")
+    s.add_argument("--infer", action="store_true", help="tag: also let the model pick terms (from the retrieved part of the glossary only)")
+    s.add_argument("--limit", type=int, default=200, help="tag: how many of the newest documents")
+    s.add_argument("--all", action="store_true", help="list: include proposed and retired · export: include proposed")
+    s.set_defaults(fn=cmd_vocab)
+
+    s = sub.add_parser("contextlab", help="Context Lab: which context works, measured: suites | preview | run | list | report")
+    s.add_argument("action", choices=["suites", "preview", "run", "list", "report"], nargs="?", default="suites")
+    s.add_argument("target", nargs="?", help="a suite name or folder, project:<name> (a client audit), or a lab id (report)")
+    s.add_argument("--strategies", help="comma separated: all, selected, selected_summary, summary_only, packet (+contracts)")
+    s.add_argument("--perturbations", help='comma separated: none, noise:8, add:<file>, drop:<doc>, injection, position:middle')
+    s.add_argument("--task", help="only these task ids (comma separated); preview: the task to show")
+    s.add_argument("--tasks", help="project audit: the tasks file (questions + answer key)")
+    s.add_argument("--repeats", type=int, default=1)
+    s.add_argument("--provider"); s.add_argument("--model")
+    s.add_argument("--budget", type=int, default=24000, help="estimated tokens per request; over it = infeasible, never cut")
+    s.add_argument("--fresh-summary", action="store_true", help="write the summary again for every repeat (end to end)")
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--full", action="store_true", help="preview: print the whole submitted system and user text")
+    s.add_argument("--csv"); s.add_argument("--md", help="write the report as Markdown to this file")
+    s.set_defaults(fn=cmd_contextlab)
+
+    s = sub.add_parser("bench", help="where a request's time goes: Python steps, search, disk, model (saved in data/bench/)")
+    s.add_argument("--model", action="store_true", help="also time one cheap model call (costs a call)")
+    s.add_argument("--provider")
+    s.add_argument("--compare", action="store_true", help="compare with the previous bench")
+    s.set_defaults(fn=cmd_bench)
+
+    s = sub.add_parser("tokens", help="real token counts: status | fetch (the tokenizer's encoding, once)")
+    s.add_argument("action", choices=["status", "fetch"], nargs="?", default="status")
+    s.add_argument("--yes", action="store_true", help="fetch even under privacy level local (no data is sent)")
+    s.set_defaults(fn=cmd_tokens)
+
+    s = sub.add_parser("work", help="your finished work: list it, or find work like a description")
+    s.add_argument("words", nargs="*", help="what to look for (empty: the newest)")
+    s.add_argument("--limit", type=int, default=20)
+    s.set_defaults(fn=cmd_work)
+
+    s = sub.add_parser("skill", help="skills learned from repeated success: list | review | propose | show | approve | retire | edit")
+    s.add_argument("action", choices=["list", "review", "propose", "show", "approve", "retire", "edit"], nargs="?", default="list")
+    s.add_argument("words", nargs="*", help="the skill id")
+    s.add_argument("--file", help="edit: the SOP markdown to save as the new version")
+    s.add_argument("--draft", action="store_true", help="propose: let a model write the steps (costs a model call)")
+    s.add_argument("--provider")
+    s.set_defaults(fn=cmd_skill)
+
+    s = sub.add_parser("reflect", help="propose owner-model changes with evidence; approve | reject | show; rubric health")
+    s.add_argument("action", choices=["run", "approve", "reject", "show"], nargs="?", default="run")
+    s.add_argument("words", nargs="*", help="approve/reject: change ids")
+    s.set_defaults(fn=cmd_reflect)
+
+    s = sub.add_parser("blueprint", help="import a business-blueprint run: draft decisions + open questions as unknowns")
+    s.add_argument("action", choices=["import"])
+    s.add_argument("run_id")
+    s.set_defaults(fn=cmd_blueprint)
+
+    s = sub.add_parser("unknown", help="research that ends in a decision: list | add | answer | park | open")
+    s.add_argument("action", choices=["list", "add", "answer", "park", "open"], nargs="?", default="list")
+    s.add_argument("words", nargs="*", help="add: the question · answer/park/open: its id")
+    s.add_argument("--decision", help="the decision it affects: a dec_… id, or the decision in words (opens a draft)")
+    s.add_argument("--category", default="technical", choices=["product", "technical", "design"])
+    s.add_argument("--evidence", help="what evidence would answer it")
+    s.add_argument("--test", help="the cheapest way to get that evidence")
+    s.add_argument("--due", help="time limit: YYYY-MM-DD or 3d / 2w / 1m")
+    s.add_argument("--scope", default="global", help="global | client:<name> | project:<name>")
+    s.add_argument("--finding", help="answer: what you found")
+    s.add_argument("--outcome", choices=["proceed", "change", "stop"], help="answer: what the finding means")
+    s.add_argument("--revisit", help="answer: what would make you revisit the decision")
+    s.add_argument("--next", help="answer: the next step, added to the board")
+    s.add_argument("--done-when", dest="done_when", help="answer: how you'll know the next step is done")
+    s.add_argument("--all", action="store_true", help="list: answered and parked too")
+    s.set_defaults(fn=cmd_unknown)
+
+    s = sub.add_parser("goal", help="standing objectives the director plans with: list | add | done | drop")
+    s.add_argument("action", choices=["list", "add", "done", "drop"], nargs="?", default="list")
+    s.add_argument("words", nargs="*"); s.add_argument("--all", action="store_true")
+    s.set_defaults(fn=cmd_goal)
+
+    s = sub.add_parser("remote", help="your phone over Tailscale: tailscale | status | qr | off")
+    s.add_argument("action", choices=["tailscale", "status", "qr", "off"], nargs="?", default="status")
+    s.set_defaults(fn=cmd_remote)
+
+    s = sub.add_parser("notify", help="phone alerts through your Telegram bot: test | now")
+    s.add_argument("action", choices=["test", "now"], nargs="?", default="test")
+    s.set_defaults(fn=cmd_notify)
+
+    s = sub.add_parser("log", help="write the Agent Daily Log to your vault now: kbos log [today|YYYY-MM-DD]")
+    s.add_argument("day", nargs="?", default="today")
+    s.set_defaults(fn=cmd_log)
 
     s = sub.add_parser("board", help="the shared board: Inbox → Next → Doing → Waiting → Done, for people and agents")
+    s.add_argument("action", nargs="?", choices=["list", "next"], default="list", help="next: the first card nothing blocks")
     s.add_argument("--status", choices=["inbox", "next", "doing", "waiting", "done"]); s.add_argument("--mine", action="store_true")
     s.set_defaults(fn=cmd_board)
+
+    s = sub.add_parser("secure", help="security crew: audit <folder> (static rules, --variants <id>, --triage) | probe (your own KBOS on 127.0.0.1, GET only)")
+    s.add_argument("action", choices=["audit", "probe"])
+    s.add_argument("target", nargs="?", help="audit: the folder (default .) · probe: base URL (default this KBOS)")
+    s.add_argument("--rule", help="only this rule id"); s.add_argument("--variants", metavar="FINDING_ID")
+    s.add_argument("--triage", action="store_true", help="ask the local model whether each finding is real (capped at 20)")
+    s.add_argument("--limit", type=int, default=60)
+    s.set_defaults(fn=cmd_secure)
+
+    s = sub.add_parser("debt", help="shortcuts agents took on purpose: list [--all] | resolve <id> | add <note> [--path]")
+    s.add_argument("action", nargs="?", choices=["list", "resolve", "add"], default="list")
+    s.add_argument("id", nargs="?", help="resolve: the debt id · add: the note")
+    s.add_argument("--path"); s.add_argument("--all", action="store_true", help="include paid-back ones")
+    s.set_defaults(fn=cmd_debt)
+
+    s = sub.add_parser("design", help="the design gate by hand: design check <file or folder> [--advice]")
+    s.add_argument("action", choices=["check"]); s.add_argument("path")
+    s.add_argument("--advice", action="store_true", help="also list raw colours that should be tokens")
+    s.add_argument("--limit", type=int, default=80)
+    s.set_defaults(fn=cmd_design)
+
+    s = sub.add_parser("spec", help='idea → constitution → spec → plan → tasks, one editable file each: kbos spec "<idea>" | '
+                                    "list | show|next|board <id> | split <id> <task>")
+    s.add_argument("words", nargs="*")
+    s.add_argument("--project", default=""); s.add_argument("--provider")
+    s.add_argument("--all", action="store_true", help="run every remaining stage without stopping")
+    s.add_argument("--agent", help="board: assign every card to this agent and mark it agent-ready")
+    s.set_defaults(fn=cmd_spec)
 
     s = sub.add_parser("task", help="board cards: add <title> | show|move|comment|assign|ready|share|context <id> | from-insight <n>")
     s.add_argument("action", choices=["add", "show", "move", "comment", "assign", "ready", "share", "context", "from-insight"])
@@ -921,8 +2274,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--contact", help="email or phone for share links (stays local)")
     s.add_argument("--role", default="member", choices=["member", "viewer"]); s.set_defaults(fn=cmd_people)
 
-    s = sub.add_parser("connect", help="connectors: any MCP server as KBOS tools + knowledge (list|add|remove|on|off|test|tools|sync|import)")
-    s.add_argument("action", choices=["list", "add", "remove", "on", "off", "test", "tools", "sync", "import"], nargs="?", default="list")
+    s = sub.add_parser("connect", help="connectors: any MCP server as KBOS tools + knowledge "
+                                       "(list|add|remove|on|off|test|tools|sync|import|notebooklm)")
+    s.add_argument("action", choices=["list", "add", "remove", "on", "off", "test", "tools", "sync", "import", "notebooklm"],
+                   nargs="?", default="list")
     s.add_argument("name", nargs="?")
     s.add_argument("--url", help="HTTP (streamable) MCP server URL"); s.add_argument("--command", help="local (stdio) server command")
     s.add_argument("--arg", action="append", help="argument for --command (repeatable)")
@@ -936,6 +2291,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--move-secrets", action="store_true", help="import: write secrets found in Claude's config into .env")
     s.set_defaults(fn=cmd_connect)
 
+    s = sub.add_parser("notebook", help="NotebookLM (after `kbos connect notebooklm`): list | ask <notebook> <question> | "
+                                        "studio <notebook> <report|quiz|flashcards|mind_map|data_table|audio|video|slide_deck|infographic>")
+    s.add_argument("action", choices=["list", "ask", "studio"], nargs="?", default="list")
+    s.add_argument("words", nargs="*", help="ask: notebook (title or id) then the question · studio: notebook then the type")
+    s.add_argument("--prompt", default="", help="studio: what to focus on")
+    s.set_defaults(fn=cmd_notebook)
+
     s = sub.add_parser("computer", help="this computer: show | scan | suggest | access read|commands|full")
     s.add_argument("action", choices=["show", "scan", "suggest", "access"], nargs="?", default="show"); s.add_argument("level", nargs="?")
     s.set_defaults(fn=cmd_computer)
@@ -946,8 +2308,29 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("monitor", help="watch a run live"); s.add_argument("run_id")
     s.add_argument("--no-follow", action="store_true"); s.set_defaults(fn=cmd_monitor)
 
-    s = sub.add_parser("runs", help="list recent runs"); s.add_argument("--limit", type=int, default=15)
+    s = sub.add_parser("runs", help="list recent runs (--archive <run> zips a run's delivered files)")
+    s.add_argument("--limit", type=int, default=15); s.add_argument("--archive", metavar="RUN_ID")
     s.set_defaults(fn=cmd_runs)
+
+    s = sub.add_parser("team", help="saved teams (swarms): list | show <key> | run <key> --var k=v | new <key> [--from] "
+                       '| schedule <key> "mon 08:00" [--off]')
+    s.add_argument("action", choices=["list", "show", "run", "new", "schedule"], nargs="?", default="list")
+    s.add_argument("key", nargs="?", default="")
+    s.add_argument("when", nargs="?", help='schedule: "mon 08:00", "daily 07:30", "weekdays 09:00", "1st 09:00"')
+    s.add_argument("--var", action="append", help="name=value for the team's {vars} (repeat)")
+    s.add_argument("--provider"); s.add_argument("--budget", type=int)
+    s.add_argument("--from", dest="base", help="new: copy this team")
+    s.add_argument("--from-run", dest="from_run", help="new: turn a finished run's crew into a team")
+    s.add_argument("--off", action="store_true", help="schedule: remove it")
+    s.set_defaults(fn=cmd_team)
+
+    s = sub.add_parser("update", help="update KBOS safely: --check | (from git) | --from <folder|zip> | --rollback")
+    s.add_argument("--check", action="store_true", help="only say whether a newer version exists and what changed")
+    s.add_argument("--from", dest="source", default="", help="a folder or .zip of a newer KBOS (default: git remote)")
+    s.add_argument("--yes", action="store_true", help="don't ask (backups still happen)")
+    s.add_argument("--rollback", action="store_true", help="undo the last update from its backup")
+    s.add_argument("--no-build", action="store_true", help="skip reinstalling Python and rebuilding the dashboard")
+    s.set_defaults(fn=cmd_update)
 
     s = sub.add_parser("answer", help="answer a worker's question / approve a spec")
     s.add_argument("run_id"); s.add_argument("answer"); s.add_argument("--task"); s.set_defaults(fn=cmd_answer)
@@ -956,13 +2339,24 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("retry", help="requeue a failed task"); s.add_argument("task_id"); s.set_defaults(fn=cmd_retry)
 
     s = sub.add_parser("eval", help="run evals (synthetic cases, or --golden: real questions on your own library)")
-    s.add_argument("action", choices=["run", "golden"]); s.add_argument("sub", nargs="?", choices=["list", "add", "draft"], default="list")
+    s.add_argument("action", choices=["run", "golden", "gate", "compare", "prompts"]); s.add_argument("sub", nargs="?", choices=["list", "add", "draft"], default="list")
+    s.add_argument("--models", help='compare: "provider/model,provider/model" on the same offline suite')
     s.add_argument("--label", default=""); s.add_argument("--provider"); s.add_argument("--only")
     s.add_argument("--golden", action="store_true", help="run: your golden set (data/evals/golden.yaml) against your real library")
+    s.add_argument("--strict", action="store_true", help="run: exit 2 if any case fails (CI)")
     s.add_argument("--question"); s.add_argument("--doc", action="append", help="golden add: the answer must cite this document (title part)")
     s.add_argument("--fact", action="append", help="golden add: the answer must contain this"); s.add_argument("--abstain", action="store_true")
     s.add_argument("--n", type=int, default=25); s.add_argument("--yes", action="store_true")
     s.set_defaults(fn=cmd_eval)
+
+    s = sub.add_parser("architecture", help="draw KBOS (docs/architecture/map.md) with why each part exists; --check lists parts with no recorded reason")
+    s.add_argument("--check", action="store_true"); s.add_argument("--strict", action="store_true", help="check: exit 1 if any part lacks a reason")
+    s.set_defaults(fn=cmd_architecture)
+
+    s = sub.add_parser("models", help="model value scoreboard: score (pass rate per $, output tokens per task, real use) | use <role> <provider/model>")
+    s.add_argument("action", nargs="?", choices=["score", "use"], default="score")
+    s.add_argument("role", nargs="?"); s.add_argument("ref", nargs="?")
+    s.set_defaults(fn=cmd_models)
 
     s = sub.add_parser("sync", help="re-import the folders in [knowledge] sync (new/changed files only)")
     s.add_argument("--plan", action="store_true", help="dry run: show what would be imported and skipped, write nothing")
@@ -974,9 +2368,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--relabel", action="store_true", help="recompute every file's project label first")
     s.set_defaults(fn=cmd_projects)
 
-    s = sub.add_parser("wiki", help="the LLM-maintained wiki: status | compile | lint | log")
-    s.add_argument("action", choices=["status", "compile", "build", "lint", "log"],
-                   help="build = compile every project's key docs (A) and then all your own docs (B), as one job")
+    s = sub.add_parser("wiki", help="the LLM-maintained wiki: status | compile | lint | log | layout | fix-titles")
+    s.add_argument("action", choices=["status", "compile", "build", "lint", "log", "layout", "fix-titles"],
+                   help="build = compile every project's key docs (A) and then all your own docs (B), as one job · "
+                        "layout = the vault's router, folder CONTEXT.md files, catalog shards and log rotation · "
+                        "fix-titles = retitle pages with broken titles and rewrite links to them")
+    s.add_argument("--dry-run", action="store_true", help="fix-titles: list what would change, change nothing")
     s.add_argument("--phases", default="AB", help="build: A = project map, B = all own docs (default AB)")
     s.add_argument("target", nargs="?", help="compile: a document id, or a folder path prefix (default: next uncompiled sources)")
     s.add_argument("--limit", type=int, default=10, help="compile at most N sources (default 10)")
@@ -1000,8 +2397,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--quiet", action="store_true", help="don't print the report")
     s.set_defaults(fn=cmd_graphify)
 
-    s = sub.add_parser("graph", help="query a project graph: explain <name> | path <a> <b> | ask <question> | list")
-    s.add_argument("action", choices=["explain", "path", "ask", "list"])
+    s = sub.add_parser("graph", help="query a project graph: explain <name> | path <a> <b> | ask <question> | "
+                                     "impact [files] (what your change touches) | symbol <name> | list")
+    s.add_argument("action", choices=["explain", "path", "ask", "impact", "symbol", "list"])
+    s.add_argument("--depth", type=int, default=2, help="impact: how many hops out from the changed files")
     s.add_argument("terms", nargs="*")
     s.add_argument("--graph", help="graph name, folder, or graph.json (default: the folder you're in, else the last built)")
     s.add_argument("--max-nodes", type=int, default=40, help="ask: size of the returned subgraph")
@@ -1011,13 +2410,20 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("maintenance", help="apply retention policy (factory/config/policies/retention.yaml)")
     s.set_defaults(fn=cmd_maintenance)
 
+    s = sub.add_parser("cache", help="answer cache: stats | clear (repeated questions answered instantly, $0)")
+    s.add_argument("action", choices=["stats", "clear"], nargs="?", default="stats")
+    s.add_argument("--hours", type=int, default=24)
+    s.set_defaults(fn=cmd_cache)
+
     s = sub.add_parser("mcp", help="serve KBOS tools to Claude Code / Claude Desktop over MCP (stdio)")
     s.set_defaults(fn=cmd_mcp)
 
-    s = sub.add_parser("store", help="Telegram storage: init | status | upload <path> | restore <id> | backup | sync | recover")
-    s.add_argument("action", choices=["init", "status", "upload", "restore", "backup", "sync", "recover"])
+    s = sub.add_parser("store", help="Telegram storage: init | status | upload <path> | restore <id> | backup | sync | recover | cleanup")
+    s.add_argument("action", choices=["init", "status", "upload", "restore", "backup", "sync", "recover", "cleanup"])
+    s.add_argument("--yes", action="store_true", help="cleanup: really delete the leftover copies it lists")
     s.add_argument("target", nargs="?", help="upload: a file path · restore: a stored file id")
     s.add_argument("--out", help="restore/recover: where to write the file (default data/restored/; runs go back to data/runs/)")
+    s.add_argument("--write", action="store_true", help="init: write the new key into .env without showing it")
     s.set_defaults(fn=cmd_store)
 
     s = sub.add_parser("google-auth", help="authorize Google Calendar/Docs (one time)")

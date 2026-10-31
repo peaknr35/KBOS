@@ -10,6 +10,7 @@ from datetime import date
 from ..logging_setup import looks_secret, redact
 from . import Judge, JudgeUnavailable, choice, noul
 from . import questions as Q
+from ..tokens import count as count_tokens
 
 
 # --------------------------------------------------------------------------- memory
@@ -74,7 +75,7 @@ async def filter_passages(judge: Judge, query: str, packet) -> FilterStats | Non
     if all(a is None for a in answers):
         return None
     keep, irr, inj, saved, strong = [], 0, 0, 0, False
-    for item, a in zip(items, answers):
+    for item, a in zip(items, answers, strict=False):
         if a is None:            # this one failed: keep it, judged by heuristics
             keep.append(item)
             continue
@@ -83,13 +84,13 @@ async def filter_passages(judge: Judge, query: str, packet) -> FilterStats | Non
             inj += 1
             cleaned = strip_instructions(item.passage)
             if not cleaned:      # nothing but instructions (or none we can find): drop it
-                saved += len(item.passage) // 4
+                saved += count_tokens(item.passage)
                 continue
-            saved += (len(item.passage) - len(cleaned)) // 4
+            saved += count_tokens(item.passage) - count_tokens(cleaned)
             item.passage, item.flagged = cleaned, True  # keep the facts, lose the planted sentence
         if relevant is not None and relevant < Q.PASSAGE_RELEVANCE_MIN and not item.pinned:  # named-document openings stay
             irr += 1
-            saved += len(item.passage) // 4
+            saved += count_tokens(item.passage)
             continue
         item.flagged = bool(injection and injection > 0.4) or item.flagged
         item.score = round(evidence or 0.0, 3)
@@ -124,7 +125,7 @@ async def citation_issues(judge: Judge, markdown: str, items: list[dict]) -> lis
     if all(a is None for a in answers):
         return None
     issues = []
-    for (claim, sid, _), a in zip(pairs, answers):
+    for (claim, sid, _), a in zip(pairs, answers, strict=False):
         p = noul(a, "supported")
         if p is not None and p <= Q.CITATION_UNSUPPORTED:
             issues.append({"type": "citation", "detail": f"[{sid}] does not support: \"{claim[:160]}\" (Jev p={p:.2f})"})

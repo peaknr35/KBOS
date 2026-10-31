@@ -1,0 +1,6 @@
+id: learning-past-work-recalled
+area: learning-loop
+description: The next similar task's workers don't see how the last one went.
+input: { type: learning, check: past_work, topic: plumbers }
+expect:
+  equals: { sees_past_work: true }

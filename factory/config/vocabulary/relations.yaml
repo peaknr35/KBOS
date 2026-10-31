@@ -1,0 +1,21 @@
+# The named relationships allowed between terms (M31), after ArchiMate's relationship set, simplified.
+# `from` / `to` list the types (types.yaml keys) or groups (@name below) a relation may connect; "*" means any type.
+# app/src/kbos/vocab/validate.py refuses a relation that isn't listed here or doesn't fit its types, with the reason.
+version: 1               # bump when a relation is added, renamed or removed
+groups:
+  active:    [business-actor, business-role, application-component, technology-node, system-software, person, organization]
+  behaviour: [business-process, business-function, business-service, application-service]
+  passive:   [business-object, data-object, product]
+  service:   [business-service, application-service]
+
+relations:
+  serves:          {from: ["@behaviour", "@active"], to: ["@behaviour", "@active"],   says: "provides its function to"}
+  realizes:        {from: ["@behaviour", "@active", "@passive"], to: ["@service", "@passive", concept], says: "makes real / implements"}
+  accesses:        {from: ["@behaviour", "@active"], to: ["@passive"],                says: "reads or writes"}
+  triggers:        {from: ["@behaviour"],            to: ["@behaviour"],              says: "starts"}
+  flows-to:        {from: ["@behaviour"],            to: ["@behaviour"],              says: "passes work or data to"}
+  assigned-to:     {from: ["@active"],               to: ["@behaviour", business-role], says: "is responsible for / performs"}
+  composed-of:     {from: ["*"],                     to: ["*"],                       says: "has as a part"}
+  located-at:      {from: ["*"],                     to: [place, technology-node],    says: "is at / runs on"}
+  influences:      {from: ["*"],                     to: ["*"],                       says: "affects"}
+  associated-with: {from: ["*"],                     to: ["*"],                       says: "is related to (use a stronger relation when one fits)"}

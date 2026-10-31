@@ -120,4 +120,28 @@ def run_up(restart: bool = False, open_browser: bool = True, port: int | None = 
         threading.Thread(target=_open, daemon=True).start()
 
     os.environ["KBOS_EMBED_WORKER"] = "1"
-    uvicorn.run("kbos.api.app:create_app", factory=True, host=host, port=port, log_level="warning")
+    remote = s.remote.port if s.remote.trust_tailnet else None
+    if remote and _port_in_use("127.0.0.1", remote):
+        print(f"  ! port {remote} is busy, so the phone door (Tailscale) is closed this time")
+        remote = None
+    if remote:
+        print(f"  Phone: https://{s.remote.tailnet_host or '<your tailnet name>'} (Tailscale, your login only)")
+    if not remote:
+        uvicorn.run("kbos.api.app:create_app", factory=True, host=host, port=port, log_level="warning")
+        return
+    serve_sockets(host, port, remote)
+
+
+def serve_sockets(host: str, port: int, remote_port: int) -> None:
+    """One KBOS on two local ports: the main one, and 127.0.0.1:<remote_port> for `tailscale serve` (api/remote.py)."""
+    import socket
+
+    import uvicorn
+    socks = []
+    for h, p in ((host, port), ("127.0.0.1", remote_port)):
+        sock = socket.socket(socket.AF_INET6 if ":" in h else socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind((h, p))
+        sock.listen(2048)
+        sock.set_inheritable(True)
+        socks.append(sock)
+    uvicorn.Server(uvicorn.Config("kbos.api.app:create_app", factory=True, log_level="warning")).run(sockets=socks)

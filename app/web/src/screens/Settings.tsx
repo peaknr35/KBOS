@@ -6,6 +6,7 @@ import { download } from "../lib/format";
 import { useKeys } from "../store/keys";
 import { useSettings } from "../store/settings";
 import { toast } from "../components/ui";
+import { PairPhone } from "../components/PairPhone";
 
 const KEY_HINT: Record<string, string> = {
   anthropic: "sk-ant-…  console.anthropic.com", openai: "sk-…  platform.openai.com", kimi: "platform.moonshot.ai",
@@ -38,6 +39,7 @@ export function Settings() {
     <div className="page">
       <div className="page-narrow col" style={{ gap: 16 }}>
         <div className="page-head" style={{ marginBottom: 0 }}><div><h1>Settings</h1><p>Connection, models, API keys and privacy.</p></div></div>
+        <PairPhone />
 
         <div className="card col">
           <h3><Server size={15} /> Server</h3>

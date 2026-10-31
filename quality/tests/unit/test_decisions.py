@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from datetime import date
 
-from kbos.memory.briefing import build_briefing, render_briefing
-from kbos.memory.decisions import review_date
-from kbos.neuro.sleep import consolidate
+from kbos.memory.reports.briefing import build_briefing, render_briefing
+from kbos.memory.semantic.decisions import review_date
+from kbos.memory.loop.consolidate import consolidate
 from kbos.runtime import scheduler
 
 
@@ -58,3 +58,41 @@ def test_an_ordinary_report_run_leaves_no_draft(services):
     run = scheduler.create_run(services, "x", spec="# x\n\n## Research questions\n- q", approved=True)
     scheduler._draft_decision(services, scheduler.get_run(services, run["id"]), {"passed": True, "issues": []})
     assert services.decisions.list() == []
+
+
+def test_daily_loop_ticks_itself_from_what_really_happened(services):
+    from kbos.memory.reports.briefing import daily_loop
+    before = {x["key"]: x["done"] for x in daily_loop(services.db.conn, 0)}
+    assert before == {"ask": False, "rate": False, "teach": False, "decide": False, "clear": True, "handoff": False}
+    services.memory.remember("Prefer concise reports", kind="preference")
+    services.memory.remember("Next: wire the export button", kind="handoff")
+    after = {x["key"]: x["done"] for x in daily_loop(services.db.conn, 2)}
+    assert after["teach"] and after["handoff"] and not after["clear"]
+    text = render_briefing(build_briefing(services.memory))
+    assert "Today's loop" in text and "[x] Write tonight's handoff" in text
+
+
+def test_teach_counts_only_what_you_wrote(services):
+    from kbos.memory.reports.briefing import daily_loop
+    services.memory.remember("Board card done: export", kind="note", source=("kbos", "board:card_x"))
+    assert not {x["key"]: x["done"] for x in daily_loop(services.db.conn, 0)}["teach"]
+
+
+def test_synapse_weights_stay_numbers(services):
+    import struct
+
+    import numpy as np
+
+    from kbos.memory.loop.consolidate import link, repair_weights
+    conn = services.db.conn
+    a = services.memory.remember("Alpha fact about the ledger", kind="fact").memory_id
+    b = services.memory.remember("Beta fact about the export", kind="fact").memory_id
+    c = services.memory.remember("Gamma fact about the backups", kind="fact").memory_id
+    link(conn, a, b, np.float32(0.83), "semantic 0.83")                # a numpy float from the vectors' cosine
+    x, y = sorted((a, c))                                               # a weight already saved as raw bytes by the old code
+    conn.execute("INSERT INTO associations (a, b, weight, reason, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                 (x, y, struct.pack("<f", 0.9), "semantic 0.90", "2026-10-30", "2026-10-30"))
+    assert repair_weights(conn) == 1
+    types = {r[0] for r in conn.execute("SELECT typeof(weight) FROM associations")}
+    assert types == {"real"}
+    link(conn, a, c, 0.5, "again")                                      # strengthening a repaired link still works

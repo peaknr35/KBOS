@@ -7,6 +7,7 @@ Each workflow is a folder of numbered stage contracts. The markdown tells a work
 | Workflow | Used by |
 |---|---|
 | `deep-research/` | `kbos dispatch`, `POST /api/runs`, `POST /api/research/stream` |
+| `memory-loop/` | not executed as a pipeline: the specification of KBOS's cognitive loop (observe → validate), one contract per stage naming the exact functions and tables in `app/src/kbos/memory/` (M29) |
 
 ## Rules
 - Templates only. Run outputs go to `data/runs/<run-id>/`, never in here.

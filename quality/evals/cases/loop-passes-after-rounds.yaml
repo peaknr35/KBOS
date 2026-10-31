@@ -1,0 +1,13 @@
+id: loop-passes-after-rounds
+area: loop
+description: The KBOS Loop sends the judge's notes back until the draft passes, and keeps every round's score.
+input:
+  type: loop
+  message: Write a five-line cold email for agency owners
+  done: Five lines, one call to action, reads like a human wrote it.
+  builder: stub/stub-cheap
+  judge: stub/stub-1
+  rounds: 4
+expect:
+  equals: { status: done, passed: true, stop: passed, scores: [54, 69, 84, 99] }
+  contains: ["54 → 69 → 84 → 99", "## What done means", "## Issues fixed along the way"]

@@ -1,6 +1,6 @@
 ---
 id: M11
-title: Semantic memory (from Nati OS)
+title: Semantic memory (from an earlier prototype)
 status: review
 updated: 2026-10-25
 ---

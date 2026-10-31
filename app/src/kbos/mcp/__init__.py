@@ -15,6 +15,7 @@ import functools
 import hmac
 import inspect
 import json
+import re
 from types import SimpleNamespace
 
 from mcp.server.mcpserver import MCPServer
@@ -25,6 +26,7 @@ from ..knowledge.evidence import INJECTION
 from ..storage import activity
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
+SCOPE = re.compile(r"global|(project|client):[\w .\-]{1,60}")
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 HANDOFF_PREFIX = "handoff: "
 
@@ -83,26 +85,31 @@ def build_server(svc) -> MCPServer:
     # ---------------- memory ----------------
 
     @tool(annotations=READ)
-    def recall(query: str = "", recent_days: int = 0, limit: int = 10) -> str:
+    def recall(query: str = "", recent_days: int = 0, limit: int = 10, scope: str = "global") -> str:
         """Search the user's memories (preferences, facts, decisions, commitments, threads). Empty query or
-        recent_days>0 lists what was saved recently instead."""
+        recent_days>0 lists what was saved recently instead. scope: also a project's or client's own memories
+        ("project:Harbor", "client:acme"); global ones always come too."""
         m = svc.memory
-        items = m.recent(days=recent_days or 7, limit=limit) if recent_days or not query.strip() else m.search(query, limit=limit)
+        items = (m.recent(days=recent_days or 7, limit=limit) if recent_days or not query.strip()
+                 else m.search(query, limit=limit, scope=scope))
         return evidence("kbos-memory", "\n".join(_memory_line(i) for i in items))
 
     @tool(annotations=WRITE)
-    def remember(text: str, kind: str = "note", pinned: bool = False) -> str:
-        """Save a memory. kind: preference | fact | commitment | decision | note | thread. Secrets are refused."""
+    def remember(text: str, kind: str = "note", pinned: bool = False, scope: str = "global") -> str:
+        """Save a memory. kind: preference | fact | commitment | decision | note | thread. Secrets are refused.
+        scope: "global" (default) or "project:<name>" / "client:<name>" so it is only recalled there."""
         if kind not in ("preference", "fact", "commitment", "decision", "note", "thread"):
             return f"Not saved: unknown kind '{kind}'."
-        d = svc.memory.remember(text, kind=kind, pinned=pinned, source=("claude", "mcp"))
+        if not SCOPE.fullmatch(scope):
+            return "Not saved: scope is global, project:<name> or client:<name>."
+        d = svc.memory.remember(text, kind=kind, pinned=pinned, source=("claude", "mcp"), scope=scope)
         return f"Memory {d.action}: {d.memory_id or '-'} ({kind}{', pinned' if pinned else ''}). {d.reason}".strip()
 
     @tool(annotations=READ)
     def decisions(due_only: bool = False, limit: int = 20) -> str:
         """The user's decision records: conclusion, the assumptions it rests on, what would change it, review date, outcome.
         due_only=True lists the ones whose review date has come (ask the user how they turned out)."""
-        from ..memory.decisions import render
+        from ..memory.semantic.decisions import render
         items = svc.decisions.due() if due_only else svc.decisions.list(limit=limit)
         return evidence("kbos-decisions", "\n\n".join(render(d) for d in items) or "No decision records.")
 
@@ -111,7 +118,7 @@ def build_server(svc) -> MCPServer:
                question: str = "", review: str = "30d", decision_id: str = "", outcome: str = "") -> str:
         """Record a decision the user made (title, conclusion, the assumptions it rests on, what would change it, when to
         review: 30d / 2w / YYYY-MM-DD). With decision_id + outcome: record how an earlier decision turned out instead."""
-        from ..memory.decisions import render
+        from ..memory.semantic.decisions import render
         if decision_id:
             if not outcome.strip():
                 return "Nothing recorded: pass the outcome text with decision_id."
@@ -126,7 +133,7 @@ def build_server(svc) -> MCPServer:
     @tool(annotations=READ)
     def today() -> str:
         """Start-of-day briefing: suggested focus, open threads, questions from workers, blocked/active runs, calendar."""
-        from ..memory.briefing import render_briefing
+        from ..memory.reports.briefing import render_briefing
         return evidence("kbos-briefing", render_briefing(svc.memory.today()))
 
     @tool(annotations=WRITE)
@@ -148,7 +155,7 @@ def build_server(svc) -> MCPServer:
         """Grounded answer from the user's notes (and the web if use_web), with [S#] citations. Not saved as a chat."""
         from ..knowledge.answer import answer_stream
         answer, citations, errors = "", [], []
-        async for ev in answer_stream(svc, question, use_web=use_web, channel="mcp", persist=False):
+        async for ev in answer_stream(svc, question, use_web=use_web, channel="mcp", persist=False, notes="always"):
             if ev["type"] == "done":
                 answer, citations = ev.get("answer", ""), ev.get("citations", [])
             elif ev["type"] == "error":
@@ -190,20 +197,212 @@ def build_server(svc) -> MCPServer:
     # ---------------- research runs ----------------
 
     @tool(annotations=WRITE)
-    def dispatch(goal: str, spec: str = "", persona: str = "researcher", force: bool = False) -> str:
+    def dispatch(goal: str, spec: str = "", persona: str = "researcher", force: bool = False, specialist: str = "") -> str:
         """Start a background research run. With a spec (markdown) it is approved and planned now; without one the
         director drafts a spec first (which may wait for approval — see `questions`). Needs a running KBOS worker.
         A spec must be delegatable (a `**Done when:**` line, `## Constraints`, named questions, at most 4): otherwise it
-        bounces with what is missing, unless force=true."""
+        bounces with what is missing, unless force=true. specialist = a slug from the specialist catalog: every worker
+        takes that lens (or name one per crew line as `[role @slug]`)."""
         from ..runtime.scheduler import create_run
         from ..runtime.schemas import delegatable
         missing = delegatable(spec) if spec and not force else []
         if missing:
             return "BOUNCE: the spec isn't ready to delegate. Missing:\n" + "\n".join(f"{i}. {m}" for i, m in enumerate(missing, 1))
+        if specialist:
+            from ..runtime.specialists import get
+            if not get(svc.settings, specialist):
+                return f"No specialist '{specialist}'. Known ones: see the Agents screen or `kbos agents list`."
+            persona = "@" + specialist.lstrip("@")
         run = create_run(svc, goal=goal, spec=spec or None, persona=persona, approved=bool(spec))
         return (f"Queued run {run['id']} ({persona}): {goal[:120]}. "
                 + ("Spec approved; tasks planned." if spec else "Director will draft a spec first.")
                 + f" Follow it with monitor(run_id='{run['id']}').")
+
+    @tool(annotations=WRITE)
+    def council(question: str, quick: bool = False, seats: str = "") -> str:
+        """Convene the council on a hard decision: seats (strategy, customer, offer, attention, people, operations,
+        money, devil's advocate, plus any private named lens) argue it over three rounds, then the Chair returns a
+        scored verdict (GO / GO WITH CONDITIONS / RESHAPE / DON'T DO IT) and a decision record. Put the decision, the
+        options, the numbers, the limits and what success looks like in `question`. quick = 4 seats, 2 rounds.
+        seats = "offer,money" to pick them. Follow it with monitor(run_id=...)."""
+        from ..runtime.council import create_council
+        try:
+            run = create_council(svc, question, quick=quick, seats=[k.strip() for k in seats.split(",") if k.strip()] or None)
+        except ValueError as exc:
+            return str(exc)
+        return (f"Council {run['id']} convened ({'quick' if quick else 'full'}). The Chair may ask you to confirm the board "
+                f"(see questions). Follow it with monitor(run_id='{run['id']}'); the verdict is the run's report.")
+
+    @tool(annotations=WRITE)
+    def loop(task: str, done: str, builder: str = "", judge: str = "", pass_score: int = 0, rounds: int = 0) -> str:
+        """Run the KBOS Loop: a builder model drafts `task`, a DIFFERENT judge model grades it out of 100 against `done`
+        (the bar, in your words) and sends its exact issues back, round after round, until it passes, the rounds run
+        out, or it stops improving. builder/judge: "cheap", "default" or "provider/model". Every round is saved.
+        Follow it with monitor(run_id=...); the final draft is the run's report and files/final.md."""
+        from ..runtime.loop import LoopError, create_loop
+        try:
+            run = create_loop(svc, task, done, builder=builder or None, judge=judge or None,
+                              pass_score=pass_score or None, max_rounds=rounds or None)
+        except LoopError as exc:
+            return str(exc)
+        return f"Loop {run['id']} started. Follow it with monitor(run_id='{run['id']}')."
+
+    @tool(annotations=WRITE)
+    def feedback(answer_id: str, verdict: str, correction: str = "") -> str:
+        """Tell KBOS whether one of its stored answers (Ask screen or `kbos ask`; the id is shown with it) was right:
+        verdict "good" or "bad", and for a bad one what the right answer is, in the owner's words. KBOS records the
+        episode, learns which memories helped or hurt, and says which layer failed. Only when the owner says so."""
+        from ..memory.episodic.feedback import FeedbackError, give
+        try:
+            r = give(svc, answer_id, verdict, correction or None)
+        except FeedbackError as exc:
+            return str(exc)
+        return (f"Recorded {r['episode']['id']} ({r['episode']['outcome']})."
+                + (f" What went wrong: {r['attribution']} — {r['fix']}" if r["attribution"] else ""))
+
+    @tool(annotations=WRITE)
+    def lesson_add(text: str, scope: str = "all") -> str:
+        """Teach the agents a standing rule from the owner (it's added to every matching worker's instructions from now
+        on). scope: "all", a role ("writer", "researcher", "loop"…), "team:<key>" or "specialist:<slug>". Only use it
+        when the owner asks you to remember a rule for their agents."""
+        from ..memory.procedural.lessons import LessonError, add
+        try:
+            x = add(svc.db.conn, text, scope, source="you")
+        except LessonError as exc:
+            return str(exc)
+        return f"Lesson {x['id']} active for {x['scope']}: {x['text']}"
+
+    @tool(annotations=READ)
+    def unknowns(include_closed: bool = False) -> str:
+        """The owner's open research questions: each names the decision it affects, the evidence that would answer it,
+        the cheapest test and a time limit. Check here before researching something for them, and answer one with
+        unknown_answer when you have the evidence."""
+        from ..memory.semantic import unknowns as U
+        items = U.listing(svc.db.conn, None if include_closed else "open") + ([] if include_closed else U.listing(svc.db.conn, "later", limit=10))
+        return "\n".join(f"{u['id']} [{u['status']}{' due ' + u['due_on'] if u['due_on'] else ''}] {u['question']}"
+                         + (f" · decision {u['decision_id']}" if u["decision_id"] else "")
+                         + (f" · evidence needed: {u['evidence_needed']}" if u["evidence_needed"] else "")
+                         + (f" · test: {u['cheapest_test']}" if u["cheapest_test"] else "")
+                         + (f" · {u['outcome']}: {u['finding'][:200]}" if u["outcome"] else "") for u in items) or "No open research questions."
+
+    @tool(annotations=WRITE)
+    def unknown_add(question: str, decision: str, evidence_needed: str = "", cheapest_test: str = "", due: str = "3d",
+                    category: str = "technical") -> str:
+        """Add a research question for the owner. decision: the decision it affects (a dec_… id, or the decision in
+        words; one that affects no decision waits under "later"). due: YYYY-MM-DD or 3d / 2w. category: product,
+        technical or design. Only when the owner asks you to track a question."""
+        from ..memory.semantic import unknowns as U
+        try:
+            u = U.add(svc.memory, question, decision=decision, category=category, evidence=evidence_needed,
+                      test=cheapest_test, due=due)
+        except U.UnknownError as exc:
+            return str(exc)
+        return f"{u['id']} [{u['status']}] {u['question']}" + (f" ({u['note']})" if u["note"] else "")
+
+    @tool(annotations=WRITE)
+    def unknown_answer(unknown_id: str, finding: str, outcome: str, revisit_when: str = "", next_step: str = "",
+                       done_when: str = "") -> str:
+        """Close a research question with what you found. outcome: proceed, change or stop. It settles the decision it
+        affects (the finding becomes its evidence) and, with next_step + done_when, adds the next step to the board.
+        Only with real evidence, and only when the owner asks you to."""
+        from ..memory.semantic import unknowns as U
+        try:
+            r = U.answer(svc.memory, unknown_id, finding, outcome, revisit_when=revisit_when, next_step=next_step,
+                         done_when=done_when, board=svc.board)
+        except (U.UnknownError, ValueError, KeyError) as exc:
+            return str(exc)
+        return (f"{unknown_id} answered ({outcome}). Decision {r['decision']['id']}: {r['decision']['conclusion'][:200]}"
+                + (f" · board card {r['task']['id']}" if r["task"] else ""))
+
+    @tool(annotations=READ)
+    def past_work(about: str = "", limit: int = 5) -> str:
+        """The owner's finished work like a description: what was delivered, when, and how each rubric judged it
+        (empty: the newest). Use it before starting similar work, to reuse what passed and avoid what failed."""
+        from ..memory.episodic import work
+        items = work.similar(svc, about, limit=min(limit, 10)) if about.strip() else work.listing(svc.db.conn, limit=min(limit, 20))
+        return evidence("kbos-past-work", "\n".join(
+            f"{r['run_id']} {r['created_at'][:10]} [{r['outcome']}] {r['title']} · "
+            + (", ".join(f"{v['rubric']} {'passed' if v['passed'] else 'failed'}" for v in r["verdicts"]) or "no rubrics")
+            + (f"\n  {r['excerpt'][:300]}" if r.get("excerpt") else "") for r in items) or "No finished work like that yet.")
+
+    @tool(annotations=READ)
+    def owner_model() -> str:
+        """How the owner works, as they approved it: preferences, voice, standing decisions and what they always check,
+        each line with its evidence. Follow it; never add to it yourself (changes are proposed by `kbos reflect`)."""
+        from ..memory.semantic import owner_model as OM
+        return evidence("kbos-owner-model", OM.render(svc.db.conn))
+
+    @tool(annotations=READ)
+    def context_lab(lab_id: str = "") -> str:
+        """Context Lab results: which context strategy (all documents, selected, selected + summary, KBOS's search,
+        with or without the ICM folder) passed the owner's graded questions, at what token cost. Empty lab_id: the
+        recent labs. The numbers are computed by code from saved trials; quote them, don't recompute or embellish."""
+        from ..contextlab import runner
+        if not lab_id:
+            labs = runner.list_labs(svc.settings, limit=10)
+            return "\n".join(f"{x['id']} {x['suite']} {x['state']} {x['done']}/{x['total']} best: "
+                             f"{(x.get('best') or {}).get('strategy') or 'none passed'}" for x in labs) or "No labs yet."
+        d = runner.lab_detail(svc.settings, lab_id)
+        if not d or not d.get("report"):
+            return f"No finished lab {lab_id}."
+        rep, cfg = d["report"], d["config"]
+        lines = [f"{cfg['title']} · {cfg['provider']}/{cfg['model']} · {rep['tasks']} task(s), {rep['trials']} trial(s)"]
+        for s, v in rep["by_strategy"].items():
+            lines.append(f"- {s}: passed {v['pass_rate'] if v['pass_rate'] is not None else '—'}, tokens in "
+                         f"{v['tokens_in']}, ${v['cost_per_answer_usd']}/answer, bad citations {v['invalid_citations']}, "
+                         f"infeasible {v['infeasible']}")
+        best = rep.get("best")
+        lines.append(f"Best: {best['strategy']}" if best else "Best: none passed")
+        return "\n".join(lines + [rep.get("note", "")])
+
+    @tool(annotations=READ)
+    def vocabulary(term: str = "", scope: str = "global") -> str:
+        """The owner's business vocabulary: the official name, type, definition, synonyms and named relationships of a
+        term (look it up before writing about it, and use the official name). Empty term: list the active terms.
+        scope: "global", "client:<name>" or "project:<name>"."""
+        from ..vocab import VocabError, store
+        try:
+            if not term:
+                return "\n".join(f"- {t['pref_label']} ({t['type']})" + (f": {', '.join(t['alt_labels'][:4])}" if t["alt_labels"] else "")
+                                 for t in store.listing(svc.db.conn, scope, "active")) or "No terms in this scope yet."
+            t = store.resolve(svc.db.conn, term, scope)
+        except VocabError as exc:
+            return str(exc)
+        if not t:
+            return f'"{term}" is not in the vocabulary for {scope}. Do not invent an official name for it.'
+        rels = [f"{x['term']} {x['relation']} {x['target']}" for x in store.links_for(svc.db.conn, term_id=t["id"])
+                if x["relation"] != "mentions"]
+        return (f"{t['pref_label']} ({t['type']}, {t['scope']}): {t['definition'] or 'no definition yet'}\n"
+                f"Synonyms: {', '.join(t['alt_labels']) or 'none'}" + ("\nRelationships: " + "; ".join(rels) if rels else ""))
+
+    @tool(annotations=WRITE)
+    def team_run(team: str, vars: str = "") -> str:
+        """Launch a saved team (a swarm of specialist workers that each deliver files), e.g. team="seo-team",
+        vars="topic=AI agents for plumbers; url=https://example.com". Leave team empty to list the teams and their vars.
+        Follow it with monitor(run_id=...); the files are in the run's Files."""
+        from ..runtime import teams
+        if not team:
+            return "\n".join(f"- {k}: {t.get('description', '')} (vars: {', '.join(teams.var_specs(t)) or 'none'})"
+                             for k, t in teams.load(svc.settings).items()) or "No teams."
+        pairs = dict(p.split("=", 1) for p in (x.strip() for x in vars.split(";")) if "=" in p)
+        try:
+            run = teams.launch(svc, team, {k.strip(): v.strip() for k, v in pairs.items()}, origin="an AI tool")
+        except teams.TeamError as exc:
+            return str(exc)
+        return f"Team {team} launched as {run['id']}. Follow it with monitor(run_id='{run['id']}')."
+
+    @tool(annotations=READ)
+    async def council_ask(seat: str, question: str) -> str:
+        """Ask one council seat for its card on a question (no scoring): stance, call, reasons, risk, what would change
+        its mind. Seats: strategy, customer, offer, attention, people, operations, money, devils-advocate, or a lens."""
+        from ..runtime.council import ask_seat
+        try:
+            c = await ask_seat(svc, seat, question)
+        except KeyError:
+            return f"No seat '{seat}'."
+        why = "\n".join(f"- {w.get('point', '')}" for w in c.get("why", []))
+        return (f"{c['name']}: {c['stance']} (ruin risk {c['ruin_risk']}, {c['door']} door)\n{c['call']}\n{why}\n"
+                f"Risk: {c['risk']}\nWould change my mind: {c['change_mind']}")
 
     @tool(annotations=READ)
     def monitor(run_id: str = "", events: int = 15) -> str:
@@ -329,6 +528,42 @@ def build_server(svc) -> MCPServer:
         return _board_do(svc.board.claim, agent)
 
     @tool(annotations=READ)
+    def board_next(person: str = "") -> str:
+        """What to work on now: the first card in Next (else Inbox) that no unfinished card blocks."""
+        return _board_do(svc.board.next, person=person or None)
+
+    @tool(annotations=WRITE)
+    async def spec_start(idea: str, project: str = "", finish: bool = True) -> str:
+        """Turn an idea into data/specs/<id>/: constitution, spec, plan and a task list with dependencies and 1-10
+        complexity (finish=False stops after the constitution so you can edit it). Then `kbos spec board <id>`."""
+        from ..runtime import spec as S
+        try:
+            m = S.start(svc, idea, project=project)
+            if finish:
+                m = await S.advance(svc, m["id"], all_stages=True)
+        except S.SpecError as exc:
+            return f"Not done: {exc}"
+        lines = [f"{m['id']}  folder {m['folder']}  stages: {', '.join(m['stages_done'])}"]
+        lines += [f"{t['key']} [{t['complexity']}/10]{' SPLIT' if t['split'] else ''} {t['title']}"
+                  + (f" (after {', '.join(t['depends_on'])})" if t["depends_on"] else "") for t in m.get("tasks") or []]
+        return evidence("kbos-spec", "\n".join(lines))
+
+    @tool(annotations=WRITE)
+    def security_audit(folder: str, rule: str = "") -> str:
+        """Static security scan of a project folder (secrets, eval/exec, shell=True, unsafe yaml/pickle, SQL from
+        f-strings, TLS checks turned off, raw HTML, paths from request input). Secrets come back masked. Saves a report."""
+        from ..security import audit as A
+        if A.private_target(folder):
+            return "Not done: that folder is KBOS's private data or outside material; audit a project folder instead."
+        try:
+            found = A.scan(folder, only=rule or None)
+        except FileNotFoundError as exc:
+            return f"Not done: {exc}"
+        d = A.report(svc, folder, found)
+        return evidence("kbos-security", f"{len(found)} finding(s) · report {d / 'security.md'}\n" + "\n".join(
+            f"[{f.severity}] {f.rule} {f.path}:{f.line} ({f.id}) {f.snippet[:140]} | fix: {f.fix}" for f in found[:40]))
+
+    @tool(annotations=READ)
     def connectors() -> str:
         """What KBOS is connected to: each connector (MCP server) with its tools, resources and status, plus what KBOS
         may do on this computer. Connector tools are used by KBOS's own agents (dispatch / board), not called directly here."""
@@ -349,7 +584,7 @@ def build_server(svc) -> MCPServer:
             body = rubrics.run_report(svc, run_id) if run_id else text
             if not body.strip():
                 return "Nothing to grade: give run_id or text."
-            return evidence("kbos-grade", await rubrics.grade(svc, rubric, body))
+            return evidence("kbos-grade", await rubrics.grade(svc, rubric, body, run_id=run_id or None))
         except (KeyError, LookupError) as exc:
             return f"Not graded: {exc}"
 
@@ -403,6 +638,27 @@ def build_server(svc) -> MCPServer:
         return _graph_call(lambda: evidence("kbos-graph", q.path_text(q.path(_graph(graph), a, b))))
 
     @tool(annotations=READ)
+    def graph_impact(files: list[str] | None = None, graph: str = "", depth: int = 2) -> str:
+        """What a change touches: from the changed files (default: git diff + new files in the graph's folder),
+        everything that imports, calls, inherits or documents them, up to `depth` hops, and the tests to run."""
+        from ..cli.main import _changed_files
+        from ..graphify import query as q
+
+        def run():
+            g = _graph(graph)
+            return evidence("kbos-graph", q.impact_text(q.impact(g, files or _changed_files(g.root), depth=depth)))
+        return _graph_call(run)
+
+    @tool(annotations=READ)
+    def find_symbol(name: str, graph: str = "") -> str:
+        """Find a function, class, file or table by name in a project graph: kind, file:line, how many places use it.
+        Cheaper than reading files to find where something lives."""
+        from ..graphify import query as q
+        return _graph_call(lambda: evidence("kbos-graph", "\n".join(
+            f"{h['kind']} {h['name']} · {h['file']}:{h['line']} · used by {h['used_by']}" for h in q.symbols(_graph(graph), name))
+            or f"no match for {name}"))
+
+    @tool(annotations=READ)
     def graph_ask(question: str, graph: str = "", max_nodes: int = 40) -> str:
         """The part of a project graph a plain-language question is about: matched nodes and the cited edges
         between them. Read the evidence lines; answer from them."""
@@ -416,7 +672,7 @@ def build_server(svc) -> MCPServer:
 def _optional_tools(server: MCPServer, svc) -> None:
     """claims / insights (M9) and sleep (M10) — exposed only once their modules exist."""
     import importlib.util
-    if importlib.util.find_spec("kbos.memory.claims") is None:
+    if importlib.util.find_spec("kbos.memory.semantic.claims") is None:
         return
     tool = _traced(svc, server)
 
@@ -424,7 +680,7 @@ def _optional_tools(server: MCPServer, svc) -> None:
     def claims(status: str = "", limit: int = 30) -> str:
         """Claims: statements >= 2 independent memories agree on, with their sources. status: '' | approved |
         needs_review | contradicted."""
-        from ..memory.claims import list_claims
+        from ..memory.semantic.claims import list_claims
         out = [f"{c['id']} [{c['status']}] {c['statement']}\n" + "\n".join(f"    - {s['id']} [{s['kind']}] {s['content'][:200]}"
                                                                         for s in c.get("sources", []))
                for c in list_claims(svc.db.conn, status=status or None, limit=limit)]
@@ -437,14 +693,14 @@ def _optional_tools(server: MCPServer, svc) -> None:
                                     (limit,)).fetchall()
         return evidence("kbos-insights", "\n\n".join(f"[{r['kind']}] {r['title']} ({r['created_at'][:10]}, {r['status']})\n{r['body']}"
                                                      for r in found))
-    if importlib.util.find_spec("kbos.neuro.sleep") is None:
+    if importlib.util.find_spec("kbos.memory.loop.consolidate") is None:
         return
 
     @tool(annotations=WRITE)
     async def sleep(use_llm: bool = False) -> str:
         """Run one sleep pass now: link related memories (synapses), auto-tag, find insights, rebuild claims and publish a
         release if the approved set changed. Memory content is never edited. use_llm adds a cheap-model synthesis (costs money)."""
-        from ..neuro.sleep import consolidate
+        from ..memory.loop.consolidate import consolidate
         s = await consolidate(svc, use_llm=use_llm)
         return (f"Sleep done: replayed {s['replayed']} memories, +{s['new_synapses']} synapses, +{s['new_insights']} insights, "
                 f"{s['auto_tagged']} auto-tagged, claims {s['claims']}, release {s.get('release') or 'unchanged'} ({s['duration_s']}s).")

@@ -1,0 +1,27 @@
+# The kinds of things a business vocabulary names (M31). Read by app/src/kbos/vocab/.
+# The core is ArchiMate (The Open Group's enterprise-architecture standard): the business, application and technology
+# layers. The rest are schema.org's common business entities, plus a generic concept for everything else.
+# Add your own under `types:`; keep keys kebab-case. A term's `type` must be one of these keys.
+version: 1               # bump when a type is added, renamed or removed; each term records the version it was made under
+types:
+  # ArchiMate: business layer
+  business-actor:        {label: Business actor,        layer: business,    note: "an organisation unit or person who acts (Sales team, Supplier)"}
+  business-role:         {label: Business role,         layer: business,    note: "a responsibility an actor takes on (Account manager)"}
+  business-process:      {label: Business process,      layer: business,    note: "an ordered set of steps with an outcome (Order fulfilment)"}
+  business-function:     {label: Business function,     layer: business,    note: "a grouping of work by skill or resource (Finance)"}
+  business-service:      {label: Business service,      layer: business,    note: "what the business offers inside or outside (Customer support)"}
+  business-object:       {label: Business object,       layer: business,    note: "a concept the business works with (Invoice, Contract)"}
+  # ArchiMate: application layer
+  application-component: {label: Application component, layer: application, note: "a system or app (ERP, CRM)"}
+  application-service:   {label: Application service,   layer: application, note: "what an application offers (Payment processing)"}
+  data-object:           {label: Data object,           layer: application, note: "data an application stores (Order record)"}
+  # ArchiMate: technology layer
+  technology-node:       {label: Technology node,       layer: technology,  note: "hardware or a platform that runs things (Web server, Cloud tenant)"}
+  system-software:       {label: System software,       layer: technology,  note: "an OS, database engine or runtime (PostgreSQL)"}
+  # schema.org: common business entities
+  person:                {label: Person,                layer: other,       note: "a named person"}
+  organization:          {label: Organization,          layer: other,       note: "a company, client, supplier or public body"}
+  place:                 {label: Place,                 layer: other,       note: "a site, office or region"}
+  product:               {label: Product,               layer: other,       note: "something sold or delivered"}
+  # anything else
+  concept:               {label: Concept,               layer: other,       note: "an idea, method, rule or recurring topic"}

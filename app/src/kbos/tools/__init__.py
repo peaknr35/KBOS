@@ -68,6 +68,10 @@ class ToolRegistry:
     def _allows(self, name: str, allowed: list[str]) -> bool:
         # "plugins" / "connectors" in a persona's allowed_tools = every enabled plugin / connector tool; "<prefix>_*" = a family
         t = self.tools.get(name)
+        if name == "find_tools" and allowed:                           # code mode (M51): any agent with tools can look one up
+            return True
+        if name == "run_tool_script" and "run_code" in allowed:        # …and one that may run code may script its tools
+            return True
         return (name in allowed or ("plugins" in allowed and getattr(t, "plugin", False))
                 or ("connectors" in allowed and bool(getattr(t, "connector", None)))
                 or any(a.endswith("*") and name.startswith(a[:-1]) for a in allowed))
@@ -219,6 +223,13 @@ def _actions_check(name: str):
     return check
 
 
+def _codemode(name: str):
+    async def call(svc, args, ctx):
+        from . import codemode
+        return await getattr(codemode, name)(svc, args, ctx)
+    return call
+
+
 def _alphaxiv(name: str):
     async def call(svc, args, ctx):
         from . import alphaxiv
@@ -242,6 +253,11 @@ def build_registry(svc) -> ToolRegistry:
              {"title": "short imperative", "brief": "what to do and why; bullets = questions, 'Constraints:' then bullets",
               "done_when": "testable done-state", "assignee": "optional person or agent name"}, _board_add, personal_data=True),
         Tool("run_code", "run Python in an isolated sandbox (no internet)", {"code": "python source"}, _run_code),
+        Tool("find_tools", "find the tools for a need (connectors, plugins and more not listed here): returns exact signatures",
+             {"query": "what you need to do, e.g. 'read a google sheet'"}, _codemode("find_tools")),
+        Tool("run_tool_script", "run a short Python script in the sandbox that calls tools as kbos.<tool>(arg=value); only "
+             "what it prints comes back. Use it to call several tools or filter big results without filling your context. "
+             "Tools needing approval can't be called from it", {"code": "python source"}, _codemode("run_tool_script")),
         Tool("html_artifact", "save ONE self-contained HTML page (presentation/demo)", {"title": "text", "html": "full HTML document"},
              _html_artifact),
         # action tools (tools/actions.py): files live in this run's workspace data/runs/<id>/files/
@@ -252,6 +268,12 @@ def build_registry(svc) -> ToolRegistry:
              "max_rows": "optional"}, _actions("sheet_read")),
         Tool("sheet_write", "write rows to a CSV or Excel (.xlsx) file in the run workspace", {"path": "file name",
              "rows": "list of lists", "append": "optional bool", "sheet": "optional"}, _actions("sheet_write")),
+        Tool("record_debt", "write down a shortcut you took on purpose: what you skipped and what paying it back means",
+             {"note": "the shortcut and the proper fix", "path": "optional file it lives in"}, _actions("record_debt")),
+        Tool("find_symbol", "find a function, class, file or table by name in the project's code graph: file:line and how many places use it",
+             {"name": "the symbol name", "graph": "optional graph name (default: the newest)"}, _actions("find_symbol")),
+        Tool("write_output", "save a deliverable file (markdown, text, JSON, CSV) for the user in the run's Files",
+             {"path": "relative file name, e.g. posts/01-intro.md", "content": "the whole file"}, _actions("write_output")),
         Tool("sqlite_query", "query a SQLite database in the run workspace (default work.sqlite)", {"sql": "one statement",
              "params": "optional list", "db": "optional file name"}, _actions("sqlite_query"),
              approval_if=_actions_check("sqlite_needs_approval")),

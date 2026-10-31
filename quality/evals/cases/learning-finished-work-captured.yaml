@@ -1,0 +1,6 @@
+id: learning-finished-work-captured
+area: learning-loop
+description: A finished run doesn't become one searchable work record with its deliverable.
+input: { type: learning, check: captured, topic: plumbers }
+expect:
+  equals: { captured: true, searchable: true, has_files: true }

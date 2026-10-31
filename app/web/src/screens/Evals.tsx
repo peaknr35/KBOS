@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { ago, ms, tokens, usd } from "../lib/format";
 import { useSettings } from "../store/settings";
 import { Empty, toast } from "../components/ui";
+import { ModelScoreboard } from "../components/ModelScoreboard";
 
 export function Evals() {
   const { config } = useSettings();
@@ -42,6 +43,8 @@ export function Evals() {
           <button className="btn btn-primary" disabled={busy} onClick={run}>{busy ? <Loader2 size={15} className="spin" /> : <Play size={15} />} Run evals</button>
         </div>
       </div>
+
+      <ModelScoreboard />
 
       {runs.length === 0 ? (
         <Empty icon={<FlaskRound size={34} />} title="No eval runs yet">Run the suite to get a baseline, then re-run after each change. Cases live in <code>quality/evals/cases/</code>.</Empty>

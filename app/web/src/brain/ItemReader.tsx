@@ -3,7 +3,7 @@ import { ArrowLeft, BookOpenText, FileText, Loader2, Sparkles, X } from "lucide-
 import { api } from "../lib/api";
 import { Markdown } from "../components/Markdown";
 import { toast } from "../components/ui";
-import { useBrainUI, type OpenItem } from "./bus";
+import { useBrainNav, useBrainUI, type OpenItem } from "./bus";
 import { REGION, type RegionId } from "./regions";
 
 interface Item {
@@ -22,7 +22,8 @@ const KIND_LABEL: Record<string, string> = {
 async function load(i: OpenItem): Promise<Item> {
   if ("wiki" in i) return { ...(await api(`/api/wiki/page?ref=${encodeURIComponent(i.wiki)}`)), kind: "wiki" };
   if ("doc" in i) return api(`/api/brain/doc/${encodeURIComponent(i.doc)}`);
-  const it = await api<Item>(`/api/brain/item?region=${i.region}&n=${i.n}&of=${i.of}`);
+  const brain = useBrainNav.getState().id;        // a neuron of the brain on screen (M40)
+  const it = await api<Item>(`/api/brain/item?region=${i.region}&n=${i.n}&of=${i.of}&brain=${encodeURIComponent(brain)}`);
   if (it.kind === "wiki" && it.ref) return { ...(await api(`/api/wiki/page?ref=${encodeURIComponent(it.ref)}`)), kind: "wiki", region: it.region, index: it.index, total: it.total };
   return it;
 }

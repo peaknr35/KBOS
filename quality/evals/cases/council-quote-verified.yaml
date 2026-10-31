@@ -1,0 +1,19 @@
+id: council-quote-verified
+area: council
+description: A named lens may quote only verbatim lines from its own sources; a made-up quote is removed.
+input:
+  type: council_score
+  options: ["Raise prices", "Don't do it (keep doing what you do now)"]
+  weights: { lens: 3 }
+  sources: { Q1: "Price is what you pay; value is what you get." }
+  cards:
+    lens:
+      scores: [7, 4]
+      ruin_risk: none
+      door: two-way
+      confidence: 3
+      pillar_score: 7
+      why:
+        - { point: "Value over price", quote: "Price is what you pay", source: Q1 }
+        - { point: "Invented", quote: "Always double your prices on Mondays", source: Q1 }
+expect: { equals: { quotes_removed: 1 } }

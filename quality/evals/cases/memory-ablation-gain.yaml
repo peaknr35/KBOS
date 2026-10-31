@@ -1,0 +1,15 @@
+id: memory-ablation-gain
+area: memory
+description: With memory on, the right facts reach the answer that memory off can't supply (memory gain > 0).
+input:
+  type: memory_ablation
+  facts:
+    - "The emergency callout fee is 180 dollars on weekends"
+    - "Our accountant is Dana Whitfield at Ledgerline"
+    - "The SEO report goes out every Monday at 8"
+  questions:
+    - { ask: "what is the weekend emergency callout fee", expect: "180 dollars" }
+    - { ask: "who is our accountant", expect: "Dana Whitfield" }
+    - { ask: "when does the SEO report go out", expect: "Monday at 8" }
+expect:
+  equals: { memory_gain: 1.0, on_rate: 1.0 }

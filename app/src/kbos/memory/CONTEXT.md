@@ -1,38 +1,39 @@
-# memory/ — selective long-term memory (also usable as a standalone library)
+# memory/ — what KBOS keeps, recalls and learns, organised as a cognitive loop
 
 ## Purpose
-Decide what is worth keeping, keep it with provenance, and recall a small token-bounded packet for any LLM.
-Rules and rationale: `docs/concepts/memory.md`.
+Decide what is worth keeping, keep it with provenance, recall a small token-bounded packet for any LLM, and learn
+from outcomes without turning guesses into facts. Rules and rationale: `docs/concepts/memory.md`.
+Public API (unchanged): `from kbos.memory import Memory` (`__init__.py` re-exports it from `semantic/store.py`).
 
-## Start here
-- `__init__.py` — `Memory`: `remember`, `observe`, `correct`, `approve`, `resolve_conflict`, `forget`, `recall`,
-  `today`, `save_skill`. The **only** writer of `memories` / `memory_sources`.
+## The loop
+```
+online:      observe → retrieve → act → evaluate → record
+background:  consolidate (sleep) → validate (claims, lessons) → back into retrieve
+```
+The stages and which function runs each: `factory/workflows/memory-loop/` (one contract per stage).
 
-## File map
-| File | Owns |
-|---|---|
-| `policy.py` | Deterministic admission: explicit / preference / fact / decision / thread; secrets rejected |
-| `recall.py` | pinned + the newest 3 preferences (`PREFERENCE_FLOOR`) + FTS / semantic matches + synapse-linked memories → `RecallPacket(text, ids)` within the token budget; profiles `answer` (broad) vs `act` (narrow + skills) |
-| `claims.py` | Claims (>= 2 independent memories agree), approval gate, contradictions → insights, versioned releases + rollback, purge cascade |
-| `importers.py` | Seed memory from a Claude memory export or a Perplexity data export (`kbos import-memory <folder> [--dry-run]`): bullets/Memory sheet/profile → memories (trust medium), threads → knowledge docs, your questions → `observe` (policy only) |
-| `decisions.py` | Decision records (`decisions` table): conclusion, assumptions, flips_if, review date; `due()` for sleep + briefing; `outcome()` → a memory linked back (source `decision:<id>`); a run with deliverable `decision` leaves a draft (`decided_by kbos`) to `confirm()`. `kbos decide`, MCP `decide`/`decisions` |
-| `briefing.py` | `today` briefing + text renderer used by `kbos today` |
+## Where things live (one folder per kind of memory; open only the one you need)
+| Folder | Memory type | Holds |
+|---|---|---|
+| `working/` | working | what's in mind for the current task (the context manifest is built in `context/compiler.py`) |
+| `episodic/` | episodic | what happened: `episodes.py` (append-only episodes, `for_task`, `record_run`, stats), `feedback.py` (👍 / 👎 / corrections on answers) |
+| `semantic/` | semantic | what's known: `store.py` (`Memory`: remember, observe, correct, forget, recall, skills), `claims.py`, `decisions.py`, `importers.py` |
+| `procedural/` | procedural | how to do things: `lessons.py` (saved lessons + objectives; proposals need supporting episodes + a test; `score_use`) |
+| `metamemory/` | metamemory | decisions about memory: `admission.py` (what is worth keeping, trust, the injection gate), `attribution.py` (which layer failed) |
+| `retrieval/` | — | `recall.py`: the recall packet, ranking, linked memories, the relevance floor (abstains when nothing fits) |
+| `loop/` | — | the background stages as code: `consolidate.py` (sleep: tags, synapses, decay, insights, claims), `reconsolidate.py` (links + helped/hurt from outcomes) |
+| `reports/` | — | what memory tells you: `briefing.py` (Today, with the 6-step daily loop ticked from today's real activity), `daily_log.py` (the Agent Daily Log) |
+
+`neuro/` keeps the four modulators. The M29 aliases at the old paths (`memory/<module>.py`, `neuro/sleep.py`) were
+removed in M33: import from the folders above.
 
 ## Invariants
-- Assistant output is never passed to `observe()` — only the user's words become user facts.
-- Duplicates add a source, never confidence (Memory Echo).
-- Implicit contradiction → `conflict` (both kept). Only an explicit statement or correction supersedes.
-- Corrections keep lineage (`supersedes`). `forget` hides; `forget(purge=True)` deletes the memory AND its synapses,
-  insights, claims, and its trace in every release (`claims.forget_memory`).
-- Trust = who wrote it (`policy.trust_for`): you high · KBOS/Claude/lessons medium · workers/documents low. A repeat by a
-  higher-trust author raises trust (never confidence). The gate refuses `temp:` notes, questions (unless `thread`), and
-  low-trust writes that look like injected instructions.
-- Claims never edit memories. Approved = not contradicted + sources unchanged + no low-trust source; else needs_review.
-  Recall appends matching claims from the ACTIVE release only.
-
-## Use from another app
-`from kbos.memory import Memory; m = Memory.open("data/kbos.sqlite")` — or the REST API (`/api/memory/*`)
-via the TypeScript client in `app/packages/kbos-memory-js`.
+- Only `semantic/store.py` (`Memory`) writes `memories` / `memory_sources`.
+- Assistant output is never passed to `observe()`: only the user's words become user facts.
+- Duplicates add a source, never confidence. Implicit contradiction → `conflict` (both kept); only an explicit
+  statement or correction supersedes, with lineage.
+- Trust = who wrote it (`metamemory/admission.py`). Claims never edit memories; consolidation never edits content.
+- `forget(purge=True)` removes a memory and everything derived from it (synapses, insights, claims, releases).
 
 ## Verify
-`pytest quality/tests/unit/test_memory.py`
+`.venv/Scripts/python -m pytest -q quality/tests/unit/test_memory.py quality/tests/unit/test_memory_trust.py`

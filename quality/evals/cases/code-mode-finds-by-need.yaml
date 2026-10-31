@@ -1,0 +1,13 @@
+id: code-mode-finds-by-need
+area: agents-tools
+description: A big connector catalog stays out of the prompt; the agent finds the one tool its task needs.
+input:
+  type: code_mode
+  need: "read cells from a google sheet"
+  catalog:
+    sheets_read_range: "read a range of cells from a google sheet"
+    slack_post: "post a message to a slack channel"
+    gmail_search: "search email messages"
+    calendar_create: "create a calendar event"
+expect:
+  equals: { first: sheets_read_range, catalog_in_prompt: false }

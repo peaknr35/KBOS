@@ -7,3 +7,4 @@
 | `types.ts` | TS mirrors of `factory/contracts/*.schema.json` and API shapes |
 | `format.ts` | dates, numbers, money |
 | `crypto.ts` | AES-GCM/PBKDF2 key-bundle export/import |
+| `motion.ts` | the one motion system (anime.js v4): `MOTION` timings and eases (calm, quick; a soft spring for what you touch), `enter`/`exit`, `startAutoEnter` (every `.fade`, card, toast, menu and modal eases in), `listIn` stagger (new items only), `useGlideNumber`/`useGlideBar`, `settleHome`, `fold`/`unfold`. Transform/opacity only. Reduced motion: the system setting, or `localStorage kbos.motion` = `on`/`off` |

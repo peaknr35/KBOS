@@ -75,7 +75,7 @@ async def test_dispatch_says_what_it_did(services):
 
 
 async def test_sleep_tool_runs_without_llm(services):
-    pytest.importorskip("kbos.neuro.sleep")
+    pytest.importorskip("kbos.memory.loop.consolidate")
     async with Client(build_server(services)) as c:
         r = await c.call_tool("sleep", {})
     assert not r.is_error and _text(r).startswith("Sleep done")

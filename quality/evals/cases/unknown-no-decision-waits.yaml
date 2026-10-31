@@ -1,0 +1,8 @@
+id: unknown-no-decision-waits
+area: research
+description: A research question that affects no decision enters the open queue instead of waiting under "later".
+input:
+  type: unknown
+  question: Which vector database is the fastest?
+expect:
+  equals: { status: later }

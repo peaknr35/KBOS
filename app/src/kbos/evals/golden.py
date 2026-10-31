@@ -24,6 +24,7 @@ from pathlib import Path
 import yaml
 
 from ..storage import new_id, now, rows, tx
+from ..storage.atomic import atomic_write_text
 
 
 CODE_FILE = re.compile(r"\.(py|js|jsx|ts|tsx|sql|json|ya?ml|toml|css|scss|html|sh|ps1|bat|lock|cfg|ini|xml|java|go|rs|rb|php|c|cpp|h)$", re.I)
@@ -42,7 +43,7 @@ def load(settings) -> list[dict]:
 def save(settings, cases: list[dict]) -> None:
     f = path(settings)
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(yaml.safe_dump(cases, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    atomic_write_text(f, yaml.safe_dump(cases, sort_keys=False, allow_unicode=True))
 
 
 def add(settings, question: str, docs: list[str] | None = None, facts: list[str] | None = None, abstain: bool = False) -> dict:
@@ -111,7 +112,8 @@ async def run(svc, provider: str | None = None, only: str | None = None, label: 
     for c in cases:
         start = time.perf_counter()
         done: dict = {}
-        async for ev in answer_stream(svc, c["question"], provider=provider, use_web=False, persist=False, channel="eval"):
+        async for ev in answer_stream(svc, c["question"], provider=provider, use_web=False, persist=False, channel="eval",
+                                      notes="always"):
             if ev["type"] in ("done", "error"):
                 done = ev
         if done.get("type") == "error":
@@ -136,7 +138,8 @@ async def run(svc, provider: str | None = None, only: str | None = None, label: 
         svc.db.conn.execute("INSERT INTO eval_runs VALUES (?,?,?,?,?,?)", (eval_id, f"golden{':' + label if label else ''}", prov, model,
                                                                            json.dumps(summary), now()))
         for r in results:
-            svc.db.conn.execute("INSERT INTO eval_results VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            svc.db.conn.execute("INSERT INTO eval_results (id, eval_run_id, case_id, area, passed, score, latency_ms, tokens, "
+                                "cost_usd, detail, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                                 (new_id("evr"), eval_id, r["case_id"], r["area"], int(r["passed"]), r["score"], r["latency_ms"],
                                  r["tokens"], r["cost_usd"], json.dumps(r["detail"]), now()))
     diff = None

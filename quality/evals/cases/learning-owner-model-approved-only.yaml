@@ -1,0 +1,11 @@
+id: learning-owner-model-approved-only
+area: learning-loop
+description: A rejected or still-proposed line shows up in the owner model.
+input:
+  type: learning
+  check: owner_approved_only
+  approve: Every number has a source
+  reject: Always writes in French
+  leave: Prefers dark mode
+expect:
+  equals: { lines: [Every number has a source] }

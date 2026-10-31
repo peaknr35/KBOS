@@ -72,6 +72,17 @@ async def add(body: ConnectorIn, request: Request, _: Caller = Depends(caller)):
     return {"added": cfg.name}
 
 
+@router.post("/connectors/notebooklm")
+async def add_notebooklm(request: Request, _: Caller = Depends(caller)):
+    """The NotebookLM preset (M28): needs notebooklm-mcp-cli installed and `nlm login` done by you."""
+    from ..connectors import notebooklm
+    try:
+        return await notebooklm.connect(_s(request).settings)
+    except ValueError as exc:               # not installed yet: the setup steps are the answer, not a failure
+        return {"name": "notebooklm", "tools": 0, "missing": [], "warning": notebooklm.WARNING, "error": str(exc),
+                "setup": True}
+
+
 @router.post("/connectors/{name}/test")
 async def test(name: str, request: Request, _: Caller = Depends(caller)):
     try:
@@ -83,9 +94,14 @@ async def test(name: str, request: Request, _: Caller = Depends(caller)):
 
 @router.get("/connectors/{name}/tools")
 def tools(name: str, request: Request, _: Caller = Depends(caller)):
-    info = C.cached(_s(request).settings, name)
+    s = _s(request).settings
+    info = C.cached(s, name)
     if info is None:
         raise HTTPException(404, "not tested yet")
+    try:
+        info = {**info, "tools": C.offered(C.get(s, name), info)}
+    except KeyError as exc:
+        _fail(exc)
     return {**info, "names": {t["name"]: C.tool_name(name, t["name"]) for t in info["tools"]}}
 
 

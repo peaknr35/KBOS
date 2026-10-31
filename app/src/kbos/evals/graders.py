@@ -33,6 +33,9 @@ def grade(expect: dict, result: dict, base: dict | None = None) -> list[dict]:
         add(f"contains:{s}", s.lower() in low)
     for s in expect.get("not_contains", []):
         add(f"not_contains:{s}", s.lower() not in low)
+    if "first_contains" in expect:      # the TOP recalled memory is the right one (pattern separation)
+        first = (result.get("recall_first") or "").lower()
+        add("first_contains", expect["first_contains"].lower() in first, f"first: {first[:80]!r}")
     for pat in expect.get("matches", []):
         add(f"matches:{pat}", re.search(pat, text, re.I | re.M))
     for pat in expect.get("not_matches", []):

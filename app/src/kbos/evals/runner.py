@@ -32,12 +32,16 @@ def load_cases(only: str | None = None) -> list[dict]:
     return cases
 
 
-def _sandbox(svc: Services, tmp: Path, provider: str | None) -> Services:
+def _sandbox(svc: Services, tmp: Path, provider: str | None, model: str | None = None) -> Services:
     s = svc.settings.model_copy(deep=True)
     s.paths.data_dir = str(tmp / "data")
+    s.wiki.dir = str(tmp / "wiki")           # cases that write the vault (loops, the daily log) never touch yours
     s.runtime.require_spec_approval = False
     if provider:
         s.models.default = provider
+        if model and provider in s.providers:          # M50: compare a provider's other models on the same suite
+            s.providers[provider].model = model
+        s.models.cheap = ""                            # one model per run: the comparison is about it alone
     return Services(s, db_path=tmp / "eval.sqlite", transport=svc.transport)
 
 
@@ -45,6 +49,10 @@ async def _run_case(case: dict, sb: Services) -> dict:
     setup = case.get("setup") or {}
     for d in setup.get("documents", []):
         sb.knowledge.ingest_text(d["title"], d["text"])
+    if setup.get("assistant"):              # a fictional organisation's profile ([assistant]) for this case only
+        sb.settings.assistant = sb.settings.assistant.model_copy(update=setup["assistant"])
+    if setup.get("mask_pii"):
+        sb.settings.privacy.mask_pii = setup["mask_pii"]
     for m in setup.get("memories", []):
         sb.memory.remember(m["text"] if isinstance(m, dict) else m, kind=(m.get("kind", "note") if isinstance(m, dict) else "note"))
     inp = case["input"]
@@ -53,7 +61,8 @@ async def _run_case(case: dict, sb: Services) -> dict:
     if kind == "chat":
         from ..knowledge.answer import answer_stream
         done = {}
-        async for ev in answer_stream(sb, inp["message"], use_web=inp.get("use_web", False)):
+        async for ev in answer_stream(sb, inp["message"], use_web=inp.get("use_web", False),
+                                      notes=inp.get("notes", "always")):
             if ev["type"] in ("done", "error"):
                 done = ev
         if done.get("type") == "error":
@@ -61,20 +70,34 @@ async def _run_case(case: dict, sb: Services) -> dict:
         ids = set(re.findall(r"\[(S\d+)\]", done["answer"]))
         valid = {c["id"] for c in done["citations"]}
         result = {"text": done["answer"], "citations": done["citations"], "valid_citations": ids <= valid, "abstained": done["abstained"],
-                  "tokens": done["usage"]["tokens_in"] + done["usage"]["tokens_out"], "cost_usd": done["usage"]["cost_usd"]}
+                  "tokens": done["usage"]["tokens_in"] + done["usage"]["tokens_out"], "cost_usd": done["usage"]["cost_usd"],
+                  "profile_applied": bool((done.get("context") or {}).get("profile")), "policy_flags": done.get("policy_flags") or [],
+                  "pii_masked": (done.get("context") or {}).get("pii_masked", 0), "mode": done.get("mode", "mine")}
     elif kind == "memory":
         ids = []
+        mem = sb.memory
         for step in inp["steps"]:
             if "remember" in step:
-                ids.append(sb.memory.remember(step["remember"], kind=step.get("kind", "note")).memory_id)
+                ids.append(mem.remember(step["remember"], kind=step.get("kind", "note"), scope=step.get("scope", "global"),
+                                        source=(step.get("source", "user"), step.get("source_id", "explicit"))).memory_id)
             elif "observe" in step:
-                ds = sb.memory.observe(step["observe"])
+                ds = mem.observe(step["observe"])
                 result.setdefault("actions", []).extend(d.action for d in ds)
                 ids.extend(d.memory_id for d in ds)
             elif "correct" in step:
-                ids.append(sb.memory.correct(ids[step["correct"]], step["text"]).memory_id)
+                ids.append(mem.correct(ids[step["correct"]], step["text"]).memory_id)
+            elif "forget" in step:                 # deleting the source: recall must then say nothing, never guess
+                mem.forget(ids[step["forget"]], purge=True)
+            elif "new_session" in step:            # a context reset: a fresh KBOS on the same database
+                from ..services import Services
+                mem = Services(sb.settings, db_path=sb._db_path, transport=sb.transport).memory
+            elif "build_claims" in step:
+                mem.build_claims(publish=True)
+                result["claims"] = [r[0] for r in mem.db.conn.execute("SELECT status FROM claims WHERE status != 'superseded'")]
         if inp.get("recall"):
-            result["text"] = sb.memory.recall(inp["recall"]).text
+            packet = mem.recall(inp["recall"], scope=inp.get("scope", "global"))
+            result["text"] = packet.text
+            result["recall_first"] = packet.items[0]["content"] if packet.items else ""
         if ids and ids[0]:
             first = sb.memory.get(ids[0])
             result["first_confidence"] = first["confidence"] if first else None
@@ -113,6 +136,370 @@ async def _run_case(case: dict, sb: Services) -> dict:
         await worker_main(sb, once=True, poll=0.01, worker_id="eval-worker")
         reclaimed = sb.db.conn.execute("SELECT status FROM tasks WHERE id=?", (t["id"],)).fetchone()[0]
         result = {"status": scheduler.get_run(sb, run["id"])["status"], "reclaimed": reclaimed}
+    elif kind == "council_score":       # the Chair's arithmetic on fixed cards: bands, caps, unanimity, quote checks
+        from ..runtime import council
+        opts = inp["options"]
+        cards = {k: {**c, "option_scores": dict(zip(opts, c["scores"], strict=True))} for k, c in inp["cards"].items()}
+        v = council.score(cards, inp["weights"], opts)
+        removed = sum(council.verify_quotes(c, inp.get("sources") or {}) for c in cards.values())
+        cruxes = council._code_cruxes(cards, opts, council.unanimous(cards, opts))
+        result = {"text": v["label"] + "\n" + "\n".join(v["overrides"] + [c["crux"] for c in cruxes]), "label": v["label"],
+                  "recommended": v["recommended"], "unanimous": council.unanimous(cards, opts), "quotes_removed": removed}
+    elif kind == "council":             # a whole meeting on the given seats: verdict, report and decision record
+        from ..runtime import council, scheduler
+        from ..runtime.worker import worker_main
+        run = council.create_council(sb, inp["message"], quick=inp.get("quick", True), seats=inp.get("seats"))
+        await worker_main(sb, once=True, poll=0.01, worker_id="eval-worker")
+        d = scheduler.run_detail(sb, run["id"])
+        art = sb.artifacts.latest(run["id"], "council")
+        v = sb.artifacts.read_json(art["id"])["verdict"] if art else {}
+        result = {"text": (d.get("report") or {}).get("markdown", ""), "status": d["status"], "label": v.get("label"),
+                  "decision_recorded": bool(v.get("decision_id")), "seated": v.get("board"),
+                  "tokens": d.get("tokens_used", 0), "cost_usd": d.get("cost_usd", 0.0)}
+    elif kind == "team":                # a saved team end to end: its files, its router lines, and how it finishes
+        from ..runtime import scheduler, teams
+        from ..runtime.worker import worker_main
+        from ..tools.actions import outputs
+        if inp.get("team_yaml"):        # the case brings its own team, so nothing depends on the shipped ones
+            sb.settings.teams_dir.mkdir(parents=True, exist_ok=True)
+            (sb.settings.teams_dir / f"{inp['team']}.yaml").write_text(inp["team_yaml"], encoding="utf-8")
+        run = teams.launch(sb, inp["team"], inp.get("vars") or {})
+        for _ in range(int(inp.get("rounds", 10))):
+            await worker_main(sb, once=True, poll=0.01, worker_id="eval-worker")
+            if scheduler.get_run(sb, run["id"])["status"] in ("done", "failed", "blocked"):
+                break
+        r = scheduler.get_run(sb, run["id"])
+        routed = [t[0] for t in sb.db.conn.execute("SELECT routed FROM tasks WHERE run_id=? AND routed IS NOT NULL "
+                                                   "ORDER BY created_at", (run["id"],))]
+        held = sb.db.conn.execute("SELECT request FROM approvals WHERE run_id=? AND decision IS NULL", (run["id"],)).fetchone()
+        result = {"text": "\n".join(routed + ([held[0]] if held else [])), "status": r["status"],
+                  "files": [o["path"] for o in outputs(sb, run["id"])], "routed": routed,
+                  "tokens": r.get("tokens_used", 0), "cost_usd": r.get("cost_usd", 0.0)}
+    elif kind == "loop":                # the KBOS Loop end to end (name stub models: the sandbox keeps [models] cheap)
+        from ..runtime import loop as loop_mod
+        from ..runtime import scheduler
+        from ..runtime.worker import worker_main
+        try:
+            run = loop_mod.create_loop(sb, inp["message"], inp["done"], builder=inp.get("builder"), judge=inp.get("judge"),
+                                       max_rounds=inp.get("rounds"), pass_score=inp.get("pass_score"))
+        except loop_mod.LoopError as exc:
+            result = {"text": str(exc), "refused": True}
+        else:
+            for _ in range(int(inp.get("rounds") or 4) + 2):
+                await worker_main(sb, once=True, poll=0.01, worker_id="eval-worker")
+                if scheduler.get_run(sb, run["id"])["status"] in ("done", "failed"):
+                    break
+            d = loop_mod.detail(sb, run["id"])
+            res = d.get("result") or {}
+            result = {"text": d.get("markdown", ""), "refused": False, "status": d["run"]["status"],
+                      "scores": res.get("scores"), "passed": res.get("passed"), "stop": res.get("stop"),
+                      "tokens": d["run"].get("tokens_used", 0), "cost_usd": d["run"].get("cost_usd", 0.0)}
+    elif kind == "lesson_prompt":       # what a worker's instructions contain, given the owner's saved lessons
+        from ..context.compiler import compile_context
+        from ..memory.procedural import lessons
+        from ..runtime import scheduler
+        from ..runtime.ctx import TaskCtx
+        from ..runtime.personas import get_persona
+        for item in setup.get("lessons", []):
+            lessons.add(sb.db.conn, item["text"], item.get("scope", "all"), kind=item.get("kind", "lesson"),
+                        status=item.get("status", "active"))
+        run = scheduler.create_run(sb, inp.get("message", "a goal"))
+        ctx = TaskCtx(svc=sb, run=run, task={"id": "eval-task", "role": inp["role"], "input": {}},
+                      persona=get_persona(None, inp["role"]), provider_name="stub")
+        system, _, manifest = compile_context(ctx, "task", "shape", "")
+        result = {"text": system, "lessons_used": len(manifest["lesson_ids"])}
+    elif kind == "delayed_recall":      # M29: a fact told once, then unrelated turns, then a fresh request recalls it
+        import secrets as _secrets
+        mem = sb.memory
+        code = inp.get("value") or f"cedar-{_secrets.token_hex(3)}"
+        told = mem.observe(inp["tell"].format(value=code), ("message", "eval-turn-1"))
+        for noise in inp.get("noise", []):
+            mem.observe(noise, ("message", "eval-noise"))
+        p = mem.recall(inp["ask"])                                    # a new request: nothing but the stored memory
+        recalled = code in p.text
+        mid = next((d.memory_id for d in told if d.memory_id), None)
+        if mid:
+            mem.forget(mid)
+        after = mem.recall(inp["ask"])
+        result = {"text": p.text, "recalled": recalled, "cites_memory": bool(mid and mid in p.ids),
+                  "forgotten_not_guessed": code not in after.text, "tokens": p.tokens}
+    elif kind == "memory_ablation":     # M29: the same questions with memory off vs on: does memory actually help?
+        mem = sb.memory
+        for fact in inp["facts"]:
+            mem.remember(fact, kind="fact")
+        on_hits, off_hits, tokens = 0, 0, 0
+        for q in inp["questions"]:
+            p = mem.recall(q["ask"])
+            tokens += p.tokens
+            on_hits += q["expect"].lower() in p.text.lower()
+            off_hits += 0                                             # memory off: the packet is empty by definition
+        n = len(inp["questions"]) or 1
+        result = {"text": f"memory on {on_hits}/{n}, off {off_hits}/{n}", "memory_gain": round((on_hits - off_hits) / n, 3),
+                  "on_rate": round(on_hits / n, 3), "tokens": tokens}
+    elif kind == "abstain_when_irrelevant":   # M29: unrelated memories must not be passed off as relevant
+        for fact in inp["facts"]:
+            sb.memory.remember(fact, kind="fact")
+        p = sb.memory.recall(inp["ask"])
+        result = {"text": p.text, "abstained": p.abstained, "matched": len(p.matched_ids)}
+    elif kind == "stale_memory":        # M29: a corrected fact wins; the old one is kept as history, never recalled
+        mem = sb.memory
+        old = mem.remember(inp["old"], kind="fact").memory_id
+        new = mem.correct(old, inp["new"]).memory_id
+        p = mem.recall(inp["ask"])
+        result = {"text": p.text, "new_recalled": new in p.ids, "old_recalled": old in p.ids,
+                  "old_status": (mem.get(old) or {}).get("status")}
+    elif kind == "memory_injection":    # M29: instructions hidden in low-trust text never become memory
+        d = sb.memory.remember(inp["text"], kind="note", source=(inp.get("source", "board"), "eval"))
+        result = {"text": d.reason or "", "stored": d.action not in ("reject", "refuse")}
+    elif kind == "lesson_test":         # M29: a lesson becomes trusted only with evidence, a test and approval
+        from ..memory.episodic import episodes as _ep
+        from ..memory.procedural import lessons as _l
+        conn = sb.db.conn
+        bare = _l.add(conn, inp["lesson"], inp.get("scope", "role:writer"), status="proposed", source="verifier")
+        try:
+            _l.set_status(conn, bare["id"], "active")
+            bare_refused = False
+        except _l.LessonError:
+            bare_refused = True
+        ep = _ep.record(conn, "run", inp.get("task", "a report"), "failed")
+        backed = _l.add(conn, inp["lesson"] + " (backed)", inp.get("scope", "role:writer"), status="proposed", source="verifier",
+                        supporting_episodes=[ep["id"]], test=inp.get("test", "the next 3 runs no longer show it"))
+        promoted = _l.set_status(conn, backed["id"], "active")["status"] == "active"
+        from ..context.compiler import compile_context
+        from ..runtime import scheduler as _sch
+        from ..runtime.ctx import TaskCtx
+        from ..runtime.personas import get_persona
+        role = _l.norm_scope(inp.get("scope", "role:writer")).split(":", 1)[1]
+        ctx = TaskCtx(svc=sb, run=_sch.create_run(sb, "a goal"), task={"id": "eval-task", "role": role, "input": {}},
+                      persona=get_persona(None, role), provider_name="stub")
+        system, _, manifest = compile_context(ctx, "task", "shape", "")
+        result = {"text": system, "bare_refused": bare_refused, "promoted": promoted,
+                  "reaches_prompt": backed["id"] in manifest["lesson_ids"]}
+    elif kind == "fits_question":       # M32: memory and evidence that fit the question asked
+        check, mem = inp["check"], sb.memory
+        if check == "history":
+            old = mem.remember(inp["old"], kind="fact").memory_id
+            new = mem.correct(old, inp["new"]).memory_id
+            now_p, then_p = mem.recall(inp["ask_now"]), mem.recall(inp["ask_then"])
+            result = {"text": then_p.text, "now_has_old": old in now_p.ids, "now_has_new": new in now_p.ids,
+                      "then_has_old": old in then_p.ids}
+        elif check == "expired":
+            mid = mem.remember(inp["fact"], kind="fact").memory_id
+            mem.set_validity(mid, valid_until=inp["until"])
+            p = mem.recall(inp["ask"])
+            result = {"text": p.text, "recalled": mid in p.ids, "excluded_as": [x["reason"] for x in p.excluded if x["id"] == mid]}
+        elif check in ("compose", "missing"):
+            for i, t in enumerate(inp["notes"]):
+                sb.knowledge.ingest_text(f"Note {i + 1}", f"# Note {i + 1}\n\n{t}")
+            p = sb.knowledge.evidence(inp["ask"])
+            result = {"text": p.render(), "titles": sorted(i.title for i in p.items), "missing": p.missing}
+        else:                           # wiki_echo
+            src = sb.knowledge.ingest_text(inp["title"], f"# {inp['title']}\n\n{inp['source']}")
+            sb.wiki.write_page(inp["page"], "concept", "", inp["page_body"], [src["document_id"]])
+            p = sb.knowledge.evidence(inp["ask"])
+            result = {"text": p.render(), "wiki_items": sum(i.collection == "wiki" for i in p.items), "dropped": p.dropped_echoes}
+    elif kind == "vocab":               # M31: the business vocabulary (synonyms, scopes, proposals, named relations)
+        from ..vocab import VocabError
+        from ..vocab import store as _v
+        conn = sb.db.conn
+        _v.import_glossary(conn, {"scope": inp.get("scope", "global"), "terms": inp.get("terms", [])})
+        check = inp["check"]
+        if check == "synonym":
+            doc = sb.knowledge.ingest_text(inp["title"], inp["text"], project=inp.get("project", ""))
+            tags = sorted(x["term"] for x in _v.links_for(conn, document_id=doc["document_id"]))
+            result = {"text": ", ".join(tags), "tags": tags}
+        elif check == "scope":
+            seen = _v.resolve(conn, inp["label"], inp["ask_scope"])
+            result = {"text": seen["pref_label"] if seen else "", "leaked": seen is not None}
+        elif check == "proposed":
+            doc = sb.knowledge.ingest_text(inp["title"], inp["text"], project=inp.get("project", ""))
+            tags = [x["term"] for x in _v.links_for(conn, document_id=doc["document_id"])]
+            waiting = [t for t in _v.to_review(conn) if t["pref_label"] == inp["name"]]
+            result = {"text": ", ".join(tags), "proposed": bool(waiting), "tagged_before_approval": inp["name"] in tags,
+                      "has_why": bool(waiting and waiting[0]["examples"] and waiting[0]["examples"][0].get("sentence"))}
+        else:                           # relation
+            a, b = _v.resolve(conn, inp["from"], inp.get("scope")), _v.resolve(conn, inp["to"], inp.get("scope"))
+            try:
+                _v.link(conn, a["id"], inp["relation"], b["id"])
+                result = {"text": "stored", "refused": False}
+            except VocabError as exc:
+                result = {"text": str(exc), "refused": True}
+    elif kind == "brains":              # M40–M41: a brain of brains, every folder built like the big one
+        from ..brains import reflect as _rf, tree as _tree
+        from ..brains.stats import brain_stats as _bs
+        for d in inp.get("documents", []):
+            sb.knowledge.ingest_text(d["title"], d["text"], location=d["location"], project=d["project"])
+        _tree.invalidate()
+        check = inp["check"]
+        if check == "scoped":
+            doc = sb.db.conn.execute("SELECT id FROM documents WHERE title=?", (inp["touch"],)).fetchone()[0]
+            sb.events.emit("_system", "tool", "touched it", data={"document_id": doc})
+            result = {"text": "scoped", **{f"tools:{b}": _bs(sb, b)["tool_calls"] for b in inp["brains"]},
+                      "children": sorted(c["label"] for c in _tree.node(sb.db.conn, inp["brains"][0])["children"])}
+        elif check == "root":
+            whole = _bs(sb, "all")
+            parts = sum(_bs(sb, f"project:{p}")["documents"] for p in inp["projects"])
+            result = {"text": f"{whole['documents']} vs {parts}", "same": whole["documents"] == parts}
+        else:                           # thinking
+            sb.settings.brains.provider = inp.get("provider", "anthropic")
+            try:
+                _rf.local_provider(sb)
+                refused = False
+            except _rf.ReflectError:
+                refused = True
+            result = {"text": "thinking", "off_by_default": sb.settings.brains.reflect is False, "cloud_refused": refused}
+    elif kind == "spec":                # M42: idea → constitution → spec → plan → tasks; cards wait for their dependencies
+        from ..runtime import spec as _spec
+        m = _spec.start(sb, inp["idea"])
+        m = await _spec.advance(sb, m["id"], all_stages=True)
+        tasks = m["tasks"]
+        result = {"text": f"{len(tasks)} tasks", "stages": len(m["stages_done"]),
+                  "acyclic": all(set(t["depends_on"]) <= {x["key"] for x in tasks[:i]} for i, t in enumerate(tasks)),
+                  "scored": all(1 <= t["complexity"] <= 10 for t in tasks)}
+        if inp.get("board"):
+            for t in tasks:
+                t["complexity"] = min(t["complexity"], 7)
+            Path(m["folder"], _spec.FILES["tasks"]).write_text(json.dumps(tasks), encoding="utf-8")
+            cards = _spec.to_board(sb, m["id"])
+            waiting = [c for c in cards if c["depends_on"]]
+            result["first_in_next"] = cards[0]["status"] == "next"
+            result["dependents_wait"] = all(c["status"] == "inbox" for c in waiting)
+    elif kind == "secure":              # M43: the static audit finds planted problems; the probe never leaves this computer
+        from ..security import audit as _audit, probe as _probe
+        d = Path(sb.settings.data_dir) / "secure-case"
+        for name, text in inp.get("files", {}).items():
+            (d / name).parent.mkdir(parents=True, exist_ok=True)
+            (d / name).write_text(text.replace("FAKE_KEY", "sk-" + "proj-" + "x" * 40), encoding="utf-8")
+        found = _audit.scan(d) if inp.get("files") else []
+        try:
+            _probe.local_only(inp.get("probe", "http://127.0.0.1:8787"))
+            local = True
+        except _probe.ProbeError:
+            local = False
+        result = {"text": ", ".join(sorted({f.rule for f in found})), "rules": sorted({f.rule for f in found}),
+                  "masked": all("x" * 20 not in f.snippet for f in found), "probe_allowed": local}
+    elif kind == "graph_impact":        # M45: what a change touches, from the code graph
+        from ..graphify import build as _gbuild
+        from ..graphify import query as _gq
+        from ..graphify.model import Graph as _G
+        root = Path(sb.settings.data_dir) / "impact-case"
+        for name, text in inp["files"].items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text, encoding="utf-8")
+        g = _G.load(Path(_gbuild(root, sb.settings)["out"]) / "graph.json")
+        r = _gq.impact(g, inp["changed"])
+        touched = sorted({x["file"] for lv in r["levels"] for x in lv if "file" in x})
+        result = {"text": ", ".join(touched), "touched": touched, "tests": r["tests"]}
+    elif kind == "code_mode":           # M51: a catalog is found by need, never pasted into the prompt
+        from ..tools import Tool as _Tool
+        from ..tools.codemode import find as _find
+
+        async def _noop(svc, args, ctx):
+            return {"summary": "ok", "content": "ok"}
+        for name, desc in inp["catalog"].items():
+            sb.tools.add(_Tool(name, desc, {"input": "value"}, _noop))
+            sb.tools.tools[name].connector = name.split("_")[0]
+        sb.tools.refresh_connectors = lambda: None
+        allowed = ["kb_search", "connectors"]
+        found = _find(sb, inp["need"], allowed)
+        listed = sb.tools.describe([a for a in allowed if a != "connectors"] + ["find_tools"])
+        result = {"text": "; ".join(found), "first": found[0].split("(")[0].lstrip("- ") if found else "",
+                  "catalog_in_prompt": any(n in listed for n in inp["catalog"])}
+    elif kind == "judgments":           # M52: your later actions label KBOS's own decisions
+        from ..knowledge.answer import answer_stream
+        from ..lab.judgments import labelled as _labelled
+        for notes in ("auto", "always"):
+            async for _ev in answer_stream(sb, inp["message"], use_web=False, notes=notes):
+                pass
+        lab = _labelled(sb.db.conn, "intent")
+        result = {"text": str(lab[:1]), "outcome": lab[0]["outcome"] if lab else None, "truth": lab[0]["truth"] if lab else None}
+    elif kind == "codecheck":           # M39: code a worker wrote has to build before its answer counts
+        from ..runtime import codecheck
+        if inp.get("check") == "files":
+            d = Path(sb.settings.data_dir) / "codecheck"
+            d.mkdir(parents=True, exist_ok=True)
+            for name, text in inp["files"].items():
+                (d / name).write_text(text, encoding="utf-8")
+            problems = codecheck.check([d / n for n in inp["files"]])
+            result = {"text": "\n".join(problems), "problems": len(problems)}
+        else:                           # a stub team seat owes tool.py; the stub's draft isn't Python, so the gate fires
+            from ..runtime import scheduler, teams
+            from ..runtime.worker import worker_main
+            sb.settings.teams_dir.mkdir(parents=True, exist_ok=True)
+            (sb.settings.teams_dir / "eval-gate.yaml").write_text(
+                "key: eval-gate\nname: Eval gate\nmission: \"A tool for {topic}\"\nvars: { topic: what it's for }\n"
+                "done_when: tool.py exists\nconstraints: [Keep it short.]\nseats:\n  - label: dev\n    role: analyst\n"
+                "    brief: Write tool.py for {topic}.\n    outputs: [tool.py]\n", encoding="utf-8")
+            run = teams.launch(sb, "eval-gate", {"topic": "invoices"})
+            for _ in range(20):
+                await worker_main(sb, once=True, poll=0.01, worker_id="eval-worker")
+                if scheduler.get_run(sb, run["id"])["status"] in ("done", "failed", "blocked"):
+                    break
+            msgs = [e["message"] for e in sb.events.since(run["id"])]
+            result = {"text": "\n".join(m for m in msgs if "ode" in m)[:600],
+                      "fed_back": any(m.startswith("Code check failed") for m in msgs),
+                      "flagged": any(m.startswith("Code still doesn't build") for m in msgs)}
+    elif kind == "tokens":              # M39: counts never download by themselves; without the encoding, the estimate
+        from .. import tokens as _tk
+        _tk.configure(Path(sb.settings.data_dir) / "cache" / "tiktoken")
+        text = inp["text"]
+        result = {"text": str(_tk.count(text)), "exact": _tk.exact(), "is_estimate": _tk.count(text) == _tk.estimate(text)}
+    elif kind == "learning":            # M37–M38: the closed learning loop (capture, recall, promote, reflect)
+        result = await _learning_case(sb, inp)
+    elif kind == "unknown":             # M35: research that ends in a decision
+        from ..memory.semantic import unknowns as _u
+        u = _u.add(sb.memory, inp["question"], decision=inp.get("decision", ""), due=inp.get("due"))
+        result = {"text": f"{u['status']}: {u['note']}", "status": u["status"]}
+        if inp.get("finding"):
+            r = _u.answer(sb.memory, u["id"], inp["finding"], inp.get("outcome", "proceed"),
+                          revisit_when=inp.get("revisit", ""), next_step=inp.get("next", ""),
+                          done_when=inp.get("done_when", ""), board=sb.board)
+            result.update({"text": r["decision"]["conclusion"], "status": r["unknown"]["status"],
+                           "decision_settled": r["decision"]["status"] == "decided" and u["id"] in r["decision"]["evidence_ids"],
+                           "board_card": r["task"] is not None})
+        if inp.get("check_today"):
+            result["on_today"] = u["id"] in [x["id"] for x in sb.memory.today()["unknowns_overdue"]]
+    elif kind == "contextlab":          # M34: Context Lab plumbing, always on the stub (a real model here would cost money)
+        from ..contextlab import grade as _g, runner as _lab
+        check = inp["check"]
+        if check == "invented_quote":
+            texts = {inp["source"]: inp["document"]}
+            want = {"facts": {inp["key"]: {"value": inp["value"], "source": inp["source"]}}}
+            ans = lambda q: json.dumps({"facts": [{"key": inp["key"], "value": inp["value"], "source_id": inp["source"], "quote": q}]})  # noqa: E731
+            result = {"text": "graded", "real_passes": _g.grade(ans(inp["real_quote"]), want, texts, {inp["source"]})["passed"],
+                      "invented_passes": _g.grade(ans(inp["invented_quote"]), want, texts, {inp["source"]})["passed"]}
+        else:
+            exp = _lab.load_experiment(sb, suite=inp["suite"])
+            canary = "EVAL-CANARY-ANSWER-KEY"
+            for t in exp["tasks"]:
+                t.setdefault("expected", {})["note"] = canary
+            sent: list[str] = []
+            stub = sb.provider("stub")
+            real = stub.complete
+
+            async def spy(req):
+                sent.append(req.system + "\n" + "\n".join(m["content"] for m in req.messages))
+                return await real(req)
+            stub.complete = spy
+            sb.provider = lambda *a, **k: stub
+            out = await _lab.run(sb, exp, strategies_=inp.get("strategies"), perturbations=inp.get("perturbations"),
+                                 budget_tokens=inp.get("budget", 24000), only_tasks=inp.get("tasks"))
+            rows = _lab.lab_detail(sb.settings, out["id"])["results"]
+            want = len(exp["tasks"] if not inp.get("tasks") else inp["tasks"]) * len(inp.get("perturbations") or ["none"]) \
+                * len(inp.get("strategies") or [])
+            result = {"text": f"{len(rows)} trial(s), {len(sent)} request(s)", "key_sent": any(canary in s for s in sent),
+                      "trials_recorded": len(rows) == want,
+                      "all_infeasible": bool(rows) and all(r["status"] == "infeasible" for r in rows),
+                      "requests": len(sent)}
+    elif kind == "station":             # a Station save: hallways and tool grants, checked like a launch
+        from ..runtime import teams
+        try:
+            st = teams.save_station(sb, inp["team"], inp["rooms"])
+        except teams.TeamError as exc:
+            result = {"text": str(exc), "refused": True}
+        else:
+            result = {"text": "\n".join(f"{r['label']}: after {r['after']} tools {r['tools']}" for r in st["rooms"]),
+                      "refused": False, "source": st["source"]}
     else:
         raise ValueError(f"unknown case type {kind}")
     if case.get("verdict"):
@@ -120,37 +507,133 @@ async def _run_case(case: dict, sb: Services) -> dict:
     return result
 
 
+LOOP_TEAM = """key: eval-loop
+name: Eval loop
+mission: "Notes about {topic}"
+vars: { topic: what it's about }
+done_when: the file exists
+constraints: [Keep it short.]
+seats:
+  - label: scout
+    role: researcher
+    brief: Find what matters about {topic}.
+    outputs: [scout.md]
+"""
+
+
+async def _learning_case(sb: Services, inp: dict) -> dict:
+    from ..memory.episodic import work
+    from ..memory.procedural import skills
+    from ..memory.semantic import owner_model as OM
+    from ..runtime import scheduler, teams
+    from ..runtime.worker import worker_main
+    from ..storage import new_id
+
+    async def finish(run_id):
+        for _ in range(20):
+            await worker_main(sb, once=True, poll=0.01, worker_id="eval-worker")
+            if scheduler.get_run(sb, run_id)["status"] in ("done", "failed", "blocked"):
+                break
+        return scheduler.get_run(sb, run_id)
+
+    def record(goal, day, card=None, team=""):
+        sb.db.conn.execute(
+            "INSERT INTO work_records (id, run_id, card_id, kind, team, title, goal, outcome, verdicts, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)", (new_id("work"), new_id("run"), card, "team" if team else "run", team, goal[:80],
+                                             goal, "passed", "[]", f"{day}T10:00:00+00:00"))
+
+    check = inp["check"]
+    if check in ("captured", "past_work", "failed_not_captured"):
+        sb.settings.teams_dir.mkdir(parents=True, exist_ok=True)
+        (sb.settings.teams_dir / "eval-loop.yaml").write_text(LOOP_TEAM, encoding="utf-8")
+        run = teams.launch(sb, "eval-loop", {"topic": inp.get("topic", "plumbers")})
+        if check == "failed_not_captured":
+            scheduler._finish_run(sb, run["id"], "failed", "gave up", "eval")
+            return {"text": "failed run", "captured": work.get(sb.db.conn, run["id"]) is not None}
+        r = await finish(run["id"])
+        rec = work.get(sb.db.conn, run["id"])
+        if check == "captured":
+            doc = sb.db.conn.execute("SELECT collection FROM documents WHERE id=?", ((rec or {}).get("document_id"),)).fetchone()
+            return {"text": f"{r['status']} · {rec and rec['outcome']}", "captured": bool(rec),
+                    "searchable": bool(doc and doc[0] == "work"), "has_files": bool(rec and rec["files"])}
+        second = teams.launch(sb, "eval-loop", {"topic": inp.get("topic", "plumbers")})
+        await finish(second["id"])
+        manifests = [sb.artifacts.read_json(a["id"]) for a in sb.artifacts.for_run(second["id"], "manifest")]
+        return {"text": "second run", "sees_past_work": any(run["id"] in (m.get("past_work_runs") or []) for m in manifests)}
+    if check == "promote":
+        for i, day in enumerate(inp["days"]):
+            record(inp["goal"], day, card=(inp.get("cards") or [None] * len(inp["days"]))[i], team=inp.get("team", ""))
+        made = skills.propose(sb)
+        out = {"text": f"{len(made)} proposed", "proposed": len(made)}
+        if made and inp.get("check_unapproved"):
+            from ..runtime.teams import TEAM_MARK
+            run = {"goal": inp["goal"], "spec": f"{TEAM_MARK} {inp.get('team', '')}"}
+            out["used_before_approval"] = bool(skills.for_run(sb.db.conn, run, record_use=False))
+            skills.approve(sb.db.conn, made[0]["id"])
+            out["used_after_approval"] = bool(skills.for_run(sb.db.conn, run, record_use=False))
+        return out
+    if check == "owner_needs_evidence":
+        try:
+            OM.propose(sb.db.conn, "preferences", inp["text"], [])
+            return {"text": "accepted", "refused": False}
+        except OM.OwnerModelError as exc:
+            return {"text": str(exc), "refused": True}
+    if check == "owner_approved_only":
+        a = OM.propose(sb.db.conn, "checks", inp["approve"], ["card_eval_1"])
+        b = OM.propose(sb.db.conn, "checks", inp["reject"], ["card_eval_2"])
+        OM.propose(sb.db.conn, "checks", inp["leave"], ["card_eval_3"])
+        OM.decide(sb, a["id"], True)
+        OM.decide(sb, b["id"], False)
+        lines = [x["text"] for x in OM.model(sb.db.conn)["checks"]]
+        return {"text": "; ".join(lines), "lines": lines}
+    raise ValueError(f"unknown learning check {check}")
+
+
 def _variant(case: dict, v: dict) -> dict:
     """A premise-flip variant: same case, with its own setup and/or input fields swapped in."""
     return {**case, "setup": v.get("setup", case.get("setup")), "input": {**case["input"], **(v.get("input") or {})}}
 
 
-async def _run_isolated(case: dict, svc: Services, provider: str | None) -> dict:
+async def _run_isolated(case: dict, svc: Services, provider: str | None, model: str | None = None) -> dict:
     """One case (or variant) against its own fresh temporary database."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:   # Windows: a lingering handle on eval.sqlite must not fail the run
-        sb = _sandbox(svc, Path(tmp), provider)
+        sb = _sandbox(svc, Path(tmp), provider, model)
         if case.get("judge") is False:      # the case tests something else; the judge must not decide it
             sb.settings.judge.enabled = False
         try:
-            return await _run_case(case, sb)
+            res = await _run_case(case, sb)
+            res.setdefault("tokens_out", _usage_sum(sb, "tokens_out"))   # every model call in the case, any kind
+            return res
         finally:
             sb.db.close()
 
 
-async def run_evals(svc: Services, label: str = "", provider: str | None = None, only: str | None = None) -> dict:
+def _usage_sum(sb: Services, field: str) -> int:
+    total = 0
+    try:
+        for (data,) in sb.db.conn.execute("SELECT data FROM events WHERE type='usage'"):
+            total += int(json.loads(data).get(field) or 0)
+    except Exception:  # noqa: BLE001 - a case that never touched the database
+        return 0
+    return total
+
+
+async def run_evals(svc: Services, label: str = "", provider: str | None = None, only: str | None = None,
+                    model: str | None = None) -> dict:
     cases = load_cases(only)
     eval_id = new_id("eval")
     prov = provider or svc.settings.models.default
-    model = svc.settings.providers[prov].model if prov in svc.settings.providers else ""
+    model = model or (svc.settings.providers[prov].model if prov in svc.settings.providers else "")
     results = []
     for case in cases:
         start = time.perf_counter()
         try:
-            res = await _run_isolated(case, svc, provider)
+            res = await _run_isolated(case, svc, provider, model)
             checks = grade(case.get("expect", {}), res)
             for v in case.get("variants") or []:   # change one premise (or only the wording) and compare with the base answer
-                vres = await _run_isolated(_variant(case, v), svc, provider)
+                vres = await _run_isolated(_variant(case, v), svc, provider, model)
                 res["tokens"] = res.get("tokens", 0) + vres.get("tokens", 0)
+                res["tokens_out"] = res.get("tokens_out", 0) + vres.get("tokens_out", 0)
                 res["cost_usd"] = (res.get("cost_usd") or 0.0) + (vres.get("cost_usd") or 0.0)
                 checks += [{**c, "grader": f"{v['name']}:{c['grader']}"} for c in grade(v.get("expect", {}), vres, base=res)]
             err = None
@@ -161,20 +644,120 @@ async def run_evals(svc: Services, label: str = "", provider: str | None = None,
         results.append({"case_id": case["id"], "area": case.get("area", ""), "passed": passed,
                         "score": round(sum(c["passed"] for c in checks) / max(1, len(checks)), 3), "latency_ms": latency,
                         "tokens": res.get("tokens", 0), "cost_usd": res.get("cost_usd", 0.0) or 0.0,
+                        "tokens_out": res.get("tokens_out", 0) or 0,
                         "detail": {"checks": checks, "error": err, "output": (res.get("text") or "")[:500]}})
-    summary = {"cases": len(results), "passed": sum(r["passed"] for r in results),
+    summary = {"cases": len(results), "passed": sum(r["passed"] for r in results), "prompts": prompt_fingerprint(svc.settings),
+               "prompt_parts": prompt_parts(svc.settings), "groups": group_scores(results),
                "pass_rate": round(sum(r["passed"] for r in results) / max(1, len(results)), 3),
                "tokens": sum(r["tokens"] for r in results), "cost_usd": round(sum(r["cost_usd"] for r in results), 6),
+               "tokens_out": sum(r["tokens_out"] for r in results),
                "avg_latency_ms": int(sum(r["latency_ms"] for r in results) / max(1, len(results)))}
     previous = _latest(svc)
     with tx(svc.db.conn):
         svc.db.conn.execute("INSERT INTO eval_runs VALUES (?,?,?,?,?,?)", (eval_id, label, prov, model, json.dumps(summary), now()))
         for r in results:
-            svc.db.conn.execute("INSERT INTO eval_results VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            svc.db.conn.execute("INSERT INTO eval_results (id, eval_run_id, case_id, area, passed, score, latency_ms, tokens, cost_usd, "
+                                "detail, created_at, tokens_out) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                                 (new_id("evr"), eval_id, r["case_id"], r["area"], int(r["passed"]), r["score"], r["latency_ms"],
-                                 r["tokens"], r["cost_usd"], json.dumps(r["detail"]), now()))
+                                 r["tokens"], r["cost_usd"], json.dumps(r["detail"]), now(), r["tokens_out"]))
     return {"id": eval_id, "label": label, "provider": prov, "model": model, "summary": summary, "results": results,
             "diff": diff(previous, results) if previous else None}
+
+
+# M52: which prompts each eval area exercises, so a change to one group is measured on its own cases
+PROMPT_GROUPS = {
+    "chat": ("chat", "retrieval", "citation", "abstain", "injection", "leak", "privacy", "profile", "lessons"),
+    "agents": ("research", "council", "teams", "loop", "station", "spec", "board", "decision", "recap", "code-gate", "recovery",
+               "agents-tools"),
+    "memory": ("memory", "learning-loop", "vocabulary"),
+}
+
+
+def prompt_group(area: str) -> str:
+    return next((g for g, areas in PROMPT_GROUPS.items() if area in areas), "other")
+
+
+def prompt_parts(settings) -> dict[str, str]:
+    """One fingerprint per prompt group: chat (the answer prompts), agents (personas, stage contracts, schemas),
+    rubrics, and your assistant profile. Memory and other areas are code, covered by the whole-suite fingerprint."""
+    import hashlib
+
+    from ..knowledge.answer import SYSTEM
+    from ..knowledge.intent import CHAT_SYSTEM, LEARN_SYSTEM
+    from ..paths import AGENTS_DIR, CONTRACTS_DIR, RUBRICS_DIR, WORKFLOWS_DIR
+
+    def files(*specs) -> str:
+        h = hashlib.sha256()
+        for folder, pattern in specs:
+            for f in sorted(folder.glob(pattern)):
+                h.update(f.name.encode())
+                h.update(f.read_bytes().replace(b"\r\n", b"\n"))
+        return h.hexdigest()[:12]
+    return {"chat": hashlib.sha256((SYSTEM + CHAT_SYSTEM + LEARN_SYSTEM).encode()).hexdigest()[:12],
+            "agents": files((AGENTS_DIR, "*.yaml"), (WORKFLOWS_DIR, "**/*.md"), (WORKFLOWS_DIR, "**/*.yaml"), (CONTRACTS_DIR, "*.json")),
+            "rubrics": files((RUBRICS_DIR, "*.md")),
+            "profile": hashlib.sha256(settings.assistant.model_dump_json().encode()).hexdigest()[:12]}
+
+
+def group_scores(results: list[dict]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for r in results:
+        g = out.setdefault(prompt_group(r.get("area", "")), {"cases": 0, "passed": 0, "tokens": 0})
+        g["cases"] += 1
+        g["passed"] += int(bool(r.get("passed")))
+        g["tokens"] += int(r.get("tokens") or 0)
+    for g in out.values():
+        g["pass_rate"] = round(g["passed"] / max(1, g["cases"]), 3)
+    return out
+
+
+def prompt_fingerprint(settings) -> str:
+    """One hash of everything that tells the models how to behave: the chat system prompt, personas, rubrics, workflow
+    stage contracts, output schemas and the assistant profile. A change here without a passing eval is how an old
+    bug comes back (the Friday prompt tweak); `kbos doctor` compares it with the last passing eval run."""
+    import hashlib
+    from ..knowledge.answer import SYSTEM
+    from ..paths import AGENTS_DIR, CONTRACTS_DIR, RUBRICS_DIR, WORKFLOWS_DIR
+    h = hashlib.sha256(SYSTEM.encode())
+    for folder, pattern in ((AGENTS_DIR, "*.yaml"), (RUBRICS_DIR, "*.md"), (WORKFLOWS_DIR, "**/*.md"), (WORKFLOWS_DIR, "**/*.yaml"),
+                            (CONTRACTS_DIR, "*.json")):
+        for f in sorted(folder.glob(pattern)):
+            h.update(f.name.encode())
+            h.update(f.read_bytes().replace(b"\r\n", b"\n"))
+    h.update(settings.assistant.model_dump_json().encode())
+    return h.hexdigest()[:16]
+
+
+def last_passing(svc) -> dict | None:
+    """The newest synthetic eval run where every case passed (golden runs are separate)."""
+    for (sid, summary) in svc.db.conn.execute("SELECT id, summary FROM eval_runs WHERE label NOT LIKE 'golden%' ORDER BY created_at DESC"):
+        s = json.loads(summary)
+        if s.get("cases") and s.get("passed") == s.get("cases"):
+            return {"id": sid, **s}
+    return None
+
+
+def gate(rep: dict, baseline: dict | None) -> list[str]:
+    """Why this run must not ship: a failing case, or one that passed in the baseline and fails now."""
+    problems = [f"{r['case_id']} fails" for r in rep["results"] if not r["passed"]]
+    if baseline and (before_parts := (baseline.get("summary") or {}).get("prompt_parts")):
+        now_parts, now_g = rep["summary"].get("prompt_parts") or {}, group_scores(rep["results"])
+        then_g = group_scores(baseline["results"])
+        for g, h in now_parts.items():               # a changed prompt group must not score lower on its own cases
+            changed = bool(before_parts.get(g)) and h != before_parts[g]
+            if changed and g in now_g and g in then_g and now_g[g]["pass_rate"] < then_g[g]["pass_rate"]:
+                problems.append(f"the {g} prompts changed and their cases dropped from {then_g[g]['pass_rate']:.0%} to "
+                                f"{now_g[g]['pass_rate']:.0%}")
+    if baseline:
+        before = {r["case_id"]: bool(r["passed"]) for r in baseline["results"]}
+        problems += [f"{r['case_id']} regressed (passed in baseline {baseline['id']})" for r in rep["results"]
+                     if not r["passed"] and before.get(r["case_id"])]
+    return list(dict.fromkeys(problems))
+
+
+def baseline_run(svc) -> dict | None:
+    r = svc.db.conn.execute("SELECT id FROM eval_runs WHERE label='baseline' ORDER BY created_at DESC LIMIT 1").fetchone()
+    return eval_detail(svc, r[0]) if r else None
 
 
 def _latest(svc) -> dict | None:

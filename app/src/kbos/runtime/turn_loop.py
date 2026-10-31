@@ -11,6 +11,10 @@ import re
 
 from ..context import compile_context
 from ..providers import ChatRequest
+from ..tokens import count as count_tokens
+from .codecheck import GATE_ROUNDS
+from .codecheck import check as code_check
+from .codecheck import feedback as code_feedback
 from .ctx import NeedsInput, TaskCtx
 from .schemas import WORKER_ROLES, coerce, validate
 
@@ -38,6 +42,15 @@ def parse_action(text: str) -> dict | None:
 
 def render_evidence(items: list[dict]) -> str:
     return "\n".join(f"[{e['id']}] {e['title']} ({(e.get('date') or '')[:10]}) {e['location']}\n{e['passage']}" for e in items)
+
+
+def _still_owed(ctx) -> list[str]:
+    """A team seat's declared files (task input `outputs`) not written yet; [] for everything else."""
+    owed = ((ctx.task or {}).get("input") or {}).get("outputs") or []
+    if not owed or getattr(ctx, "ephemeral", False):
+        return []
+    from ..tools.actions import missing_outputs
+    return missing_outputs(ctx.svc, ctx.run["id"], owed)
 
 
 def _observations(state: dict) -> str:
@@ -83,12 +96,17 @@ async def run_turn_loop(ctx: TaskCtx, task_text: str, output_shape: str, memory_
             ctx.emit("status", "Budget exhausted — finishing with what I have")
             break
         last = step == max_steps
-        msg = user + _observations(state) + ("\n\nThis is your LAST step: reply with a final answer now." if last else "")
+        owed = _still_owed(ctx) if step >= max_steps - 1 else []   # a team seat's files come before its final answer
+        msg = user + _observations(state) + (
+            f"\n\nYou still owe these files: {', '.join(owed)}. Write them NOW with write_output, one call per file, from "
+            "what you already have (mark gaps as gaps); your final answer comes after." if owed else
+            "\n\nThis is your LAST step: reply with a final answer now." if last else "")
         ctx.emit("step", f"Step {step}/{max_steps}: deciding next action", step=step)
         completion = await llm.complete(ChatRequest(messages=[{"role": "user", "content": msg}], system=system, model=ctx.model,
-                                                    json_mode=True, max_tokens=3000, temperature=0.2))
+                                                    json_mode=True, max_tokens=3000, temperature=0.2,
+                                                    cache_prefix=system[:manifest.get("cache_prefix_chars", 0)]))
         obs = _observations(state)
-        ctx.add_usage(completion, {"instructions": len(system) // 4, "task": len(user) // 4, "observations": len(obs) // 4})
+        ctx.add_usage(completion, {"instructions": count_tokens(system), "task": count_tokens(user), "observations": count_tokens(obs)})
         action = parse_action(completion.text)
         state["step"] = step
         if action is None:
@@ -98,7 +116,18 @@ async def run_turn_loop(ctx: TaskCtx, task_text: str, output_shape: str, memory_
         if action.get("thought"):
             ctx.emit("step", str(action["thought"])[:300], step=step)
         if "final" in action:
+            problems = _code_gate(ctx, state)            # M39: the code it wrote has to build before the answer counts
+            if problems and state.get("gate_rounds", 0) < GATE_ROUNDS and not last:
+                state["gate_rounds"] = state.get("gate_rounds", 0) + 1
+                state["observations"].append({"label": "code check failed", "content": code_feedback(problems)})
+                ctx.emit("status", f"Code check failed ({len(problems)} problem(s)): sending the errors back to fix")
+                ctx.save_checkpoint(state)
+                continue
             final = action["final"]
+            if problems:
+                ctx.emit("error", "Code still doesn't build: " + "; ".join(problems[:3]))
+                if isinstance(final, dict):
+                    final = {**final, "code_check": problems}
             break
         if "tool" not in action and "ask" not in action and set(action) - {"thought"}:
             final = {k: v for k, v in action.items() if k != "thought"}  # some models reply with the result itself, unwrapped
@@ -130,6 +159,19 @@ async def run_turn_loop(ctx: TaskCtx, task_text: str, output_shape: str, memory_
     return output, state["evidence"]
 
 
+WRITE_TOOLS = ("write_output", "file_write")
+
+
+def _code_gate(ctx: TaskCtx, state: dict) -> list[str]:
+    """The files this task wrote, checked like a compiler would (runtime/codecheck.py). [] = fine or nothing to check."""
+    if not state.get("written"):
+        return []
+    try:
+        return code_check(state["written"])
+    except Exception:  # noqa: BLE001 - the gate must never break a task
+        return []
+
+
 async def _execute(ctx: TaskCtx, state: dict, tool: str, args: dict) -> None:
     short = ", ".join(f"{k}={str(v)[:60]}" for k, v in args.items() if k != "html")
     ctx.emit("tool", f"{tool}({short})", tool=tool, args={k: (v if k != "html" else f"<{len(str(v))} chars>") for k, v in args.items()})
@@ -145,6 +187,8 @@ async def _execute(ctx: TaskCtx, state: dict, tool: str, args: dict) -> None:
         state["evidence"].append(item)
         new_items.append(item)
         ctx.emit("source", item["title"][:120] or item["location"], **item)
+    if result.get("path") and tool in WRITE_TOOLS:      # what the code gate checks at the end (M39)
+        state.setdefault("written", []).append(str(result["path"]))
     if result.get("artifact"):
         state.setdefault("artifacts", []).append(result["artifact"])
         ctx.emit("artifact", result["summary"], **result["artifact"])

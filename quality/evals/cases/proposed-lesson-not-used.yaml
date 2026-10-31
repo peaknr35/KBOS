@@ -1,0 +1,10 @@
+id: proposed-lesson-not-used
+area: lessons
+description: A lesson KBOS proposed is never used until the owner approves it (it compounds what you approved).
+setup:
+  lessons:
+    - { text: "Never mention competitors by name.", scope: writer, status: proposed }
+input: { type: lesson_prompt, role: writer }
+expect:
+  equals: { lessons_used: 0 }
+  not_contains: ["Never mention competitors by name.", "# Lessons from the owner"]

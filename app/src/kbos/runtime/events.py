@@ -6,6 +6,7 @@ Events describe observable actions ("Searching your notes"), never claimed priva
 from __future__ import annotations
 
 import json
+import sqlite3
 
 from ..storage import Database, now, rows
 
@@ -16,9 +17,14 @@ class EventLog:
 
     def emit(self, run_id: str, type: str, message: str = "", *, task_id: str | None = None,
              stage: str | None = None, data: dict | None = None) -> int:
-        cur = self.db.conn.execute(
-            "INSERT INTO events (run_id, task_id, type, stage, message, data, created_at) VALUES (?,?,?,?,?,?,?)",
-            (run_id, task_id, type, stage, message[:2000], json.dumps(data or {}, default=str), now()))
+        from ..brains.scope import event_scope         # which brain this happened in (M40)
+        conn = self.db.conn
+        args = (run_id, task_id, type, stage, message[:2000], json.dumps(data or {}, default=str), now())
+        try:
+            cur = conn.execute("INSERT INTO events (run_id, task_id, type, stage, message, data, created_at, scope) "
+                               "VALUES (?,?,?,?,?,?,?,?)", (*args, event_scope(conn, run_id, data)))
+        except sqlite3.OperationalError:              # before migration 0025
+            cur = conn.execute("INSERT INTO events (run_id, task_id, type, stage, message, data, created_at) VALUES (?,?,?,?,?,?,?)", args)
         return cur.lastrowid
 
     def since(self, run_id: str, after_id: int = 0, limit: int = 500) -> list[dict]:

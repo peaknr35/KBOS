@@ -58,6 +58,13 @@
         "type": "string"
       }
     },
+    "lesson_ids": {
+      "description": "the owner's saved lessons added to this call's instructions (memory/lessons.py)",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "allowed_tools": {
       "type": "array",
       "items": {

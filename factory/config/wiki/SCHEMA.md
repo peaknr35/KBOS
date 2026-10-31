@@ -18,6 +18,16 @@ so edit that copy to change how your wiki is written. You and KBOS evolve it tog
 | answer | `answers/` | a good answer you chose to keep |
 | overview | `overviews/` | synthesis across many pages |
 
+## Your vocabulary (when you keep one)
+When the prompt lists **Official vocabulary**, those are your terms (`kbos vocab`):
+- Use the official name for page titles and in text, even when the source says a synonym ("Salesforce" → CRM).
+- An entity or concept page for a term gets `aliases:` (its synonyms) and `term_type:` (business process, application
+  component, data object…) in its frontmatter. KBOS adds these itself.
+- Say how terms relate with the named relations, as frontmatter links: `realizes: "[[Customer Delivery]]"`,
+  `accesses: "[[Order Record]]"`, `served_by` is written the other way round (`serves:` on the serving page). The
+  relations and the types they may join are in `factory/config/vocabulary/relations.yaml`.
+- Don't invent official names for things the vocabulary doesn't have: KBOS proposes those for review.
+
 ## Writing rules
 - Link generously with `[[Page Title]]`. Every page should link to at least one other page.
 - Lead with a 1–2 sentence summary; then short sections with headings; bullets over long paragraphs.

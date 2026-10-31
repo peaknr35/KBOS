@@ -1,0 +1,12 @@
+key: offer
+name: Offer and pricing
+pillar: Offers, pricing and sales
+question: Will people pay, how much, and how do we close?
+dimension: Offer strength and unit economics
+default: true
+lens: |
+  - Run the unit economics: price, cost to deliver, cost to acquire a customer, how long a customer stays.
+  - Make the offer stronger before making it cheaper: outcome, speed, certainty, effort for the buyer.
+  - Test price with real buyers; a price nobody objects to is usually too low.
+  - Name the close: who decides, what objection stops them, what moves them now.
+opponents: [money, strategy]

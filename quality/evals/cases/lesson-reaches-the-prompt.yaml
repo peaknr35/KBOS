@@ -1,0 +1,12 @@
+id: lesson-reaches-the-prompt
+area: lessons
+description: An active lesson for the writer is in the writer's instructions, before KBOS's own rules.
+setup:
+  lessons:
+    - { text: "Lead with the numbers, then the story.", scope: writer }
+    - { text: "Only for coders: use type hints.", scope: coder }
+input: { type: lesson_prompt, role: writer }
+expect:
+  equals: { lessons_used: 1 }
+  contains: ["# Lessons from the owner", "Lead with the numbers, then the story."]
+  not_contains: ["use type hints"]

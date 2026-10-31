@@ -125,18 +125,24 @@ export function Memory() {
                   {editing?.id === m.id ? (
                     <div className="row" style={{ flexWrap: "nowrap" }}>
                       <input className="input" autoFocus value={editing.text} onChange={(e) => setEditing({ id: m.id, text: e.target.value })} />
-                      <button className="btn btn-sm btn-primary" onClick={() => act(api(`/api/memory/${m.id}/correct`, { body: { text: editing.text } }), "Corrected — old version kept in History").then(() => setEditing(null))}><Check size={14} /></button>
-                      <button className="btn btn-sm btn-ghost" onClick={() => setEditing(null)}><X size={14} /></button>
+                      <button className="btn btn-sm btn-primary" onClick={() => act(api(`/api/memory/${m.id}/correct`, { body: { text: editing.text } }), "Corrected — old version kept in History").then(() => setEditing(null))} aria-label="Save the correction"><Check size={14} /></button>
+                      <button className="btn btn-sm btn-ghost" onClick={() => setEditing(null)} aria-label="Cancel"><X size={14} /></button>
                     </div>
                   ) : (
                     <div>{m.content}</div>
                   )}
                   <div className="small muted">
-                    {m.trust && <span className={`badge ${TRUST_BADGE[m.trust] || ""}`} style={{ fontSize: 9.5, marginRight: 4 }} title="Who wrote it: high = you, medium = KBOS/lessons, low = an AI worker or a document">{m.trust} trust</span>}
+                    {m.trust && <span className={`badge ${TRUST_BADGE[m.trust] || ""}`} style={{ fontSize: 11, marginRight: 4 }} title="Who wrote it: high = you, medium = KBOS/lessons, low = an AI worker or a document">{m.trust} trust</span>}
                     {m.status !== "active" && <b>{m.status} · </b>}{ago(m.created_at)} · confidence {m.confidence.toFixed(1)}
                     {m.tags && <> · <span className="mono">#{m.tags.split(",").join(" #")}</span></>}
                     {m.supersedes && <> · <GitBranch size={11} style={{ verticalAlign: -1 }} /> replaces an older memory</>}
+                    {((m as any).helped > 0 || (m as any).hurt > 0) && (
+                      <span title="How answers that used this memory turned out (your 👍 / 👎)"> · helped {(m as any).helped} · hurt {(m as any).hurt}</span>
+                    )}
                   </div>
+                  {(m as any).stale_reason && (m as any).hurt > (m as any).helped && (
+                    <div className="small" style={{ color: "var(--warn)" }}>May be out of date: {(m as any).stale_reason}</div>
+                  )}
                 </div>
                 <div className="row" style={{ gap: 2, flexWrap: "nowrap" }}>
                   {(m.status === "proposed" || m.status === "conflict") && <button className="btn btn-sm" onClick={() => act(api(`/api/memory/${m.id}/approve`, { method: "POST" }), "Approved")}><Check size={13} /> Keep</button>}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from kbos.memory.importers import detect, run_import
+from kbos.memory.semantic.importers import detect, run_import
 
 
 def _claude(tmp_path):

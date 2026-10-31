@@ -1,10 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useListIn } from "../lib/motion";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, Brain, CalendarDays, CheckCircle2, Compass, HelpCircle, Lightbulb, ListTodo, Loader2, MoonStar, Plus, Rocket, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Brain, CalendarDays, CheckCircle2, Circle, Compass, HelpCircle, Lightbulb, ListChecks, ListTodo, Loader2, MoonStar, Plus, Rocket, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
 import { useResearch } from "../store/research";
-import { toast } from "../components/ui";
+import { toast, pressable } from "../components/ui";
+import { WhatsNew } from "../components/WhatsNew";
+import { LessonsReview } from "../components/LessonsReview";
+import { VocabReview } from "../components/VocabReview";
+import { onActivity } from "../brain/feed";
+import { LearningReview } from "../components/LearningReview";
 
 export function Today() {
   const [b, setB] = useState<any>(null);
@@ -14,11 +20,20 @@ export function Today() {
   const { select, watch } = useResearch();
   const load = () => api("/api/memory/today").then(setB).catch((e) => toast(e.message, "bad"));
   useEffect(() => { load(); }, []);
+  useEffect(() => {                              // live: a finished run, a new memory or insight refreshes Today at once
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    return onActivity((e) => {
+      if (!["memory", "insight", "claims", "done", "question", "sleep", "decision", "board", "feedback"].includes(e.type) || timer) return;
+      timer = setTimeout(() => { timer = null; api("/api/memory/today").then(setB).catch(() => {}); }, 600);
+    });
+  }, []);
   const openRun = (id: string) => { select({ kind: "run", id }); watch(id); nav("/research"); };
+  const pageRef = useRef<HTMLDivElement>(null);
+  useListIn(pageRef, ".card, .list-item", [b]);              // sections and rows flow in; refreshes only animate what's new
 
   if (!b) return <div className="page"><Loader2 className="spin" /></div>;
   return (
-    <div className="page">
+    <div className="page" ref={pageRef}>
       <div className="page-narrow col" style={{ gap: 16 }}>
         <div className="focus-hero fade">
           <div className="row small muted"><Compass size={14} /> {b.date} · suggested focus</div>
@@ -26,12 +41,47 @@ export function Today() {
           {b.handoff && <div className="small" style={{ marginTop: 6 }}><MoonStar size={13} style={{ verticalAlign: -2 }} /> Your handoff ({ago(b.handoff.at)}): {b.handoff.note}</div>}
         </div>
 
+        {b.daily_loop && (
+          <div className="card fade">
+            <h3><ListChecks size={15} /> Today's loop · {b.daily_loop.filter((x: any) => x.done).length} of {b.daily_loop.length}</h3>
+            <p className="small muted">Five minutes a day is what turns a search engine into your brain. Each box ticks itself when it really happens.</p>
+            <div className="list">{b.daily_loop.map((x: any) => (
+              <div key={x.key} className="list-item" style={{ alignItems: "flex-start" }}>
+                {x.done ? <CheckCircle2 size={16} style={{ color: "var(--good, #34d399)", flex: "none" }} aria-label="done" />
+                        : <Circle size={16} style={{ opacity: 0.5, flex: "none" }} aria-label="not yet" />}
+                <div>
+                  <div style={{ textDecoration: x.done ? "line-through" : "none", opacity: x.done ? 0.7 : 1 }}>{x.label}</div>
+                  {!x.done && <div className="small muted">{x.how}</div>}
+                </div>
+              </div>
+            ))}</div>
+          </div>
+        )}
+
+        <WhatsNew />
+        <LessonsReview />
+        <VocabReview />
+        <LearningReview />
+
         {(b.board_waiting?.length > 0 || b.board_done_by_agents > 0) && (
           <div className="card">
             <h3><ListTodo size={15} /> Board · {b.board_waiting?.length || 0} waiting on you · {b.board_done_by_agents || 0} done by agents since yesterday</h3>
             <div className="list">{(b.board_waiting || []).slice(0, 8).map((c: any) => (
-              <div key={c.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => nav("/board")}>
+              <div key={c.id} className="list-item" {...pressable(() => nav("/board"))}>
                 <span className="badge badge-warn">waiting</span><div>{c.title}</div>
+              </div>
+            ))}</div>
+          </div>
+        )}
+
+        {b.unknowns_overdue?.length > 0 && (
+          <div className="card">
+            <h3><HelpCircle size={15} /> Research past its time limit · {b.unknowns_open} open</h3>
+            <p className="small muted">Each one was meant to settle a decision by now. Answer it with what you have (proceed, change or stop), or park it: <code>kbos unknown answer &lt;id&gt;</code>.</p>
+            <div className="list">{b.unknowns_overdue.slice(0, 5).map((u: any) => (
+              <div key={u.id} className="list-item">
+                <span className="badge badge-warn">due {u.due_on}</span>
+                <div>{u.question}<div className="small muted">{u.id}{u.cheapest_test ? ` · test: ${u.cheapest_test}` : ""}</div></div>
               </div>
             ))}</div>
           </div>
@@ -43,7 +93,7 @@ export function Today() {
               <h3><Lightbulb size={15} /> New insights</h3>
               {!b.insights?.length ? <div className="muted small">Nothing new from the last sleep.</div> : (
                 <div className="list">{b.insights.map((i: any) => (
-                  <div key={i.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => nav("/memory")}>
+                  <div key={i.id} className="list-item" {...pressable(() => nav("/memory"))}>
                     <span className="badge badge-accent">{i.kind}</span><div style={{ flex: 1 }}><div>{i.title}</div><div className="small muted">{i.body}</div></div>
                     <button className="btn btn-sm btn-ghost" title="Put this on the board" onClick={(e) => {
                       e.stopPropagation();
@@ -58,7 +108,7 @@ export function Today() {
               <h3><ShieldCheck size={15} /> Claims to review</h3>
               {!b.claims_to_review?.length ? <div className="muted small">Nothing waiting.</div> : (
                 <div className="list">{b.claims_to_review.map((c: any) => (
-                  <div key={c.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => nav("/memory")}>
+                  <div key={c.id} className="list-item" {...pressable(() => nav("/memory"))}>
                     <span className="badge badge-warn">review</span><div><div>{c.statement}</div><div className="small muted">{c.reason}</div></div>
                   </div>
                 ))}</div>
@@ -73,12 +123,12 @@ export function Today() {
             {b.pending_questions.length === 0 && b.needs_review.length === 0 ? <div className="muted small">Nothing — the workers aren't blocked on you.</div> : (
               <div className="list">
                 {b.pending_questions.map((q: any) => (
-                  <div key={q.task_id} className="list-item" style={{ cursor: "pointer" }} onClick={() => openRun(q.run_id)}>
+                  <div key={q.task_id} className="list-item" {...pressable(() => openRun(q.run_id))}>
                     <span className="badge badge-warn">{q.role}</span><div><div>{q.question}</div><div className="small muted">{q.goal.split("\n")[0]}</div></div>
                   </div>
                 ))}
                 {b.needs_review.length > 0 && (
-                  <div className="list-item" style={{ cursor: "pointer" }} onClick={() => nav("/memory")}>
+                  <div className="list-item" {...pressable(() => nav("/memory"))}>
                     <Brain size={15} /> {b.needs_review.length} memory item(s) need your decision
                   </div>
                 )}
@@ -95,7 +145,7 @@ export function Today() {
             <div className="row" style={{ marginTop: 10, flexWrap: "nowrap" }}>
               <input className="input" style={{ height: 32 }} placeholder="New event" value={event.title} onChange={(e) => setEvent({ ...event, title: e.target.value })} />
               <input className="input" style={{ height: 32, width: 190 }} type="datetime-local" value={event.start} onChange={(e) => setEvent({ ...event, start: e.target.value })} />
-              <button className="btn btn-sm" disabled={!event.title || !event.start} onClick={() => api("/api/calendar", { body: event }).then(() => { setEvent({ title: "", start: "" }); load(); })}><Plus size={14} /></button>
+              <button className="btn btn-sm" disabled={!event.title || !event.start} onClick={() => api("/api/calendar", { body: event }).then(() => { setEvent({ title: "", start: "" }); load(); })} aria-label="Add to calendar"><Plus size={14} /></button>
             </div>
           </div>
         </div>
@@ -129,9 +179,9 @@ export function Today() {
             <h3><Rocket size={15} /> Runs</h3>
             {[...b.blocked_runs, ...b.active_runs, ...b.finished_last_24h].length === 0 ? <div className="muted small">No recent research runs.</div> : (
               <div className="list">
-                {b.blocked_runs.map((r: any) => <div key={r.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => openRun(r.id)}><AlertTriangle size={15} color="var(--bad)" /> {r.goal.split("\n")[0]} <span className="badge badge-bad">{r.status}</span></div>)}
-                {b.active_runs.map((r: any) => <div key={r.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => openRun(r.id)}><span className="dot dot-run" style={{ marginTop: 7 }} /> {r.goal.split("\n")[0]} <span className="badge">{r.stage}</span></div>)}
-                {b.finished_last_24h.map((r: any) => <div key={r.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => openRun(r.id)}><CheckCircle2 size={15} color="var(--ok)" /> {r.goal.split("\n")[0]}</div>)}
+                {b.blocked_runs.map((r: any) => <div key={r.id} className="list-item" {...pressable(() => openRun(r.id))}><AlertTriangle size={15} color="var(--bad)" /> {r.goal.split("\n")[0]} <span className="badge badge-bad">{r.status}</span></div>)}
+                {b.active_runs.map((r: any) => <div key={r.id} className="list-item" {...pressable(() => openRun(r.id))}><span className="dot dot-run" style={{ marginTop: 7 }} /> {r.goal.split("\n")[0]} <span className="badge">{r.stage}</span></div>)}
+                {b.finished_last_24h.map((r: any) => <div key={r.id} className="list-item" {...pressable(() => openRun(r.id))}><CheckCircle2 size={15} color="var(--ok)" /> {r.goal.split("\n")[0]}</div>)}
               </div>
             )}
           </div>

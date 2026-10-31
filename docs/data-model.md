@@ -9,8 +9,14 @@ Schema source of truth: `app/src/kbos/storage/migrations/*.sql`. This page says 
 | `embeddings` | knowledge | (reserved) | optional vectors; add when evals show keyword search misses |
 | `remote_files` | Telegram storage | `storage_remote/store.py` | migration 0009; one row per stored file (`kind` file/run/db_backup), `chunks` JSON = message id, Telegram file_id, nonce per 19 MiB chunk; `local_state` evicted/local for run archives |
 | `ingest_state` | knowledge | connectors | incremental watermarks (Notion) |
-| `memories`, `memories_fts`, `memory_sources` | personal memory | `memory/__init__.py` | status: active · proposed · conflict · superseded · forgotten · closed; `supersedes` = lineage |
-| `decisions` | personal memory | `memory/decisions.py` | migration 0013; conclusion + assumptions + flips_if + review_on; status open (a run's draft) · decided · reviewed; `lesson_memory_id` = the outcome memory |
+| `memories`, `memories_fts`, `memory_sources` | personal memory | `memory/semantic/store.py` | status: active · proposed · conflict · superseded · forgotten · closed; `supersedes` = lineage |
+| `memories.valid_from` / `valid_until` | personal memory | `memory/semantic/store.py` (`set_validity`) | migration 0021; recall leaves a memory out before / after its window, unless the question is about the past (M32) |
+| `terms`, `term_labels`, `term_links` | business vocabulary | `vocab/store.py` | migration 0020; one official name + synonyms per term, `scope` like memories, status active · proposed · retired, `schema_version`; links = a document tagged with a term (`mentions`) or a named relation, `provenance` EXTRACTED · INFERRED |
+| `decisions` | personal memory | `memory/semantic/decisions.py` | migration 0013; conclusion + assumptions + flips_if + review_on; status open (a run's draft) · decided · reviewed; `lesson_memory_id` = the outcome memory |
+| `unknowns` | personal memory | `memory/semantic/unknowns.py` | migration 0022; question, category, `decision_id`, evidence needed, cheapest test, `due_on`; status open · later · answered · parked; finding + outcome (proceed · change · stop) + `next_task_id` (M35) |
+| `work_records`, `rubric_verdicts` | experience | `memory/episodic/work.py` | migration 0023; one record per finished run (outcome passed · accepted · done; verdicts, files, decisions, `document_id` in collection `work`); every verification's and `kbos grade`'s rubric verdict (M37) |
+| `skill_promotions`, `owner_model_changes` | learning | `memory/procedural/skills.py`, `memory/semantic/owner_model.py` | migration 0024; a skill's shape, source runs, status (proposed · active · retired), uses; owner-model proposals with evidence, approved · rejected, append-only (M38) |
+| `events.scope`, `insights.scope` | brain of brains | `brains/scope.py`, `runtime/events.py`, `storage.activity`, `memory/loop/consolidate.py` | migration 0025; the deepest brain an event or insight belongs to (`project:<name>[/<folder>]`, `client:<name>`); NULL = the whole brain only (M40) |
 | `skills`, `skill_versions` | skills | `memory.save_skill` | only `approved=1` versions are recalled |
 | `runs` | run records | `runtime/scheduler.py` | status + stage + budget/tokens/cost + repairs |
 | `tasks` | run records | `runtime/scheduler.py` | lease_owner/lease_expires_at/heartbeat_at; question/answer for awaiting_input |

@@ -1,0 +1,12 @@
+id: brains-root-unchanged
+area: brain-of-brains
+description: The whole brain's documents aren't the sum of its project brains (the root's numbers changed).
+input:
+  type: brains
+  check: root
+  documents:
+    - {title: A, text: "# A\n\nOne.", location: "E:/Work/Acme/a.md", project: Acme}
+    - {title: B, text: "# B\n\nTwo.", location: "E:/Home/Cooking/b.md", project: Cooking}
+  projects: [Acme, Cooking]
+expect:
+  equals: { same: true }

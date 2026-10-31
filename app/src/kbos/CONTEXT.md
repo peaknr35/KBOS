@@ -12,8 +12,14 @@ The Python package: API, CLI, worker, and the services they share. Every entry p
 | `knowledge/` | Ingest, search, evidence packets, grounded answers | storage, providers, tools/web_search |
 | `graphify/` | `kbos graphify <folder>`: a project folder → typed, provenance-labelled graph (graph.json, GRAPH_REPORT.md, graph.html) + explain/path/ask | knowledge (readers), providers (only `--infer`) |
 | `wiki/` | LLM-maintained wiki: compile sources into linked markdown pages, index, log, lint | knowledge, providers |
-| `neuro/` | Sleep consolidation (synapses, tags, insights, claims) + neuromodulators | memory, storage, providers |
-| `memory/` | Selective memory, recall, briefing (also a standalone library) | storage, knowledge.search (terms only) |
+| `vocab/` | the business vocabulary (M31): official terms + synonyms + types + named relations per scope, tagging on import, proposals with why, `kbos vocab`, MCP `vocabulary` | storage, knowledge.search, graphify (graph.py) |
+| `neuro/` | The four neuromodulators (sleep moved to `memory/loop/` in M29) | storage |
+| `lab/` | The adapter lab (M30): the learning ladder's last rung: eligibility, behaviour dataset, QLoRA prep for your own training env, compare / release / rollback in Ollama | memory (episodes), evals, providers |
+| `contextlab/` | Context Lab (M34): the same graded questions under different context strategies (all, selected, selected + summary, KBOS's search, with / without an ICM folder) and perturbations; graded by code; the client context audit | providers, evals sandbox, storage ids |
+| `security/` | the security crew (M43): a static audit of any folder (rules in factory/config/security/), variant hunting, local-only triage, and a GET-only probe of your own KBOS on 127.0.0.1 | api (routes and auth), brains.reflect (local model) |
+| `brains/` | a brain of brains (M40–M41): every folder a brain built like the big one; event scopes, the tree, scoped stats, senses, nerves, optional local background thinking | storage, knowledge (project_for), vocab, wiki |
+| `tokens.py` | real token counts (M39): tiktoken `o200k_base` when installed and its encoding is cached in data/cache/tiktoken, else the ÷4 estimate; never downloads by itself (`kbos tokens fetch`) | — |
+| `memory/` | The cognitive loop, one folder per kind of memory: working, episodic, semantic, procedural, metamemory, retrieval, loop (sleep, reconsolidation), reports | storage, knowledge.search (terms only), providers (sleep) |
 | `context/` | Per-call context manifests | memory, knowledge |
 | `judge/` | Jev subagent: calibrated go/no-go decisions (memory, evidence, citations, routing) | config, storage |
 | `runtime/` | Runs, tasks, turn loop, roles, worker, events | everything above + tools |
@@ -28,7 +34,7 @@ The Python package: API, CLI, worker, and the services they share. Every entry p
 | `storage_remote/` | Telegram storage: chunked AES-256-GCM files in a private channel; run archive, nightly DB snapshot, eviction + restore (off until .env keys) | storage, jobs |
 | `cli/` | `kbos` commands (thin) | services |
 
-Top-level files: `paths.py` (every on-disk location, one line each), `config.py` (settings + `secret()`), `logging_setup.py` (redaction), `services.py` (wiring), `budget.py` (daily spend cap: background work pauses when the last 24 h reach `[budget]`), `jobs.py` (background jobs: one at a time via `data/job.lock`; a waiting job leaves `data/job.wanted` and a long job can `yield_turn()` to it, `job` progress events → dashboard Jobs panel, `/api/jobs`).
+Top-level files: `paths.py` (every on-disk location, one line each), `config.py` (settings + `secret()`), `logging_setup.py` (redaction; JSON log file `data/logs/kbos.log`), `observability.py` (request ids, `/metrics`, opt-in prompt capture), `privacy.py` (`[assistant]` profile block, policy flags, PII `Masker`), `services.py` (wiring), `budget.py` (daily spend cap: background work pauses when the last 24 h reach `[budget]`), `jobs.py` (background jobs: one at a time via `data/job.lock`; a waiting job leaves `data/job.wanted` and a long job can `yield_turn()` to it; `Job(..., exclusive=False)` for work that never writes the database (a network upload), shown like any job but holding no slot, `job` progress events → dashboard Jobs panel, `/api/jobs`).
 
 ## Invariants
 - `api/` and `cli/` contain no business logic — they validate and call services.

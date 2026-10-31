@@ -21,13 +21,16 @@ import yaml
 from ..paths import WIKI_SCHEMA
 
 TYPES = {"source": "sources", "project": "projects", "entity": "entities", "concept": "concepts",
-         "answer": "answers", "overview": "overviews"}
+         "answer": "answers", "overview": "overviews",
+         "loop": "loops", "daily": "daily",        # M27: KBOS Loop results, the Agent Daily Log
+         "notebooklm": "notebooklm"}               # M28: NotebookLM Studio outputs
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 FRONT = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.S)
 
 
 def slugify(title: str) -> str:
-    s = re.sub(r"[^\w\s-]", "", title.lower()).strip()
+    import unicodedata                                   # 𝐀𝐈 → ai: styled letters made 4-byte, unopenable file names
+    s = re.sub(r"[^\w\s-]", "", unicodedata.normalize("NFKC", title).lower()).strip()
     return re.sub(r"[\s_-]+", "-", s)[:80] or "untitled"
 
 
@@ -80,7 +83,8 @@ class Wiki:
         return (self.root / "SCHEMA.md").read_text(encoding="utf-8")
 
     def _files(self) -> list[Path]:
-        return [f for folder in TYPES.values() for f in sorted((self.root / folder).glob("*.md"))]
+        from .layout import is_page_file          # a folder's CONTEXT.md and its _index/ shards are not pages
+        return [f for folder in TYPES.values() for f in sorted((self.root / folder).glob("*.md")) if is_page_file(f)]
 
     def _load(self, f: Path) -> dict:
         """Parse one page; cached by modified time so thousands of pages don't get re-read on every lookup."""
@@ -162,9 +166,11 @@ class Wiki:
 
     def find(self, ref: str) -> Path | None:
         """A page by slug or title (case-insensitive) — how [[links]] resolve."""
+        from .layout import safe_slug
         key = slugify(ref)
+        keys = {key, safe_slug(key)}                      # a page named "Context" lives in context-page.md
         for f in self._files():                           # by slug: a directory listing, cheap and always current
-            if f.stem == key:
+            if f.stem in keys:
                 return f
         low = ref.strip().lower()
         if time.time() - self._names_at > self.NAMES_TTL:
@@ -234,15 +240,28 @@ class Wiki:
             if cur is None or cur["slug"] == p["slug"] or self._order(p["path"]) < self._order(cur["path"]):
                 self._by_doc[d] = {k: v for k, v in p.items() if k not in ("body", "created_now")}
 
+    def _term(self, title: str) -> dict | None:
+        try:
+            from ..vocab import store
+            return store.resolve(self.knowledge.db.conn, title)
+        except Exception:  # noqa: BLE001 - before migration 0020, or no vocabulary
+            return None
+
     def write_page(self, title: str, type: str, summary: str, body: str, sources: list[str] | None = None,
                    source_hash: str = "", collection: str = "wiki") -> dict:
         """Create or replace a page (merging its source list), then re-index it for search. A source page compiled from
         reference material is indexed as collection "reference" so it keeps that label in answers."""
+        from .layout import clean_title
+        given, title = title, clean_title(title)         # one readable line: never a pasted transcript as a title
         self.ensure()
         type = type if type in TYPES else "concept"
-        existing = self.find(title)
+        term = self._term(title)                         # your vocabulary's official name wins over the model's wording
+        if term and term["pref_label"] != title:
+            given, title = title, term["pref_label"]
+        existing = self.find(title) or (self.find(given) if given != title else None)   # a page not yet fixed
         old = self._load(existing) if existing else None
-        f = existing or (self.root / TYPES[type] / f"{slugify(title)}.md")
+        from .layout import safe_slug
+        f = existing or (self.root / TYPES[type] / f"{safe_slug(slugify(title))}.md")
         f.parent.mkdir(parents=True, exist_ok=True)
         meta = {"title": old["title"] if old else title.strip(), "type": old["type"] if old else type,
                 "summary": summary.strip()[:300] or (old or {}).get("summary", ""),
@@ -250,6 +269,9 @@ class Wiki:
                 "created": (old or {}).get("created") or _now(), "updated": _now()}
         if source_hash:
             meta["source_hash"] = source_hash
+        if term:                                         # Obsidian links the synonyms; the type is the vocabulary's
+            meta["aliases"] = term["alt_labels"]
+            meta["term_type"] = term["type"]
         body = body.strip()
         if not body.startswith("# "):
             body = f"# {meta['title']}\n\n{body}"
@@ -257,7 +279,7 @@ class Wiki:
         tmp.write_text("---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True) + "---\n\n" + body + "\n", encoding="utf-8")
         tmp.replace(f)
         self.knowledge.ingest_text(meta["title"], body, source="wiki", source_id=f.stem, location=str(f),
-                                   metadata={"wiki_type": meta["type"]}, collection=collection)
+                                   metadata={"wiki_type": meta["type"], "derived_from": meta["sources"]}, collection=collection)
         page = {**self._load(f), "created_now": old is None}
         self._index_page(page)
         self._names.setdefault("t:" + page["title"].lower(), page["path"])
@@ -276,19 +298,87 @@ class Wiki:
         return True
 
     # ---------------------------------------------------------------- index + log
-    def rebuild_index(self) -> None:
-        """index.md is a catalog generated from page frontmatter (no model call): one line per page, grouped by type."""
+    def rebuild_index(self) -> dict:
+        """The vault's ICM layer, from page frontmatter (no model call): index.md as a short hub plus per-folder letter
+        shards, the AGENTS.md router and each folder's CONTEXT.md, and log.md trimmed to the latest entries."""
+        from . import layout
         self.root.mkdir(parents=True, exist_ok=True)
+        moved = layout.move_reserved_pages(self.root, TYPES)   # before a CONTEXT.md could overwrite a page named context.md
+        if moved:
+            self._cache, self._names = {}, {}
         pages = self.pages()
-        lines = ["# Wiki index", "", f"{len(pages)} pages · generated by KBOS from page frontmatter — don't edit by hand.", ""]
-        for type, folder in TYPES.items():
-            group = sorted((p for p in pages if p["type"] == type), key=lambda p: p["title"].lower())
-            if group:
-                lines += [f"## {folder.capitalize()} ({len(group)})", ""]
-                lines += [f"- [[{p['title']}]] — {p['summary']}" + (f" · {len(p['sources'])} sources" if len(p["sources"]) > 1 else "")
-                          for p in group]
-                lines.append("")
-        (self.root / "index.md").write_text("\n".join(lines), encoding="utf-8")
+        stats = layout.write_index(self.root, pages, TYPES)
+        stats["moved"] = moved
+        layout.write_contracts(self.root, pages, TYPES)
+        stats["log"] = layout.rotate_log(self.root)
+        return stats
+
+    def layout(self) -> dict:
+        """`kbos wiki layout`: (re)write the router, folder contracts, catalog shards and log rotation."""
+        from .layout import bad_titles
+        self.ensure()
+        stats = self.rebuild_index()
+        stats["bad_titles"] = len(bad_titles(self.pages()))
+        return stats
+
+    def fix_titles(self, dry_run: bool = False) -> list[dict]:
+        """Retitle pages whose title is several lines, starts with '#', carries markdown escapes or runs past 120
+        characters, and rewrite [[links]] to them across the vault. Returns [{old, new, path}]."""
+        from .layout import bad_titles, clean_title
+        pages = self.pages()
+        taken = {p["title"].lower() for p in pages}
+        changes = []
+        for p in bad_titles(pages):
+            new, n = clean_title(p["title"]), 2
+            while new.lower() in taken:
+                new, n = f"{clean_title(p['title'])} ({n})", n + 1
+            taken.add(new.lower())
+            changes.append({"old": p["title"], "new": new, "path": p["path"]})
+        if dry_run or not changes:
+            return changes
+        old_to_new = {c["old"]: c["new"] for c in changes}
+        for c in changes:                                 # the page's own frontmatter title
+            f = Path(c["path"])
+            meta, body = parse_page(f.read_text(encoding="utf-8"))
+            meta["title"] = c["new"]
+            body = re.sub(r"\A#\s.*?(?=\n\n|\Z)", lambda _m, t=c["new"]: f"# {t}", body.lstrip("\n"), count=1, flags=re.S)
+            f.write_text("---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True) + "---\n\n" + body,
+                         encoding="utf-8")
+        pattern = re.compile(r"\[\[(" + "|".join(re.escape(o) for o in sorted(old_to_new, key=len, reverse=True))
+                             + r")((?:[#|][^\]]*)?)\]\]")
+        for f in self._files():                           # links to them, anywhere in the vault
+            text = f.read_text(encoding="utf-8")
+            new_text = pattern.sub(lambda m: f"[[{old_to_new[m.group(1)]}{m.group(2)}]]", text)
+            if new_text != text:
+                f.write_text(new_text, encoding="utf-8")
+        self._names, self._cache = {}, {}
+        self.log("fix-titles", f"{len(changes)} page(s) retitled",
+                 "\n".join(f"- {' '.join(c['old'].split())[:80]} → [[{c['new']}]]" for c in changes[:30])
+                 + (f"\n- …and {len(changes) - 30} more (the originals are in the backup)" if len(changes) > 30 else ""))
+        self.rebuild_index()
+        self.reindex([c["path"] for c in changes])        # search sees the new titles too (files are already done)
+        return changes
+
+    def reindex(self, paths: list[str], tries: int = 6) -> int:
+        """Re-index pages into knowledge (collection "wiki"). A busy database (a running sync) is waited out."""
+        import sqlite3
+        done = 0
+        for path in paths:
+            f = Path(path)
+            if not f.exists():
+                continue
+            p = self._parse(f)
+            for attempt in range(tries):
+                try:
+                    self.knowledge.ingest_text(p["title"], p["body"], source="wiki", source_id=f.stem, location=str(f),
+                                               metadata={"wiki_type": p["type"], "derived_from": p["sources"]}, collection="wiki")
+                    done += 1
+                    break
+                except sqlite3.OperationalError as exc:
+                    if "locked" not in str(exc) or attempt == tries - 1:
+                        raise
+                    time.sleep(2 * (attempt + 1))
+        return done
 
     def index_text(self, limit_chars: int = 6000) -> str:
         """A compact catalog for prompts: type · title — summary."""
@@ -298,8 +388,16 @@ class Wiki:
 
     def log(self, op: str, title: str, detail: str = "") -> None:
         self.ensure()
-        entry = f"\n## [{date.today().isoformat()}] {op} | {title}\n" + (detail.strip() + "\n" if detail.strip() else "")
+        from .layout import month_header
+        today = date.today().isoformat()
+        entry = f"\n## [{today}] {op} | {' '.join(str(title).split())}\n" + (detail.strip() + "\n" if detail.strip() else "")
         with open(self.root / "log.md", "a", encoding="utf-8") as fh:
+            fh.write(entry)
+        month = self.root / "log" / f"{today[:7]}.md"      # the full history, by month (log.md is trimmed on rebuild)
+        month.parent.mkdir(exist_ok=True)
+        if not month.exists():
+            month.write_text(month_header(today[:7]), encoding="utf-8")
+        with open(month, "a", encoding="utf-8") as fh:
             fh.write(entry)
 
     def log_entries(self, n: int = 30) -> list[dict]:

@@ -12,6 +12,13 @@ KBOS research workers can use Claude Code as their engine (see the last section)
 | `remember` | Save a memory (preference, fact, commitment, decision, note, thread) | **yes** |
 | `today` | Start-of-day briefing | no |
 | `handoff` | With a note: save a handoff for the next session. Without one: read the latest handoffs | **yes** with a note |
+| `vocabulary` | The official name, type, definition, synonyms and relationships of a term in your business vocabulary (empty: list the terms) | no |
+| `context_lab` | Context Lab results: which context strategy passed your graded questions and at what token cost (empty: the recent labs) | no |
+| `unknowns` | Your open research questions: the decision each affects, the evidence needed, the cheapest test, the time limit | no |
+| `unknown_add` | Track a research question tied to a decision (one with no decision waits under "later") | yes |
+| `unknown_answer` | Close one with the finding: proceed / change / stop, settles the decision, optionally adds the next step to the board | yes |
+| `past_work` | Your finished work like a description: what was delivered and how each rubric judged it | no |
+| `owner_model` | How you work, as you approved it: preferences, voice, standing decisions, what you always check, with evidence | no |
 | `ask` | Grounded answer with `[S#]` citations (not saved as a chat) | no |
 | `search_knowledge` | Full-text search over imported notes, PDFs, Notion and the wiki | no |
 | `wiki_page` | One wiki page, or the index | no |

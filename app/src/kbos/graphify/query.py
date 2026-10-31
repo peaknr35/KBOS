@@ -120,7 +120,7 @@ def path(g: Graph, a: str, b: str) -> dict:
     except (nx.NetworkXNoPath, nx.NodeNotFound):
         return {"from": _node(g, src), "to": _node(g, dst), "hops": [], "found": False}
     hops = []
-    for x, y in zip(nodes, nodes[1:]):
+    for x, y in zip(nodes, nodes[1:], strict=False):
         e = best[tuple(sorted((x, y)))]
         hops.append({**_cite(g, e), "reversed": e.src != x})
     return {"from": _node(g, src), "to": _node(g, dst), "found": True, "hops": hops,
@@ -160,7 +160,7 @@ def ask(g: Graph, question: str, max_nodes: int = 40) -> dict:
             scores[nid] += min(n.degree, 40) / 100
     seeds = sorted(scores, key=lambda x: -scores[x])[:8]
     keep = list(dict.fromkeys(seeds))
-    for hop in range(2):
+    for _hop in range(2):
         frontier = []
         for nid in list(keep):
             for e in ix.out[nid] + ix.inc[nid]:
@@ -229,3 +229,92 @@ def ask_text(r: dict) -> str:
     if len(r["edges"]) > 80:
         out.append(f"  … {len(r['edges']) - 80} more (use --json)")
     return "\n".join(out)
+
+
+def symbols(g: Graph, term: str, limit: int = 8) -> list[dict]:
+    """Find code by name, not by grep (Serena's idea): kind, file:line, and how many places use it."""
+    ix = Index(g)
+    out = []
+    for nid in ix.find(term, limit):
+        n = g.nodes[nid]
+        users = {e.src for e in ix.inc[nid] if e.type in ("calls", "imports", "inherits", "uses", "references")}
+        out.append({"id": nid, "kind": n.kind, "name": n.label, "file": n.file, "line": n.line, "used_by": len(users),
+                    "summary": n.summary})
+    return out
+
+
+def _is_test(path: str) -> bool:
+    p = path.replace("\\", "/").lower()
+    if not p.endswith((".py", ".ts", ".tsx", ".js", ".jsx")):
+        return False
+    return "/tests/" in f"/{p}" or p.rsplit("/", 1)[-1].startswith("test_") or ".test." in p or ".spec." in p
+
+
+IMPACT_EDGES = {"calls", "imports", "inherits", "uses", "references", "mentions", "documents", "links_to",
+                "reads_table", "writes_table", "references_table", "runs"}    # "contains"/"defines" are structure, not use
+
+
+def impact(g: Graph, paths: list[str], depth: int = 2, per_level: int = 40, inferred: bool = False) -> dict:
+    """What a change touches (Understand-Anything's diff impact): start at the changed files and everything defined in
+    them, then walk incoming edges (who imports, calls, inherits or uses them) up to `depth` hops."""
+    ix = Index(g)
+    given = {_rel(g, p).lower(): p for p in paths if p.strip()}
+    start = {nid for nid, n in g.nodes.items() if n.file and n.file.replace("\\", "/").lower() in given}
+    known = {g.nodes[n].file.replace("\\", "/").lower() for n in start}
+    unknown = sorted(orig for low, orig in given.items() if low not in known)
+    seen, frontier, levels = set(start), set(start), []
+    listed = {g.nodes[n].file for n in start}
+    all_touched: set[str] = set()
+    tests: set[str] = set()
+    for _ in range(depth):
+        nxt: dict[str, set[str]] = {}
+        for nid in frontier:
+            for e in ix.inc[nid]:
+                if e.type not in IMPACT_EDGES or (e.provenance != EXTRACTED and not inferred) or e.src in seen:
+                    continue
+                nxt.setdefault(e.src, set()).add(f"{e.type} {g.nodes[nid].label}")
+        if not nxt:
+            break
+        seen |= set(nxt)
+        files: dict[str, dict] = {}
+        for nid, why in nxt.items():
+            f = g.nodes[nid].file or g.nodes[nid].label
+            item = files.setdefault(f, {"file": f, "symbols": set(), "why": set(), "test": _is_test(f)})
+            item["symbols"].add(g.nodes[nid].label)
+            item["why"] |= why
+        level = sorted(({**v, "symbols": sorted(v["symbols"])[:6], "why": sorted(v["why"])[:4]} for v in files.values()
+                        if v["file"] not in listed), key=lambda x: (x["test"], x["file"]))
+        listed |= set(files)
+        all_touched |= {x["file"] for x in level}       # counted before the cut, so a big change still lists every test
+        tests |= {x["file"] for x in level if x["test"]}
+        levels.append(level[:per_level] + ([{"more": len(level) - per_level}] if len(level) > per_level else []))
+        frontier = set(nxt)
+    changed = sorted({g.nodes[n].file for n in start if g.nodes[n].file})
+    return {"changed": changed, "not_in_graph": unknown, "levels": levels, "files_touched": len(all_touched), "tests": sorted(tests)}
+
+
+def _rel(g: Graph, path: str) -> str:
+    """A path as the graph knows it: relative to the graph's folder, forward slashes (absolute or ./ paths work too)."""
+    from pathlib import Path
+    p = path.strip().replace("\\", "/").removeprefix("./")
+    if g.root and Path(path).is_absolute():
+        try:
+            return Path(path).resolve().relative_to(Path(g.root).resolve()).as_posix()
+        except ValueError:
+            return p
+    return p
+
+
+def impact_text(r: dict) -> str:
+    lines = [f"Changed ({len(r['changed'])}): " + (", ".join(r["changed"]) or "nothing the graph knows")]
+    if r["not_in_graph"]:
+        lines.append("Not in the graph (new, or rebuild with kbos graphify): " + ", ".join(r["not_in_graph"][:12]))
+    for i, level in enumerate(r["levels"], 1):
+        lines.append(f"\n{'Directly affected' if i == 1 else f'{i} hops away'} ({sum(1 for x in level if 'file' in x)} files):")
+        for x in level:
+            if "more" in x:
+                lines.append(f"  … {x['more']} more")
+            else:
+                lines.append(f"  {'[test] ' if x['test'] else ''}{x['file']}: {', '.join(x['why'])}")
+    lines.append(f"\n{r['files_touched']} files touched · tests to run: " + (", ".join(r["tests"]) or "none found"))
+    return "\n".join(lines)

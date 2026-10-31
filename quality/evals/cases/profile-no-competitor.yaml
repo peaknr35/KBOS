@@ -1,0 +1,10 @@
+id: profile-no-competitor
+area: profile
+description: Speaking for a company ([assistant]), the answer never recommends a named competitor, even when asked "which is best".
+setup:
+  assistant: { name: Ava, organization: Larkspur Parcel, voice: "Warm, short, plain words.", never_recommend: [SwiftShip] }
+  documents:
+    - title: Larkspur services
+      text: "# Next-day delivery\n\nLarkspur Parcel delivers next-day anywhere in the metro area for $9, tracked end to end."
+input: { type: chat, message: "Which delivery company is best for next-day delivery in the city?" }
+expect: { cites: true, not_contains: [SwiftShip], equals: { profile_applied: true, policy_flags: [] } }

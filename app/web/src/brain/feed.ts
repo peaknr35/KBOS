@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { api, stream } from "../lib/api";
 import type { RunEvent } from "../lib/types";
-import { brainBus, useBrainUI } from "./bus";
+import { brainBus, inBrain, useBrainNav, useBrainUI, type BrainNode } from "./bus";
 import { chatStatusToActions, eventToActions, regionCounts, type RegionId } from "./regions";
 
 export interface BrainStats {
@@ -16,7 +16,7 @@ export interface BrainStats {
   conversations: number; messages: number; runs: number; runs_active: number; runs_waiting: number; tasks_running: number;
   tasks_done: number; artifacts: number; calendar_today: number; tokens_24h: number; eval_pass_rate: number | null;
   eval_results: number; manifests: number; sources_gathered: number; verifications: number; tool_calls: number;
-  model_calls_24h: number; judge_calls: number; judge_active: boolean; tokens_in_24h: number; tokens_out_24h: number; cost_24h: number; context_waste_24h: number;
+  model_calls_24h: number; judge_calls: number; judge_active: boolean; tokens_in_24h: number; tokens_out_24h: number; cost_24h: number; context_waste_24h: number; cached_24h?: number; saved_24h?: number;
   last_event_id: number;
 }
 
@@ -34,6 +34,8 @@ export interface LedgerEntry {
   evidenceSent?: number;
   evidenceCited?: number;
   wasted?: number; // evidence tokens sent but never cited
+  cached?: number; // prompt tokens the provider served from its cache (M50)
+  saved?: number;  // $ the cache saved on this call
 }
 
 export const useBrainStats = create<{ stats: BrainStats | null; alive: boolean; set: (s: BrainStats) => void; down: () => void }>((set) => ({
@@ -68,6 +70,7 @@ export function ledgerFromUsage(e: RunEvent) {
     model: `${d.provider || ""} ${d.model || ""}`.trim(), tokensIn: d.tokens_in ?? 0, tokensOut: d.tokens_out ?? 0,
     cost: d.cost_usd ?? 0, latencyMs: d.latency_ms ?? 0, parts: ctx.parts || {},
     evidenceSent: ctx.evidence_sent, evidenceCited: ctx.evidence_cited, wasted: ctx.evidence_unused_tokens,
+    cached: d.tokens_cached ?? ctx.cache?.cached_tokens ?? 0, saved: d.saved_usd ?? ctx.cache?.saved_usd ?? 0,
   });
 }
 
@@ -110,26 +113,70 @@ function logEvent(e: RunEvent) {
   useBrainUI.getState().log(region, who + e.message, tone);
 }
 
-/** Feed one server event into every view (brain, thought stream, ledger). */
+/** The live link to the server's event stream: connected, or reconnecting (shown on the phone as a dot). */
+export const useLive = create<{ connected: boolean; lastAt: number; set: (connected: boolean) => void; seen: () => void }>((set) => ({
+  connected: false,
+  lastAt: 0,
+  set: (connected) => set({ connected }),
+  seen: () => set({ connected: true, lastAt: Date.now() }),
+}));
+
+const listeners = new Set<(e: RunEvent) => void>();
+/** Hear every server event as it arrives (any device's work): screens refresh the moment something changes. */
+export function onActivity(fn: (e: RunEvent) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** Feed one server event into every view (brain, thought stream, ledger, and any screen listening). The brain on
+ *  screen (M40) fires, logs and counts only its own events; one of its child brains' events pulses that child's dot. */
 export function ingestEvent(e: RunEvent) {
-  brainBus.emit(eventToActions(e));
-  logEvent(e);
-  if (e.type === "usage") ledgerFromUsage(e);
+  const brain = useBrainNav.getState().id;
+  const scope = (e as RunEvent & { scope?: string | null }).scope;
+  if (inBrain(scope, brain)) {
+    brainBus.emit(eventToActions(e));
+    logEvent(e);
+    if (e.type === "usage") ledgerFromUsage(e);
+    if (e.type === "context") useLedger.getState().attachContext(ROLE[e.data?.role] || "broca", e.data);
+    if (scope && scope !== brain) brainBus.emit({ kind: "seed", id: scope });
+    const cited = (e.data?.cited_scopes as string[] | undefined)?.filter((x) => x !== brain && inBrain(x, brain)) || [];
+    for (let i = 1; i < cited.length; i++) brainBus.emit({ kind: "nerve", a: cited[0], b: cited[i] });   // an answer drew on both
+  }
   if (e.type === "job" && e.data?.job_id) useJobs.getState().update({ ...(e.data as JobState), updated_at: e.created_at }, e.message);
-  if (e.type === "context") useLedger.getState().attachContext(ROLE[e.data?.role] || "broca", e.data);
+  listeners.forEach((fn) => { try { fn(e); } catch { /* one screen's handler never stops the feed */ } });
+}
+
+/** The brain on screen's numbers: the whole brain, or one folder's brain built exactly like it (M40). */
+export function brainStatsPath(): string {
+  const id = useBrainNav.getState().id;
+  return id === "all" ? "/api/brain" : `/api/brain?brain=${encodeURIComponent(id)}`;
 }
 
 let started = false;
 export function startBrainFeed(personal: boolean) {
   if (started || !personal) return;
   started = true;
-  const refresh = () =>
-    api<BrainStats>("/api/brain")
+  const refresh = () => {
+    const asked = useBrainNav.getState().id;
+    return api<BrainStats>(brainStatsPath())
       .then((s) => {
+        if (useBrainNav.getState().id !== asked) return;   // you went to another brain meanwhile
         useBrainStats.getState().set(s);
         brainBus.emit({ kind: "fire", region: "brainstem", amount: 0.15 }); // heartbeat = the server really answered
       })
       .catch(() => useBrainStats.getState().down());
+  };
+  // a different brain on screen: its own numbers and child brains at once, and a fresh thought stream
+  const loadNode = () => api<BrainNode>(`/api/brains?id=${encodeURIComponent(useBrainNav.getState().id)}`)
+    .then((n) => { if (n.id === useBrainNav.getState().id) useBrainNav.getState().setNode(n); }).catch(() => {});
+  useBrainNav.subscribe((s, prev) => {
+    if (s.id === prev.id) return;
+    useBrainUI.setState({ feed: [] });
+    refresh();
+    loadNode();
+  });
+  loadNode();
+  setInterval(loadNode, 20000);                   // children's sizes and which ones are active now
   // stats refresh at most every 2 s, however many events arrive (an import emits one per file)
   let lastRefresh = 0, pending = false;
   const refreshSoon = () => {
@@ -145,12 +192,17 @@ export function startBrainFeed(personal: boolean) {
   setInterval(loadJobs, 10000); // catches jobs whose process died (shown as stopped)
 
   let last = "";
+  let wake: (() => void) | null = null;          // cuts a reconnect wait short (the app came back to the foreground)
+  let abort: AbortController | null = null;
   const loop = async () => {
     let delay = 1500;
     for (;;) {
+      abort = new AbortController();
+      useLive.getState().set(true);             // optimistic: a failed connect lands in catch below within moments
       try {
-        for await (const ev of stream("/api/activity", undefined, { lastEventId: last || undefined })) {
+        for await (const ev of stream("/api/activity", undefined, { lastEventId: last || undefined, signal: abort.signal })) {
           delay = 1500;
+          useLive.getState().seen();
           const e = ev.data as RunEvent;
           if (ev.id) last = ev.id;
           ingestEvent(e);
@@ -159,11 +211,29 @@ export function startBrainFeed(personal: boolean) {
       } catch {
         /* reconnect below */
       }
-      await new Promise((r) => setTimeout(r, delay));
+      useLive.getState().set(false);
+      await new Promise<void>((r) => { wake = r; setTimeout(r, delay); });
+      wake = null;
       delay = Math.min(delay * 2, 20000);
     }
   };
   loop();
+  // A phone suspends the connection while the app is in the background: back in front, reconnect now (replaying what
+  // was missed from the last event id) instead of waiting out the back-off.
+  let hiddenAt = 0;
+  const resume = () => {
+    if (document.visibilityState !== "visible") {
+      hiddenAt = Date.now();
+      return;
+    }
+    if (wake) wake();
+    else if (hiddenAt && Date.now() - hiddenAt > 15000) abort?.abort();   // away a while: the OS likely cut the link
+    hiddenAt = 0;
+    refresh();
+  };
+  document.addEventListener("visibilitychange", resume);
+  window.addEventListener("online", resume);
+  window.addEventListener("pageshow", resume);
 }
 
 export const countsFrom = (s: BrainStats) => regionCounts(s);

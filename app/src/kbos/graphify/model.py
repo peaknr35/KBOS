@@ -11,10 +11,14 @@ SCHEMA = "kbos.graph/1"
 EXTRACTED, INFERRED = "EXTRACTED", "INFERRED"
 
 NODE_KINDS = ("folder", "file", "module", "class", "function", "method", "table", "view", "script", "command",
-              "package", "doc", "section", "image", "media", "concept", "wiki_page")
+              "package", "doc", "section", "image", "media", "concept", "wiki_page",
+              "term")                                              # term: a vocabulary term (vocab/graph.py)
 EDGE_TYPES = ("contains", "defines", "imports", "calls", "inherits", "defines_table", "references_table",
               "reads_table", "writes_table", "runs", "links_to", "mentions", "documents",
-              "explains", "implements", "related_to", "depicts")
+              "explains", "implements", "related_to", "depicts",
+              # the business vocabulary (factory/config/vocabulary/relations.yaml) + a document tagged with a term
+              "serves", "realizes", "accesses", "triggers", "flows-to", "assigned-to", "composed-of", "located-at",
+              "influences", "associated-with", "broader", "tagged_with")
 
 
 @dataclass

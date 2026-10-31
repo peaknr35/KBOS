@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cable, Cpu, Download, HardDrive, Loader2, Plug, Plus, RefreshCw, ScanLine, ShieldCheck, Trash2 } from "lucide-react";
+import { BookOpen, Cable, Cpu, Download, HardDrive, Loader2, Plug, Plus, RefreshCw, ScanLine, ShieldCheck, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
 import { Modal, toast } from "../components/ui";
@@ -28,6 +28,15 @@ export function Connections() {
   const [importing, setImporting] = useState<ImportRow[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [nlm, setNlm] = useState<{ ok: boolean; text: string; warning?: string } | null>(null);
+  const addNotebookLM = async () => {
+    setBusy("notebooklm");
+    try {
+      const r = await api<{ tools: number; missing: string[]; warning: string; error: string }>("/api/connectors/notebooklm", { method: "POST" });
+      setNlm(r.error ? { ok: false, text: r.error, warning: r.warning }
+        : { ok: true, text: `NotebookLM is connected: ${r.tools} tools.${r.missing.length ? ` Missing: ${r.missing.join(", ")}.` : ""} Sync it to bring your notebooks' sources into your knowledge.`, warning: r.warning });
+    } catch (e: any) { setNlm({ ok: false, text: e.message }); } finally { setBusy(null); load(); }
+  };
 
   const load = () => api<{ connectors: Conn[]; computer_access: string }>("/api/connectors").then(setData).catch((e) => toast(e.message, "bad"));
   useEffect(() => {
@@ -50,9 +59,20 @@ export function Connections() {
         <div className="row">
           <button className="btn btn-sm" onClick={() => act("import", () => api<{ servers: ImportRow[] }>("/api/connectors/import").then((r) => setImporting(r.servers)))}>
             <Download size={14} /> Import from Claude</button>
+          {data && !data.connectors.some((c) => c.name === "notebooklm") && (
+            <button className="btn btn-sm" disabled={busy === "notebooklm"} onClick={addNotebookLM}>
+              {busy === "notebooklm" ? <Loader2 size={14} className="spin" /> : <BookOpen size={14} />} NotebookLM</button>
+          )}
           <button className="btn btn-sm btn-primary" onClick={() => setAdding(true)}><Plus size={14} /> Connector</button>
         </div>
       </div>
+      {nlm && (
+        <Modal title={nlm.ok ? "NotebookLM connected" : "Connect NotebookLM"} onClose={() => setNlm(null)}>
+          <pre className="small" style={{ whiteSpace: "pre-wrap" }}>{nlm.text}</pre>
+          {nlm.warning && <p className="small muted">{nlm.warning}</p>}
+          <p className="small muted">Guide: docs/connect/notebooklm.md</p>
+        </Modal>
+      )}
 
       <div className="cn-grid">
         {data === null ? <div className="muted"><Loader2 size={14} className="spin" /> Loading…</div> : data.connectors.length === 0 ? (

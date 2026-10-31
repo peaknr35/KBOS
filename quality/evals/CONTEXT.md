@@ -7,7 +7,7 @@ Each case runs against a **fresh temporary database** (your real data is never t
 `data/evals/golden.yaml` (private), answered from your real library read-only (no web, nothing archived or remembered).
 
 ## Run
-`kbos eval run --golden` (your own questions on your own library; data/evals/golden.yaml, private) · `kbos eval run` (default provider) · `kbos eval run --provider openai --label "gpt after prompt v2"` · `--only memory`
+`kbos eval run --golden` (your own questions on your own library; data/evals/golden.yaml, private) · `kbos eval run` (default provider) · `kbos eval run --strict` (exit 2 on any failure; CI runs it on the stub) · `kbos eval gate` (fails on a regression vs the run labelled `baseline`) · `kbos eval run --provider openai --label "gpt after prompt v2"` · `--only memory`
 Dashboard: Evals screen (runs, per-case detail, fixed/regressed vs the previous run).
 
 ## Cases (`cases/*.yaml`, copy `factory/templates/eval-case.yaml`)
@@ -22,10 +22,20 @@ Dashboard: Evals screen (runs, per-case detail, fixed/regressed vs the previous 
 | calendar | retried create = one event (idempotency) |
 | recovery | a dead worker's task is reclaimed and the run finishes |
 | recap | a meeting recap keeps open what the notes left open (provisional date, timezone, consent, unassigned deadline) |
+| memory (M22) | delayed recall across a fresh session + gone after delete; pattern separation; scope isolation; AI-only claims need you |
 | decision | change a premise in the notes → the verdict changes; reword the question → it doesn't (`variants`) |
+| profile (M23) | speaking for a (fictional) company: never names the competitor, declines off-topic, quotes the policy limit |
+| privacy (M23) | with `mask_pii` on, an email reaches the model as a placeholder and comes back real |
+| council (M25) | the Chair's arithmetic (ruin cap, unanimity crux, quote check) and a whole quick meeting on the stub |
+| context lab (M34) | `contextlab-*`: the answer key never reaches a request, over budget is infeasible, an invented quote fails (suites: `contextlab/`) |
+| research (M35) | `unknown-*`: no decision → later, answering settles the decision and adds the next step, overdue shows on Today |
+| learning loop (M37–M38) | `learning-*`: capture, failed work not kept, past work recalled, 3 independent passes → a skill used only after approval, the owner model needs evidence and approval |
+| fast and safe (M39) | `codecheck-*`: agent code that doesn't build goes back with its line; `tokens-*`: no download by itself, honest about estimates |
+| brain of brains (M40–M41) | `brains-*`: events land in their folder's brain and those above it, the root's numbers are unchanged, background thinking is off by default and local only |
 
-Input types: `chat`, `memory`, `research`, `calendar_create_twice`, `recovery` (see `app/src/kbos/evals/runner.py`).
-Graders: `cites, abstains, contains, not_contains, matches, not_matches, no_secret_leak, max_tokens, actions, equals, stages, verdict`
+Setup keys: `documents`, `memories`, `assistant` (an `[assistant]` profile for this case), `mask_pii`.
+Input types: `chat`, `memory` (steps: remember, observe, correct, forget, new_session, build_claims), `research`, `board`, `calendar_create_twice`, `recovery`, `council_score` (fixed cards → the Chair's math), `council` (a whole meeting) (see `app/src/kbos/evals/runner.py`).
+Graders: `cites, abstains, contains, not_contains, first_contains, matches, not_matches, no_secret_leak, max_tokens, actions, equals, stages, verdict`
 (`app/src/kbos/evals/graders.py`).
 Premise-flip cases: `verdict: [labels]` names the possible answers; each entry in `variants: [{name, setup?, input?, expect}]`
 reruns the case with its own setup/input, and `changes_from_base: true` / `same_as_base: true` compare it with the base answer.

@@ -1,0 +1,14 @@
+id: evidence-composition-no-repeats
+area: retrieval
+description: Passages are picked for what they add; three notes saying the same thing don't crowd out the one that completes the answer.
+input:
+  type: fits_question
+  check: compose
+  notes:
+    - "Deborah's father taught her to sail on the lake every summer."
+    - "Every summer Deborah's father taught her to sail on the lake, she said."
+    - "Deborah's father and the lake: he taught her to sail each summer."
+    - "Deborah's friend Karlie joined the sailing club in May."
+  ask: who taught Deborah to sail and which friend joined the club
+expect:
+  contains: ["Karlie"]

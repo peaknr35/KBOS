@@ -45,6 +45,24 @@ def enabled() -> bool:
     return not missing()
 
 
+def _read_state(path: Path | None, name: str, size: int, chunk_size: int, channel) -> dict:
+    """The saved progress of an interrupted upload of this same file (same name, size, chunking, channel), else {}."""
+    if path is None or not path.exists():
+        return {}
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    same = (s.get("name"), s.get("size"), s.get("chunk_size"), str(s.get("channel"))) == (name, size, chunk_size, str(channel))
+    return s if same and s.get("file_id") else {}
+
+
+def _write_state(path: Path, state: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")              # written whole, then swapped in: never half a file
+    tmp.write_text(json.dumps(state), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def iter_chunks(f: BinaryIO, size: int = CHUNK_SIZE):
     while True:
         block = f.read(size)
@@ -112,28 +130,37 @@ class RemoteStore:
 
     # ------------------------------------------------------------ upload
     def upload_file(self, path: Path | str, name: str | None = None, kind: str = "file", ref: str | None = None,
-                    meta: dict | None = None, on_chunk: Callable[[int, int], None] | None = None) -> dict:
+                    meta: dict | None = None, on_chunk: Callable[[int, int], None] | None = None,
+                    resume: Path | None = None) -> dict:
+        """resume: a small JSON file that remembers the chunks already sent, so a restart carries on where it stopped
+        instead of sending a big file again from the first chunk. Deleted once the upload is recorded."""
         path = Path(path)
         size = path.stat().st_size
         with path.open("rb") as f:
-            return self._upload(f, size, name or path.name, self._display_path(path), kind, ref, meta, on_chunk)
+            return self._upload(f, size, name or path.name, self._display_path(path), kind, ref, meta, on_chunk, resume)
 
     def upload_bytes(self, data: bytes, name: str, kind: str = "file", ref: str | None = None, meta: dict | None = None) -> dict:
         import io
         return self._upload(io.BytesIO(data), len(data), name, "", kind, ref, meta, None)
 
     def _upload(self, f: BinaryIO, size: int, name: str, src: str, kind: str, ref: str | None, meta: dict | None,
-                on_chunk: Callable[[int, int], None] | None) -> dict:
+                on_chunk: Callable[[int, int], None] | None, resume: Path | None = None) -> dict:
         client, key = self._require()
-        file_id = new_id("rf")
+        state = _read_state(resume, name, size, self.chunk_size, client.channel_id)
+        file_id = state.get("file_id") or new_id("rf")
         total = max(1, -(-size // self.chunk_size))
-        digest, chunks = hashlib.sha256(), []
+        digest, chunks = hashlib.sha256(), list(state.get("chunks") or [])
         for i, block in enumerate(iter_chunks(f, self.chunk_size)):
             digest.update(block)
+            if i < len(chunks):                  # sent before a restart: only re-read for the checksum
+                continue
             blob, nonce = encrypt_chunk(key, file_id, i, block)
             msg_id, tg_file = client.send_document(blob, f"{file_id}.{i:04d}.kbos", caption=f"kbos {file_id} {i + 1}/{total}")
             chunks.append({"i": i, "message_id": msg_id, "file_id": tg_file,
                            "nonce": base64.b64encode(nonce).decode(), "size": len(block)})
+            if resume is not None:
+                _write_state(resume, {"file_id": file_id, "name": name, "size": size, "chunk_size": self.chunk_size,
+                                      "channel": client.channel_id, "chunks": chunks})
             if on_chunk:
                 on_chunk(i + 1, total)
         rec = {"id": file_id, "kind": kind, "name": name, "path": src, "ref": ref, "size": size,
@@ -145,6 +172,8 @@ class RemoteStore:
                 " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (file_id, kind, name, src, ref, size, rec["sha256"], json.dumps(chunks), client.channel_id, "local",
                  json.dumps(rec["meta"]), rec["created_at"]))
+        if resume is not None:
+            resume.unlink(missing_ok=True)
         return rec
 
     def _display_path(self, path: Path) -> str:
@@ -166,7 +195,8 @@ class RemoteStore:
     def pin_manifest(self, rec: dict) -> bool:
         """Pin an encrypted manifest of `rec` (the newest DB snapshot) in the channel, so `recover_db` needs only .env."""
         client, key = self._require()
-        body = json.dumps({"kind": "kbos-manifest", "file": {k: rec[k] for k in ("id", "name", "size", "sha256", "chunks")}})
+        body = json.dumps({"kind": "kbos-manifest", "file": {**{k: rec[k] for k in ("id", "name", "size", "sha256", "chunks")},
+                                                             **({"compressed": "gzip"} if _compressed(rec) else {})}})
         blob, _ = encrypt_chunk(key, MANIFEST_ID, 0, body.encode())
         msg_id, _ = client.send_document(blob, "kbos-manifest.kbos", caption="kbos manifest")
         return client.pin(msg_id)
@@ -208,7 +238,20 @@ def _download_to(client: TelegramClient, key: bytes, f: dict, out: Path,
                     on_chunk(n + 1, len(f["chunks"]))
         if digest.hexdigest() != f["sha256"]:
             raise IntegrityError(f"{f['id']}: restored bytes don't match the stored sha256")
-        os.replace(tmp, out)
+        if _compressed(f):                     # a gzip-compressed snapshot comes back as the database itself
+            import gzip
+            import shutil
+            unz = out.with_name(out.name + ".unz")
+            with gzip.open(tmp, "rb") as src, unz.open("wb") as dst:
+                shutil.copyfileobj(src, dst, 4 << 20)
+            os.replace(unz, out)
+        else:
+            os.replace(tmp, out)
     finally:
         tmp.unlink(missing_ok=True)
     return out
+
+
+def _compressed(f: dict) -> bool:
+    meta = f.get("meta") if isinstance(f.get("meta"), dict) else {}
+    return (meta or {}).get("compressed") == "gzip" or f.get("compressed") == "gzip"

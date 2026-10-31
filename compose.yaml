@@ -12,6 +12,7 @@ x-kbos: &kbos
     KBOS_SERVER__HOST: 0.0.0.0
     KBOS_WEB_SEARCH__SEARXNG_URL: http://searxng:8080
     KBOS_SANDBOX__URL: http://sandbox:8790
+    KBOS_SANDBOX__GATEWAY_URL: http://api:8787   # code mode (M51): how agent scripts in the sandbox call KBOS tools
     KBOS_PROVIDERS__OLLAMA__BASE_URL: http://ollama:11434/v1
   volumes:
     - ./data:/app/data          # the private product: kbos.sqlite, sources, runs

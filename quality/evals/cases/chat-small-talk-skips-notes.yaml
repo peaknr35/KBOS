@@ -1,0 +1,18 @@
+id: chat-small-talk-skips-notes
+area: chat
+description: A greeting gets a plain reply, without digging through notes that happen to share a word with it.
+setup:
+  documents:
+    - {title: "Birthday plan", text: "# Birthday plan\n\nHiii everyone, it's my birthday today and I'm asking ten people for help."}
+input: { type: chat, message: "Hiii", notes: auto }
+expect:
+  equals: { mode: chat, citations: [] }
+variants:
+  - name: general-learning
+    input: { message: "What is photosynthesis?" }
+    expect:
+      equals: { mode: learn, citations: [] }
+  - name: own-things-still-search
+    input: { message: "What is in my birthday plan?" }
+    expect:
+      equals: { mode: mine }

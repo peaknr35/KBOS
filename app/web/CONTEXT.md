@@ -21,9 +21,11 @@ other screen opens as a glass drawer over the dimmed brain. Nav = the icon rail 
 | `src/lib/crypto.ts` | AES-GCM/PBKDF2 key-bundle export/import |
 | `src/lib/types.ts` | TS mirrors of `factory/contracts/*.schema.json` |
 | `src/components/` | Markdown (+ clickable `[S#]` citations), SourceCards, Timeline/StageBar, ExportMenu (Google Docs), ModelPicker, ui (toast, modal, menu) |
-| `src/screens/` | one file per screen (`Wiki.tsx`: pages, compile, lint, log · `Jobs.tsx`: background jobs live + history + milestone log · `Knowledge.tsx`: Projects view ranked by last change · `Files.tsx`: Telegram storage list/upload/download/backup) |
+| `src/screens/` | one file per screen (`Wiki.tsx`: pages, compile, lint, log · `Jobs.tsx`: background jobs live + history + milestone log · `Knowledge.tsx`: Projects view ranked by last change · `Files.tsx`: Telegram storage list/upload/download/backup · `ContextLab.tsx`: suites, submitted-input preview, approve + run, per-measurement charts, exports) |
 | `src/components/JobsPill.tsx` | top-centre pill on every screen while a background job runs → `/jobs` |
-| `src/graphview/main.ts` | NOT part of the dashboard: the offline `graph.html` viewer for `kbos graphify`, built by `npm run build:graphview` into `app/src/kbos/graphify/viewer.js` (commit the built file) |
+| `src/components/Assistant.tsx` | Home (M46): greeting, the one focus, what waits on you, today's loop, from `/api/memory/today` |
+| `src/components/useMovable.ts` | drag any floating panel (brain HUD, jobs pill, breadcrumb, region card) anywhere; positions saved per browser (`kbos.layout`), "Reset layout" puts them back |
+| `src/graphview/main.ts` | NOT part of the dashboard: the offline `graph.html` viewer for `kbos graphify`, built by `npm run build:graphview` into `app/src/kbos/graphify/viewer.js` (commit the built file); panels are built with the typed `el()` helper, never from HTML text |
 | `src/styles.css` | design tokens (dark/light) + all component styles; responsive at 900px |
 
 ## Invariants

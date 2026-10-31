@@ -11,15 +11,17 @@ a director + worker research crew, an LLM wiki, a live brain dashboard, and eval
 | `quality/` | `tests/` (unit, integration) and `evals/` |
 | `ops/` | `deploy/` (Docker, Cloud Run) and `scripts/` (smoke, ICM check, publish) |
 | `history/` | `milestones/M*/spec.md`; the `status:` frontmatter is the project status |
-| `data/` `KB OS/` | Your private product (database, sources, runs, wiki vault). Gitignored. Never commit |
-| `references-private/` | Third-party code, vendor docs, personal exports. Gitignored, local only. Never import from it |
+| `data/` | Your private product (database, runs, teams, graphs, backups). Gitignored, never commit. Map: `data/CONTEXT.md` |
+| `KB OS/` | Your wiki vault (14k pages). Gitignored. Router: `KB OS/AGENTS.md`; find pages by search, never by listing |
+| `references-private/` `_archive/` | Outside material (code, docs, papers, exports) and retired material. Gitignored, never imported. Each has a CONTEXT.md |
 
 ## Route by intent
 | If you need to | Read | Skip |
 |---|---|---|
 | First time here (human or agent) | `docs/START-HERE.md` | everything else |
 | Orient / pick a task | `CONTEXT.md` | — |
-| Change backend subsystem X | `app/src/kbos/CONTEXT.md` → `app/src/kbos/<x>/CONTEXT.md` | `app/web/`, `docs/references/` |
+| Find something in your second brain | `KB OS/AGENTS.md`, then search (`kbos ask`, MCP `search_knowledge`) | `KB OS/index.md`, `_index/` |
+| Change backend subsystem X | `app/src/kbos/CONTEXT.md` → `app/src/kbos/<x>/CONTEXT.md` | `app/web/`, `docs/references/`, `references-private/` |
 | Change the dashboard | `app/web/CONTEXT.md` | `app/src/kbos/` internals |
 | Change models, personas, tool rules | `factory/config/CONTEXT.md` | code |
 | Connect an AI tool to KBOS | `docs/connect/CONTEXT.md` | code |

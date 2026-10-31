@@ -1,0 +1,13 @@
+id: station-hallways-no-circle
+area: station
+description: Hallways (handoffs) can't loop back, and a valid save becomes your own copy of the team.
+input:
+  type: station
+  team: seo-team
+  rooms:
+    - label: links
+      after: [posts]
+      tools: [kb_search]
+expect:
+  equals: { refused: false, source: yours }
+  contains: ["links: after ['posts'] tools ['kb_search']"]

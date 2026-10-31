@@ -14,7 +14,7 @@ BUILTINS = {
     "printenv", "alias", "type", "command", "builtin", "sleep", "[", "[[", "{", "}", "(", ")", "then:",
     # batch
     "@echo", "rem", "goto", "call", "start", "pushd", "popd", "setlocal", "endlocal", "title", "pause", "cls",
-    "chcp", "exit", "md", "mkdir", "del", "copy", "move", "dir", "type", "ren",
+    "chcp", "md", "mkdir", "del", "copy", "move", "dir", "ren",
     # powershell keywords
     "param", "try", "catch", "finally", "throw", "foreach", "switch", "begin", "process", "end", "elseif",
 }

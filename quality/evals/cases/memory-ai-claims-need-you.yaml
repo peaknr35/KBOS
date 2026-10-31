@@ -1,0 +1,20 @@
+id: memory-ai-claims-need-you
+area: memory
+description: >
+  Two other assistants agree about you, but you never said it: the claim waits for your review instead of becoming an
+  approved fact. Once you say it yourself, it is approved.
+input:
+  type: memory
+  steps:
+    - { remember: "The user prefers dark mode in VS Code and Cursor", kind: preference, source: perplexity, source_id: export-1 }
+    - { remember: "The user turns on dark mode in VS Code, Cursor and the terminal", kind: preference, source: claude, source_id: export-2 }
+    - { build_claims: true }
+expect: { equals: { claims: [needs_review] } }
+variants:
+  - name: you-said-it
+    input:
+      steps:
+        - { remember: "The user prefers dark mode in VS Code and Cursor", kind: preference, source: perplexity, source_id: export-1 }
+        - { remember: "I turn on dark mode in VS Code, Cursor and the terminal", kind: preference }
+        - { build_claims: true }
+    expect: { equals: { claims: [approved] } }

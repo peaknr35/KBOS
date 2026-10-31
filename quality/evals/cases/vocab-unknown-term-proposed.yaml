@@ -1,0 +1,13 @@
+id: vocab-unknown-term-proposed
+area: vocabulary
+description: A name the glossary doesn't cover is proposed with the sentence it came from, and tags nothing until approved.
+input:
+  type: vocab
+  check: proposed
+  terms:
+    - {pref_label: CRM, type: application-component}
+  name: Returns Process
+  title: Returns SOP
+  text: "# Returns SOP\n\nThe Returns Process starts when a customer calls. The Returns Process ends with a refund in the CRM."
+expect:
+  equals: { proposed: true, tagged_before_approval: false, has_why: true }

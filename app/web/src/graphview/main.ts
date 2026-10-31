@@ -189,29 +189,46 @@ function placeLabels() {
 }
 
 // ------------------------------------------------------------------ panels
-const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));
+// Elements are built, never parsed from HTML text: strings only ever become text nodes, so nothing needs escaping.
+type Child = Node | string | number | null | undefined | false;
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string; bg?: string } = {},
+  ...children: Child[]): HTMLElementTagNameMap[K] {
+  const { cls, bg, ...rest } = props;
+  const node = Object.assign(document.createElement(tag), rest);
+  if (cls) node.className = cls;
+  if (bg) node.style.background = bg;
+  for (const c of children) if (c !== null && c !== undefined && c !== false) node.append(typeof c === "number" ? String(c) : c);
+  return node;
+}
+const nodes = (xs: Child[]): (Node | string)[] =>
+  xs.filter((x): x is Node | string | number => x !== null && x !== undefined && x !== false).map((x) => (typeof x === "number" ? String(x) : x));
 function where(i: number) { const n = D.nodes[i]; return n[3] ? `${n[3]}${n[4] ? ":" + n[4] : ""}` : n[0]; }
+const jump = (i: number, ...children: Child[]) => el("a", { onclick: () => select(i, true) }, ...children);
 
 function showDetails(i: number) {
   const box = $("details");
   if (i < 0) { box.hidden = true; return; }
   const n = D.nodes[i];
-  const groups = new Map<string, string[]>();
+  const groups = new Map<string, HTMLLIElement[]>();
   for (const k of nbr[i]) {
     const e = D.edges[k], out = e[0] === i, other = out ? e[1] : e[0];
     const g = `${D.types[e[2]]} ${out ? "→" : "←"}`;
-    const prov = e[3] < 1 ? `<span class="inf">INFERRED ${e[3].toFixed(1)}</span>` : `<span class="ext">EXTRACTED</span>`;
-    (groups.get(g) || groups.set(g, []).get(g)!).push(
-      `<li><a data-i="${other}">${esc(D.nodes[other][1])}</a> ${prov}<div class="ev">${esc(e[4])}</div></li>`);
+    const prov = e[3] < 1 ? el("span", { cls: "inf" }, `INFERRED ${e[3].toFixed(1)}`) : el("span", { cls: "ext" }, "EXTRACTED");
+    (groups.get(g) || groups.set(g, []).get(g)!).push(el("li", {}, jump(other, D.nodes[other][1]), " ", prov, el("div", { cls: "ev" }, e[4])));
   }
   const comm = D.communities.find((c) => c.id === n[5]);
-  box.innerHTML = `<button class="x" id="close">×</button><h2>${esc(n[1])}</h2>
-    <div class="meta"><span class="chip" style="background:${KIND_COLOR[n[2]] || "#cbd5e1"}">${n[2]}</span> ${esc(where(i))}</div>
-    ${n[7] ? `<p>${esc(n[7])}</p>` : ""}${comm ? `<div class="meta">community: ${esc(comm.label)}</div>` : ""}
-    ${[...groups.entries()].map(([g, items]) => `<h3>${g} <small>${items.length}</small></h3><ul>${items.slice(0, 40).join("")}${items.length > 40 ? `<li>… ${items.length - 40} more</li>` : ""}</ul>`).join("")}`;
+  box.replaceChildren(...nodes([
+    el("button", { cls: "x", onclick: () => select(-1), ariaLabel: "Close" }, "×"),
+    el("h2", {}, n[1]),
+    el("div", { cls: "meta" }, el("span", { cls: "chip", bg: KIND_COLOR[n[2]] || "#cbd5e1" }, n[2]), " ", where(i)),
+    n[7] ? el("p", {}, n[7]) : null,
+    comm ? el("div", { cls: "meta" }, `community: ${comm.label}`) : null,
+    ...[...groups.entries()].flatMap(([g, items]) => [
+      el("h3", {}, g, " ", el("small", {}, items.length)),
+      el("ul", {}, ...items.slice(0, 40), items.length > 40 ? el("li", {}, `… ${items.length - 40} more`) : null),
+    ]),
+  ]));
   box.hidden = false;
-  $("close").onclick = () => select(-1);
-  box.querySelectorAll<HTMLAnchorElement>("a[data-i]").forEach((a) => (a.onclick = () => select(+a.dataset.i!, true)));
 }
 
 function select(i: number, fly = false) {
@@ -228,12 +245,12 @@ function select(i: number, fly = false) {
 
 function legend() {
   const used = new Set(D.edges.map((e) => D.types[e[2]]));
-  $("types").innerHTML = D.types.filter((t) => used.has(t)).map((t) =>
-    `<label><input type="checkbox" data-t="${t}" ${typeOn.has(t) ? "checked" : ""}><i style="background:${TYPE_COLOR[t] || "#94a3b8"}"></i>${t}</label>`).join("");
-  $("types").querySelectorAll<HTMLInputElement>("input").forEach((cb) => (cb.onchange = () => {
-    cb.checked ? typeOn.add(cb.dataset.t!) : typeOn.delete(cb.dataset.t!);
-    draw();
-  }));
+  $("types").replaceChildren(...D.types.filter((t) => used.has(t)).map((t) => el("label", {},
+    el("input", { type: "checkbox", checked: typeOn.has(t), onchange: (ev: Event) => {
+      (ev.target as HTMLInputElement).checked ? typeOn.add(t) : typeOn.delete(t);
+      draw();
+    } }),
+    el("i", { bg: TYPE_COLOR[t] || "#94a3b8" }), t)));
 }
 
 $("title").textContent = D.name;
@@ -247,8 +264,7 @@ $<HTMLInputElement>("search").oninput = (ev) => {
   matches = new Set();
   if (q.length >= 2) D.nodes.forEach((n, i) => { if (n[1].toLowerCase().includes(q) || n[3].toLowerCase().includes(q)) matches.add(i); });
   const list = [...matches].sort((a, b) => D.nodes[b][6] - D.nodes[a][6]).slice(0, 12);
-  $("results").innerHTML = list.map((i) => `<a data-i="${i}">${esc(D.nodes[i][1])} <small>${esc(where(i))}</small></a>`).join("");
-  $("results").querySelectorAll<HTMLAnchorElement>("a").forEach((a) => (a.onclick = () => select(+a.dataset.i!, true)));
+  $("results").replaceChildren(...list.map((i) => jump(i, D.nodes[i][1], " ", el("small", {}, where(i)))));
   draw();
 };
 
@@ -273,7 +289,7 @@ renderer.domElement.addEventListener("pointermove", (ev) => {
   const i = pick(ev);
   tip.hidden = i < 0;
   if (i >= 0) {
-    tip.innerHTML = `<b>${esc(D.nodes[i][1])}</b><br>${D.nodes[i][2]} · ${esc(where(i))}`;
+    tip.replaceChildren(el("b", {}, D.nodes[i][1]), el("br"), `${D.nodes[i][2]} · ${where(i)}`);
     tip.style.transform = `translate(${ev.clientX + 14}px, ${ev.clientY + 10}px)`;
   }
   if (i === hover) return;

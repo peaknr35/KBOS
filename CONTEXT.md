@@ -24,8 +24,9 @@ dashboard / CLI / MCP (Claude, Cursor…) / OpenAI-style apps / WhatsApp / Obsid
 | Task | Start at |
 |---|---|
 | Import files, search, cited answers, projects | `app/src/kbos/knowledge/CONTEXT.md` |
-| Memory: remember, recall, today, trust, claims | `app/src/kbos/memory/CONTEXT.md` |
-| Sleep, insights, neuromodulators | `app/src/kbos/neuro/CONTEXT.md` |
+| Memory: remember, recall, today, trust, claims, episodes, feedback | `app/src/kbos/memory/CONTEXT.md` + `factory/workflows/memory-loop/` (the loop, stage by stage) |
+| How KBOS learns, when training is allowed | `docs/concepts/learning.md` |
+| Sleep, insights, neuromodulators | `app/src/kbos/memory/loop/CONTEXT.md` (sleep), `app/src/kbos/neuro/CONTEXT.md` (gauges) |
 | LLM wiki | `app/src/kbos/wiki/CONTEXT.md` |
 | Research runs, crew, turn loop | `app/src/kbos/runtime/CONTEXT.md` + `factory/workflows/deep-research/CONTEXT.md` |
 | Add a model provider | `app/src/kbos/providers/CONTEXT.md` |
@@ -34,6 +35,11 @@ dashboard / CLI / MCP (Claude, Cursor…) / OpenAI-style apps / WhatsApp / Obsid
 | Background jobs, sync | `app/src/kbos/CONTEXT.md` (`jobs.py`), `docs/operations/sync.md` |
 | Telegram file storage | `app/src/kbos/storage_remote/CONTEXT.md` |
 | Agent personas | `factory/config/agents/CONTEXT.md` |
+| Teams (saved swarms), schedules | `app/src/kbos/runtime/CONTEXT.md` (`teams.py`) + `factory/config/teams/CONTEXT.md` |
+| Release a version, update an install | `CHANGELOG.md` + `VERSION` (bump both), `docs/operations/updating.md`, `UPDATE-WITH-AI.md` |
+| Phone access, alerts on Telegram | `docs/connect/phone.md`, `app/src/kbos/api/remote.py`, `app/src/kbos/notify/CONTEXT.md` |
+| NotebookLM connector, Station view | `app/src/kbos/connectors/CONTEXT.md` (`notebooklm.py`), `docs/connect/notebooklm.md`, `app/src/kbos/runtime/CONTEXT.md` (`teams.py`) |
+| Quality loop, saved lessons, daily log | `app/src/kbos/runtime/CONTEXT.md` (`loop.py`), `app/src/kbos/memory/procedural/CONTEXT.md`, `app/src/kbos/memory/reports/CONTEXT.md` |
 | Dashboard screen | `app/web/CONTEXT.md` |
 | Tests and evals | `quality/CONTEXT.md` |
 | Deploy, scripts | `ops/CONTEXT.md` |

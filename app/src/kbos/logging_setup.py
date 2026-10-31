@@ -1,7 +1,11 @@
-"""Logging with secret redaction. Every handler gets RedactingFilter, so keys never reach logs."""
+"""Logging with secret redaction. Every handler gets RedactingFilter, so keys never reach logs.
+
+Besides stdout, the server writes data/logs/kbos.log ([observability] log_file): JSON lines, rotated at 10 MB × 5,
+each with the request id, so one wrong answer can be traced through its log lines, model calls and tool calls."""
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 
@@ -33,7 +37,41 @@ class RedactingFilter(logging.Filter):
         clean = redact(msg)
         if clean != msg:
             record.msg, record.args = clean, ()
+        from .observability import current_request_id
+        record.request_id = current_request_id()
         return True
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        out = {"at": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"), "level": record.levelname, "logger": record.name,
+               "msg": record.getMessage(), "request_id": getattr(record, "request_id", "")}
+        if record.exc_info:
+            out["error"] = redact(self.formatException(record.exc_info))
+        return json.dumps(out, ensure_ascii=False)
+
+
+def add_log_file(path) -> logging.Handler:
+    """Rotating JSON log file (10 MB × 5), redacted like stdout. One per process: a new path replaces the old one."""
+    from logging.handlers import RotatingFileHandler
+    from pathlib import Path
+    root = logging.getLogger()
+    path = Path(path)
+    for h in list(root.handlers):
+        if getattr(h, "_kbos_file", False):
+            if Path(h.baseFilename) == path.resolve():
+                return h
+            root.removeHandler(h)
+            h.close()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(path, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8", delay=True)
+    handler.setFormatter(JsonFormatter())
+    handler.addFilter(RedactingFilter())
+    handler.setLevel(logging.INFO)
+    handler._kbos_file = True  # type: ignore[attr-defined]
+    root.addHandler(handler)
+    logging.getLogger("kbos").setLevel(logging.INFO)   # KBOS info lines reach the file; the console keeps its own level
+    return handler
 
 
 def setup_logging(level: str = "INFO") -> None:
@@ -43,6 +81,7 @@ def setup_logging(level: str = "INFO") -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     handler.addFilter(RedactingFilter())
+    handler.setLevel(level)
     root.addHandler(handler)
     root.setLevel(level)
     # httpx logs full URLs; some providers put keys in query strings (Gemini native). Keep it quiet.

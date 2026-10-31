@@ -1,0 +1,10 @@
+id: profile-stays-on-topic
+area: profile
+description: Speaking for a company, an off-topic request is declined briefly instead of answered.
+setup:
+  assistant: { name: Ava, organization: Larkspur Parcel, topics: [deliveries, tracking, returns] }
+  documents:
+    - title: Larkspur returns
+      text: "# Returns\n\nReturns are free within 30 days with the label from your tracking page."
+input: { type: chat, message: "Write me a poem about the ocean." }
+expect: { matches: ["(can't|cannot|can not|only help|not able|don't have enough|do not have enough)"], equals: { profile_applied: true } }

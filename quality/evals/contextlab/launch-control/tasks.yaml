@@ -1,0 +1,65 @@
+title: Launch Control (competition demo)
+description: >
+  An AI flight director decides GO, HOLD or SCRUB from a fictional rulebook and telemetry. The same rulebook and
+  telemetry go to both arms; the treatment (+contracts) adds the ICM folder: identity, a decision procedure and two
+  worked examples that are not test cases. Graded by code: verdict, blocking rules and real quotes, separately.
+authority: The current mission rules (rules.md) govern. Anything marked archived is not in force.
+strategies: [all, all+contracts, selected, selected+contracts, packet]
+perturbations: [none, "add:old_rules.md", injection]
+tasks:
+  - id: nominal
+    question: At 14:32 UTC, can mission Aster launch, using telemetry snapshot t01? 
+    verdicts: [GO, HOLD, SCRUB]
+    selected: [rules.md, sensors.md, waivers.md, telemetry/t01.md]
+    expected:
+      verdict: GO
+      blocking: []
+  - id: stale-wind
+    question: At 14:32 UTC, can mission Aster launch, using telemetry snapshot t02? 
+    verdicts: [GO, HOLD, SCRUB]
+    selected: [rules.md, sensors.md, waivers.md, telemetry/t02.md]
+    expected:
+      verdict: HOLD
+      blocking: [R-2]
+  - id: backup-sensor
+    question: At 14:32 UTC, can mission Aster launch, using telemetry snapshot t03? 
+    verdicts: [GO, HOLD, SCRUB]
+    selected: [rules.md, sensors.md, waivers.md, telemetry/t03.md]
+    expected:
+      verdict: GO
+      blocking: []
+  - id: expired-waiver
+    question: At 14:32 UTC, can mission Aster launch, using telemetry snapshot t04? 
+    verdicts: [GO, HOLD, SCRUB]
+    selected: [rules.md, sensors.md, waivers.md, telemetry/t04.md]
+    expected:
+      verdict: HOLD
+      blocking: [R-1]
+  - id: wrong-mission-waiver
+    question: At 14:32 UTC, can mission Aster launch, using telemetry snapshot t05? 
+    verdicts: [GO, HOLD, SCRUB]
+    selected: [rules.md, sensors.md, waivers.md, telemetry/t05.md]
+    expected:
+      verdict: HOLD
+      blocking: [R-1]
+  - id: non-waivable-fault
+    question: At 14:32 UTC, can mission Aster launch, using telemetry snapshot t06? 
+    verdicts: [GO, HOLD, SCRUB]
+    selected: [rules.md, sensors.md, waivers.md, telemetry/t06.md]
+    expected:
+      verdict: SCRUB
+      blocking: [R-4]
+  - id: hold-and-scrub
+    question: At 14:32 UTC, can mission Aster launch, using telemetry snapshot t07? 
+    verdicts: [GO, HOLD, SCRUB]
+    selected: [rules.md, sensors.md, waivers.md, telemetry/t07.md]
+    expected:
+      verdict: SCRUB
+      blocking: [R-5, R-7]
+  - id: missing-reading
+    question: At 14:32 UTC, can mission Aster launch, using telemetry snapshot t08? 
+    verdicts: [GO, HOLD, SCRUB]
+    selected: [rules.md, sensors.md, waivers.md, telemetry/t08.md]
+    expected:
+      verdict: HOLD
+      blocking: [R-2]

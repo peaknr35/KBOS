@@ -19,6 +19,7 @@ tools:
   sheet_read:       { requires_approval: false, network: false }
   sheet_write:      { requires_approval: false, network: false }
   sqlite_query:     { requires_approval: false, network: false }
+  write_output:     { requires_approval: false, network: false }   # a deliverable file, only inside the run's files/
   # alphaXiv papers (tools/alphaxiv.py, ALPHAXIV_API_KEY): reads are free to call; saving changes your alphaXiv library
   paper_search:      { requires_approval: false, network: true }
   paper_read:        { requires_approval: false, network: true }

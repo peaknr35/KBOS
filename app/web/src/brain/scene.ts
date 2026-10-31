@@ -59,7 +59,12 @@ export interface SceneOptions {
   /** A lit neuron was clicked: it is neuron `n` of the `of` lit neurons in `region` (the server maps it to the item). */
   onNeuronClick?: (region: RegionId, n: number, of: number) => void;
   onFiring?: (levels: Partial<Record<RegionId, number>>) => void;
+  /** A child brain's dot was clicked (M40): enter that folder's brain. */
+  onSeedClick?: (id: string) => void;
 }
+
+/** A child brain shown as a dot inside this one (M40): a subfolder, sized by how much it holds. */
+export interface Seed { id: string; label: string; total: number; active_at?: string | null }
 
 export class BrainScene {
   private renderer: THREE.WebGLRenderer;
@@ -102,6 +107,17 @@ export class BrainScene {
   private focusTarget: THREE.Vector3 | null = null;
   private focusId: RegionId | null = null;          // the region the user focused (its label stays visible)
   linkStats = { drawn: 0, total: 0 };                 // wiki links drawn vs in the graph (big wikis are sampled)
+  // child brains (M40): one dot per subfolder, on the cortex, sized by its size, pulsing only on its own events
+  private seeds?: THREE.Points;
+  private seedList: Seed[] = [];
+  private seedBase = new Float32Array(0);
+  private seedLevel = new Float32Array(0);
+  private hoverSeed = -1;
+  private nerveLines?: THREE.LineSegments;
+  private viewDist = Math.hypot(2.4, 0.9, 2.6);      // camera distance for this brain's size (farther = a smaller brain)
+  private growUntil = 0;                             // a new brain is growing in (the camera eases to viewDist)
+  private diveTo: THREE.Vector3 | null = null;       // the camera is diving into a dot
+  private diveUntil = 0;
 
   constructor(private container: HTMLElement, private labelLayer: HTMLElement, private opts: SceneOptions = {}) {
     const low = !!opts.lowPower;
@@ -126,7 +142,8 @@ export class BrainScene {
     if (!low) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.55, 0.12));
+      const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0.15 : 0.35;   // a soft glow, not a light show
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), calm, 0.45, 0.2));
     }
 
     this.ro = new ResizeObserver(() => this.resize());
@@ -273,11 +290,13 @@ export class BrainScene {
       const el = document.createElement("div");
       el.className = "region-label";
       el.style.setProperty("--c", r.color);
-      el.innerHTML = `<b>${r.role}</b><small></small>`;
+      const name = document.createElement("b");                // built as nodes, never parsed as HTML
+      name.textContent = r.role;
+      const count = document.createElement("small");
+      el.append(name, count);
       const pct = document.createElement("span");
       pct.textContent = "0%";
-      el.querySelector("b")!.appendChild(pct);
-      const count = el.querySelector("small") as HTMLElement;
+      name.appendChild(pct);
       el.addEventListener("click", () => this.opts.onRegionClick?.(r.id));
       this.labelLayer.appendChild(el);
       this.labels.set(r.id, { el, pct, count });
@@ -295,6 +314,8 @@ export class BrainScene {
       for (let i = 0; i < n(a.tokensOut); i++) this.spawn("brainstem", a.region, TOKEN_OUT_COLOR, 0.5 + i * 0.04);
     } else if (a.kind === "pulse") { this.pulseT = 1; for (let i = 0; i < IDS.length; i++) this.level[i] = Math.min(1, this.level[i] + 0.45); }
     else if (a.kind === "alert") this.alert[IDX[a.region]] = 1;
+    else if (a.kind === "seed") this.pulseSeed(a.id);
+    else if (a.kind === "nerve") this.nerveSignal(a.a, a.b);
   }
 
   /** Real item counts per region. One lit neuron = one item (or N items once a region is full); the rest is anatomy. */
@@ -308,6 +329,122 @@ export class BrainScene {
       idx.forEach((n, k) => (this.nReal[n] = k < lit ? 1 : 0));
     }
     this.buildLinks();
+  }
+
+  /** The child brains of the brain on screen (M40). Each sits on a cortex neuron chosen from its id (stable across
+   *  visits), sized by √(its size / the largest child's), so a bigger folder is a bigger dot. */
+  setSeeds(list: Seed[], low = false) {
+    if (this.seeds) {
+      this.scene.remove(this.seeds);
+      this.seeds.geometry.dispose();
+      (this.seeds.material as THREE.Material).dispose();
+      this.seeds = undefined;
+    }
+    this.setNerves([]);                              // the old brain's nerves go with its dots
+    this.seedList = list.slice(0, low ? 24 : 60);
+    this.hoverSeed = -1;
+    const n = this.seedList.length;
+    this.seedBase = new Float32Array(n);
+    this.seedLevel = new Float32Array(n);
+    if (!n) return;
+    const pos = this.neurons.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const homes = [...this.byRegion[IDX.temporal], ...CEREBRAL.filter((r) => r !== "temporal").flatMap((r) => this.byRegion[IDX[r]])];
+    const max = Math.max(1, ...this.seedList.map((s) => s.total));
+    const p: number[] = [];
+    const used = new Set<number>();
+    this.seedList.forEach((s, i) => {
+      let h = 0;
+      for (const ch of s.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      let k = h % homes.length;
+      while (used.has(k)) k = (k + 7) % homes.length;   // never two dots on one neuron
+      used.add(k);
+      const at = homes[k];
+      p.push(pos.getX(at) * 1.04, pos.getY(at) * 1.04, pos.getZ(at) * 1.04);   // just above the cortex
+      this.seedBase[i] = 10 + 26 * Math.sqrt(s.total / max);
+      this.seedLevel[i] = s.active_at ? 0.6 : 0;
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute("size", new THREE.BufferAttribute(new Float32Array(n), 1));
+    this.seeds = new THREE.Points(g, glowMaterial((this.neurons.material as THREE.ShaderMaterial).uniforms.uScale.value));
+    this.seeds.renderOrder = 2;
+    this.scene.add(this.seeds);
+  }
+
+  /** Nerves between child brains (M41): a line per real connection (shared terms, wiki pages compiled from both),
+   *  brighter for stronger ones. */
+  setNerves(edges: { a: string; b: string; weight: number }[]) {
+    if (this.nerveLines) {
+      this.scene.remove(this.nerveLines);
+      this.nerveLines.geometry.dispose();
+      (this.nerveLines.material as THREE.Material).dispose();
+      this.nerveLines = undefined;
+    }
+    if (!this.seeds || !edges.length) return;
+    const pos = this.seeds.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const at = (id: string) => this.seedList.findIndex((s) => s.id === id);
+    const pts: THREE.Vector3[] = [];
+    for (const e of edges) {
+      const i = at(e.a), j = at(e.b);
+      if (i < 0 || j < 0) continue;
+      const a = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)), b = new THREE.Vector3(pos.getX(j), pos.getY(j), pos.getZ(j));
+      const c = new THREE.QuadraticBezierCurve3(a, this.curve(a, b), b).getPoints(16);
+      for (let k = 0; k < c.length - 1; k++) pts.push(c[k], c[k + 1]);
+    }
+    if (!pts.length) return;
+    const max = Math.max(...edges.map((e) => e.weight), 1);
+    const m = new THREE.LineBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.12 + 0.18 * Math.min(1, edges[0].weight / max),
+                                            blending: THREE.AdditiveBlending, depthWrite: false });
+    this.nerveLines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), m);
+    this.scene.add(this.nerveLines);
+  }
+
+  /** One piece of work touched two child brains (an answer citing both): a signal runs along their nerve. */
+  nerveSignal(a: string, b: string) {
+    if (!this.seeds) return;
+    const pos = this.seeds.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const find = (id: string) => this.seedList.findIndex((s) => id === s.id || id.startsWith(s.id + "/"));
+    const i = find(a), j = find(b);
+    if (i < 0 || j < 0 || i === j) return;
+    for (let k = 0; k < 4; k++) {
+      const sig = this.signals.find((s) => !s.active);
+      if (!sig) return;
+      sig.active = true;
+      sig.a.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+      sig.b.set(pos.getX(j), pos.getY(j), pos.getZ(j));
+      sig.m.copy(this.curve(sig.a, sig.b));
+      sig.t = -k * 0.06;
+      sig.speed = 0.8;
+      sig.color.set("#e0f2fe").multiplyScalar(1.6);
+    }
+    this.seedLevel[i] = Math.max(this.seedLevel[i], 0.8);
+    this.seedLevel[j] = Math.max(this.seedLevel[j], 0.8);
+  }
+
+  /** A child brain did something (an event in its scope): its dot pulses. */
+  pulseSeed(id: string) {
+    const i = this.seedList.findIndex((s) => id === s.id || id.startsWith(s.id + "/"));
+    if (i >= 0) this.seedLevel[i] = 1;
+  }
+
+  /** This brain's size relative to the whole brain (its folder's share): a smaller folder is seen from farther away,
+   *  so it looks like the smaller brain it is. Picking and labels stay exact (it's only the camera). */
+  setBrainScale(s: number) {
+    const k = Math.max(0.5, Math.min(1, s));
+    this.viewDist = Math.hypot(2.4, 0.9, 2.6) / k;
+    this.controls.maxDistance = Math.max(7, this.viewDist + 1.5);
+    this.growUntil = performance.now() + 900;
+  }
+
+  /** A new brain on screen: it grows out of the dot it was entered from (the camera starts far and eases in). */
+  grow() {
+    this.diveTo = null;
+    this.controls.target.set(0, 0.05, -0.05);
+    this.camera.position.set(2.4, 0.9, 2.6).setLength(this.viewDist * 3.2);
+    this.focusTarget = null;
+    this.selectedNeuron = -1;
+    this.growUntil = performance.now() + 1100;
   }
 
   /** Wiki links between Knowledge items (indices in the Knowledge region's item order; wiki pages come first). */
@@ -410,6 +547,27 @@ export class BrainScene {
     sig.color.set(color || REGION[to].color).multiplyScalar(1.6);
   }
 
+  /** The child brain's dot under the pointer (within its drawn radius), or -1. Dots win over neurons. */
+  private pickSeed(clientX: number, clientY: number): number {
+    if (!this.seeds) return -1;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const mx = clientX - rect.left, my = clientY - rect.top;
+    const pos = this.seeds.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const scale = (this.seeds.material as THREE.ShaderMaterial).uniforms.uScale.value / this.renderer.getPixelRatio();
+    const v = new THREE.Vector3(), mv = new THREE.Vector3();
+    let best = -1, bestD = Infinity;
+    for (let i = 0; i < this.seedList.length; i++) {
+      v.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+      mv.copy(v).applyMatrix4(this.camera.matrixWorldInverse);
+      v.project(this.camera);
+      if (v.z > 1) continue;
+      const radius = Math.max(9, (this.seedBase[i] * scale / -mv.z) * 0.45);
+      const d = Math.hypot(((v.x + 1) / 2) * rect.width - mx, ((1 - v.y) / 2) * rect.height - my);
+      if (d < radius && d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
   /** The lit neuron under the pointer (screen distance <= 9px), as region + rank among that region's lit neurons. */
   private pick(clientX: number, clientY: number): { region: RegionId; n: number; of: number; idx: number } | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -435,6 +593,17 @@ export class BrainScene {
     const now = performance.now();
     if (e.buttons || now - this.hoverT < 70) return;
     this.hoverT = now;
+    this.hoverSeed = this.pickSeed(e.clientX, e.clientY);
+    if (this.hoverSeed >= 0) {
+      const s = this.seedList[this.hoverSeed], rect = this.renderer.domElement.getBoundingClientRect();
+      this.hoverNeuron = -1;
+      this.renderer.domElement.style.cursor = "zoom-in";
+      this.tip.textContent = `🧠 ${s.label} — a brain of ${s.total.toLocaleString()} item${s.total === 1 ? "" : "s"}. Click to go inside`;
+      this.tip.style.transform = `translate(${e.clientX - rect.left + 14}px, ${e.clientY - rect.top + 10}px)`;
+      this.tip.style.setProperty("--c", "#e0f2fe");
+      this.tip.classList.add("on");
+      return;
+    }
     const hit = this.pick(e.clientX, e.clientY);
     this.hoverNeuron = hit ? hit.idx : -1;
     this.renderer.domElement.style.cursor = hit ? "pointer" : "";
@@ -451,6 +620,18 @@ export class BrainScene {
 
   private onClick = (e: MouseEvent) => {
     if (Math.hypot(e.clientX - this.downAt[0], e.clientY - this.downAt[1]) > 5) return; // that was a drag (rotate)
+    const si = this.pickSeed(e.clientX, e.clientY);
+    if (si >= 0) {                                   // dive into that dot; the new brain grows out of it (grow())
+      const pos = this.seeds!.geometry.getAttribute("position") as THREE.BufferAttribute;
+      this.diveTo = new THREE.Vector3(pos.getX(si), pos.getY(si), pos.getZ(si));
+      this.diveUntil = performance.now() + 650;
+      this.focusTarget = this.diveTo.clone();
+      this.resumeRotateAt = performance.now() + 4000;
+      this.tip.classList.remove("on");
+      const id = this.seedList[si].id;
+      setTimeout(() => this.opts.onSeedClick?.(id), 520);
+      return;
+    }
     const hit = this.pick(e.clientX, e.clientY);
     if (hit) {
       this.selectedNeuron = hit.idx;
@@ -478,7 +659,7 @@ export class BrainScene {
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
     const scale = h * this.renderer.getPixelRatio() * 0.012;
-    for (const p of [this.neurons, this.glows, this.sigPoints]) (p.material as THREE.ShaderMaterial).uniforms.uScale.value = scale;
+    for (const p of [this.neurons, this.glows, this.sigPoints, ...(this.seeds ? [this.seeds] : [])]) (p.material as THREE.ShaderMaterial).uniforms.uScale.value = scale;
   }
 
   private loop = () => {
@@ -497,6 +678,13 @@ export class BrainScene {
     this.updateNeurons(dt);
     this.updateGlows(time);
     this.updateSignals(dt);
+    this.updateSeeds(dt);
+    if (this.diveTo && now < this.diveUntil) this.camera.position.lerp(this.diveTo, Math.min(1, dt * 5));
+    else if (now < this.growUntil) {                 // ease to this brain's size; afterwards zooming is all yours
+      const off = this.camera.position.clone().sub(this.controls.target);
+      off.setLength(off.length() + (this.viewDist - off.length()) * Math.min(1, dt * 5));
+      this.camera.position.copy(this.controls.target).add(off);
+    }
 
     if (this.focusTarget) {
       this.controls.target.lerp(this.focusTarget, 0.06);
@@ -507,6 +695,23 @@ export class BrainScene {
     this.composer ? this.composer.render() : this.renderer.render(this.scene, this.camera);
     this.updateLabels(now);
   };
+
+  private updateSeeds(dt: number) {
+    if (!this.seeds) return;
+    const col = this.seeds.geometry.getAttribute("color") as THREE.BufferAttribute;
+    const size = this.seeds.geometry.getAttribute("size") as THREE.BufferAttribute;
+    const c = col.array as Float32Array, s = size.array as Float32Array;
+    const decay = Math.exp(-dt / 1.6);
+    for (let i = 0; i < this.seedList.length; i++) {
+      this.seedLevel[i] *= decay;                    // a dot rests when its brain does: no motion without an event
+      const L = this.seedLevel[i], hov = i === this.hoverSeed ? 0.6 : 0;
+      const b = 0.55 + L * 1.3 + hov;
+      c[i * 3] = 0.75 * b; c[i * 3 + 1] = 0.92 * b; c[i * 3 + 2] = 1.0 * b;
+      s[i] = this.seedBase[i] * (1 + 0.35 * L + 0.25 * hov);
+    }
+    col.needsUpdate = true;
+    size.needsUpdate = true;
+  }
 
   private updateNeurons(dt: number) {
     const col = this.neurons.geometry.getAttribute("color") as THREE.BufferAttribute;

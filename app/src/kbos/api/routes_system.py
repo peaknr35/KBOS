@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 
 from .. import __version__
 from ..providers import list_providers
@@ -29,6 +30,35 @@ def readyz(request: Request) -> dict:
         except Exception:  # noqa: BLE001 - report, don't crash
             checks["database"] = False
     return {"ok": all(checks.values()), "mode": svc.settings.server.mode, "checks": checks}
+
+
+@router.get("/metrics", include_in_schema=False)
+def metrics(request: Request, minutes: int = 60, _: Caller = Depends(caller)):
+    """Prometheus text format for the last hour: requests, errors, latency, model calls/tokens/cost, queue, cache,
+    router, sleep. Owner token only (a board token gets 401)."""
+    from fastapi.responses import PlainTextResponse
+    from ..observability import metrics as compute
+    svc = request.app.state.services
+    if svc.settings.public:
+        raise HTTPException(404, "not available in public mode")
+    return PlainTextResponse(compute(svc.db.conn, max(1, min(minutes, 24 * 60))), media_type="text/plain; version=0.0.4")
+
+
+class LinkIn(BaseModel):
+    path: str
+
+
+@router.post("/api/link")
+def link(body: LinkIn, request: Request, _: Caller = Depends(caller)) -> dict:
+    """A link the browser can open by itself (an HTML report in an iframe, a download) without the API token in the
+    URL: valid for that one path, once, for 10 minutes. No token configured (localhost) = the plain path."""
+    from ..config import secret
+    from .auth import sign_link
+    path = body.path.strip()
+    if not path.startswith("/api/") or path.startswith("/api/link") or ".." in path:
+        raise HTTPException(400, "only /api/ paths can be linked")
+    token = secret(request.app.state.services.settings.server.api_token_env)
+    return {"url": sign_link(token, path) if token else path}
 
 
 @router.get("/api/config")

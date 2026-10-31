@@ -56,7 +56,8 @@ Step-by-step pages: [docs/connect/](docs/connect/CONTEXT.md).
 |---|---|
 | [docs/START-HERE.md](docs/START-HERE.md) | what KBOS is and the 5-minute path |
 | [docs/concepts/](docs/concepts/CONTEXT.md) | knowledge, memory, trust and claims, the brain, the wiki, research |
-| [docs/operations/](docs/operations/CONTEXT.md) | sync, backups, troubleshooting |
+| [docs/operations/](docs/operations/CONTEXT.md) | sync, backups, troubleshooting, [updating](docs/operations/updating.md) (`kbos update --check`) |
+| [CHANGELOG.md](CHANGELOG.md) | what's new in each version |
 | [CLAUDE.md](CLAUDE.md) | the map for developers and coding agents |
 
 ## How the repo is organised

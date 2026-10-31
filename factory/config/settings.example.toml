@@ -9,6 +9,8 @@ port = 8787
 api_token_env = "KBOS_API_TOKEN"   # required unless host is 127.0.0.1 and the var is empty
 cors_origins = ["http://localhost:5173"]
 allowed_hosts = []           # localhost always works; add a tunnel domain you open the dashboard on, e.g. ["kbos.example.com"]
+rate_per_min = 240           # per caller (token or IP); 429 with Retry-After beyond it; 0 = off
+heavy_per_min = 20           # chat / research / ask / grade / import per caller per minute
 
 [privacy]
 # What leaves your machine: docs/security.md. One line each way:
@@ -16,6 +18,8 @@ allowed_hosts = []           # localhost always works; add a tunnel domain you o
 #   hybrid = your question + the passages and memories it needs go to your chosen model and to the judge (TypeSafe)
 #   cloud  = as hybrid, and cloud models may be the default for background work too
 level = "hybrid"             # local | hybrid | cloud
+mask_pii = "off"             # cloud (or all: local models too) = emails, phones, IBANs, card and ID numbers become placeholders before a cloud model
+                             # (restored in the answer you see); recommended when KBOS works with other people's data
 
 [paths]
 data_dir = "data"            # kbos.sqlite, sources/, runs/, artifacts/
@@ -27,6 +31,12 @@ default = "anthropic"        # provider used when a request doesn't pick one
 # Hosted: "openai/text-embedding-3-small" (≈$0.02 per million tokens). Then run `kbos embed` once (shows the cost first).
 embedding = ""
 embedding_dim = 256
+# Router: easy questions (strong evidence, short, no "why/compare/plan") go to a cheap model, the rest to `default`.
+cheap = ""                   # e.g. "anthropic/claude-haiku-5-5"; "" = always the default
+router = "auto"              # auto | off
+# Fallback: a provider out of quota, missing a model, down or refusing its key hands the work to the next one
+# (runs and chat; never when you picked the provider yourself). "auto" = default first, then every other configured one.
+fallback = "auto"            # or a list, e.g. ["anthropic", "openai", "ollama"]
 
 # Model ids change often — check each vendor's model list and edit here. No code change needed.
 [providers.anthropic]
@@ -36,6 +46,8 @@ api_key_env = "ANTHROPIC_API_KEY"
 model = "claude-sonnet-5-5"
 models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
 # [input, output] USD per million tokens (from https://platform.claude.com/docs/en/about-claude/pricing). Add for other providers if you want cost tracking.
+# Optional 3rd and 4th values: the cached-input and cache-write prices from the same page. Without them, cached tokens
+# are counted at the normal input price and "saved by cache" stays at $0 (KBOS never assumes a discount).
 prices = { "claude-opus-5-5" = [4.0, 20.0], "claude-sonnet-5-5" = [2.0, 10.0], "claude-haiku-5-5" = [0.10, 0.50] }
 
 [providers.openai]
@@ -113,6 +125,7 @@ max_budget_usd = 0.0             # 0 = no per-task cap
 [memory]
 auto_accept = true                # KBOS saves what its policy judges worth keeping; false = you approve each one
 recall_budget_tokens = 600
+recall_min_coverage = 0.34       # a keyword match must share a third of the request's key terms; none do → memory abstains
 
 [knowledge]
 chunk_chars = 1200
@@ -144,6 +157,12 @@ brave_key_env = "BRAVE_API_KEY"
 [sandbox]
 url = "http://localhost:8790"     # compose: http://sandbox:8790
 timeout_seconds = 20
+gateway_url = ""                  # code mode (M51): how agent scripts in the sandbox reach KBOS (compose: http://api:8787)
+
+[small_models]
+# Narrow decisions on a small local model (M52), set by `kbos lab promote intent` only after it beat the rules on your
+# own labelled decisions; `kbos lab demote` clears it. "" = the rules.
+intent = ""
 
 [calendar]
 ics_feeds = []                    # read-only iCal URLs to show in Today
@@ -173,6 +192,23 @@ model = ""                       # e.g. "claude-haiku-5-5"; "" = the provider's 
 source_budget_tokens = 6000
 max_pages_per_ingest = 8
 max_tokens = 16000
+
+[cache]
+answers_ttl_s = 900          # the same question again within 15 min (and nothing changed in your notes or memory) = instant, $0
+preload_fts = false          # true: read the whole full-text index into memory at start (first questions fast; GBs of RAM)
+
+[assistant]
+# Who the assistant is when it speaks for an organisation (a company pilot). Leave empty for KBOS as itself.
+name = ""                    # e.g. "Nova"
+organization = ""            # e.g. "Example Parcel Co."
+voice = ""                   # e.g. "Warm, brief, plain words. No jargon."
+topics = []                  # stay on these, e.g. ["deliveries", "refunds", "drivers"]
+never_recommend = []         # competitors; an answer that names one is flagged (Evals: profile-*)
+extra_rules = []
+
+[observability]
+log_file = true              # data/logs/kbos.log (rotating JSON lines, redacted)
+keep_prompts_days = 0        # > 0: keep the exact prompt of each answer/run step (data/prompts/) to debug a wrong answer
 
 [budget]
 # A daily cap on background model use: research runs, board cards, the wiki build and sleep's synthesis. Counted from
@@ -213,6 +249,93 @@ max_output = 8000
 default_agent = "researcher"   # persona for agent-ready cards with no agent assigned
 agents_may_dispatch = false    # true: a follow-up an agent adds (board_add) goes straight to Next instead of Inbox
 budget_tokens = 0              # per-card run budget; 0 = [runtime] default_budget_tokens
+auto_draft = true              # a card moved to Next without questions, constraints or Done when: KBOS drafts them
+                               # (cheap model + your notes), says what it assumed, and starts; false = it waits for you
+
+[council]
+# The council (kbos council, the Council screen): seats argue a decision over 3 rounds; the Chair scores the verdict.
+# Seats: factory/config/council/seats/; your default board and private named lenses: data/council/.
+budget_tokens = 250000         # a full council: 5-7 seats x 3 rounds
+quick_budget_tokens = 100000   # --quick: 4 seats x 2 rounds
+
+[teams]
+# Saved teams (kbos team, the Agents screen): factory/config/teams/ + yours in data/teams/.
+max_workers = 8                # the largest crew a team may run (one-off runs keep [runtime] max_workers)
+schedules = true               # false = scheduled teams never fire (kbos team schedule … keeps them saved)
+
+[loop]
+# The KBOS Loop (kbos loop, the Loop screen): a builder drafts, a DIFFERENT model judges it /100, repeat until it passes.
+builder = "cheap"              # cheap ([models] cheap) | default | provider/model
+judge = "default"              # never the same model as the builder
+pass_score = 85
+max_rounds = 4
+budget_tokens = 150000
+
+[notebooklm]
+# NotebookLM as a connector (kbos connect notebooklm; docs/connect/notebooklm.md). You install notebooklm-mcp-cli and
+# run `nlm login` yourself. Unofficial API, personal accounts; NotebookLM caps chat and Studio use.
+max_sources = 200              # source reads per sync, across all notebooks
+pace_s = 0.5                   # pause between source reads
+studio_timeout_s = 900         # how long `kbos notebook studio` waits for an item
+studio_poll_s = 10
+
+[lab]
+# The adapter lab (kbos lab; docs/concepts/learning.md): the last rung, only for a behaviour memory and lessons
+# haven't fixed, on a LOCAL model. Nothing trains or ships on its own; you install the training environment.
+min_episodes = 200                # answers with 👍 / 👎 before a dataset is worth building
+min_failures = 20                 # reasoning / evidence-use failures in window_days that lessons haven't fixed
+window_days = 60
+base_model = "Qwen/Qwen2.5-3B-Instruct"   # fits a 6 GB GPU with QLoRA
+ollama_base = "qwen2.5:3b"
+train_python = ""                 # python of your training env (Unsloth), e.g. "C:/train/.venv/Scripts/python.exe"
+max_hours = 3.0
+
+[lessons]
+# Saved lessons (kbos lesson, Today): your corrections become standing rules for the agents they apply to.
+enabled = true
+max_in_prompt = 12
+max_chars = 1500
+propose_after = 3              # the same issue in this many runs → KBOS proposes a lesson (used only once you approve)
+
+[brains]
+# A brain of brains (docs/concepts/brain-of-brains.md): every folder is a brain built like the big one.
+reflect = false                # background thinking: each interval the busiest brain writes one "thought" (local model only)
+reflect_every_min = 60
+daily_cap = 12                 # thoughts per day at most
+provider = ""                  # a local provider (ollama); "" = the default model if it's local. Never a cloud model
+
+[vocabulary]
+# Your business vocabulary (kbos vocab, Today): official terms with synonyms, per scope (docs/concepts/vocabulary.md).
+enabled = true
+tag_on_import = true           # tag each imported document with the active terms it names (code only, no model)
+propose_terms = true           # recurring names no term covers wait in Today's review (only in scopes with a glossary)
+max_proposals_per_doc = 5
+infer_budget_tokens = 700      # kbos vocab tag --infer: the glossary part the model sees, never all of it
+search_synonyms = true         # a question that uses a synonym also searches with the official name
+
+[daily_log]
+# The Agent Daily Log: one note per day in your vault's daily/ folder, built from what happened (no model call).
+enabled = true
+at = "23:30"
+
+[remote]
+# Pocket Mission Control (docs/connect/phone.md). `kbos remote tailscale` fills these in; off until then.
+trust_tailnet = false
+tailnet_host = ""
+owner_login = ""
+port = 8789                    # the phone door, 127.0.0.1 only (tailscale serve points here)
+
+[notify]
+# Phone alerts + replies through your Telegram bot (TELEGRAM_BOT_TOKEN + TELEGRAM_CHANNEL_ID in .env).
+telegram = "auto"              # auto | on | off
+chat = ""                      # "" = TELEGRAM_CHANNEL_ID
+quiet = ""                     # e.g. "23:00-07:00"
+finished = true                # also tell me when a team, loop or run finishes
+
+[updates]
+# kbos update (docs/operations/updating.md). check = look for a newer version at most once a day (off: nothing leaves).
+check = false
+source = ""                    # "" = this repo's git remote; or a folder / .zip of a newer KBOS
 
 [sleep]
 # Sleep consolidation: when KBOS has been idle for idle_minutes (at most every interval_minutes, and only when memories

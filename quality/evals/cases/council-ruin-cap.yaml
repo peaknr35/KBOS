@@ -1,0 +1,12 @@
+id: council-ruin-cap
+area: council
+description: One seat that sees a likely ruin risk caps an otherwise strong council at RESHAPE (one seat at ruin outweighs the rest).
+input:
+  type: council_score
+  options: ["Sign the 3-year lease", "Keep renting month to month", "Don't do it (keep doing what you do now)"]
+  weights: { strategy: 3, offer: 2, money: 2 }
+  cards:
+    strategy: { scores: [9, 5, 2], ruin_risk: none, door: one-way, confidence: 4, pillar_score: 8 }
+    offer: { scores: [8, 5, 2], ruin_risk: none, door: one-way, confidence: 4, pillar_score: 8 }
+    money: { scores: [8, 6, 3], ruin_risk: likely, door: one-way, confidence: 4, pillar_score: 3 }
+expect: { equals: { label: RESHAPE, recommended: "Sign the 3-year lease" }, contains: ["Ruin cap"] }

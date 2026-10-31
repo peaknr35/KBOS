@@ -1,0 +1,76 @@
+# Static security rules for `kbos secure audit` (M43, after Trail of Bits' audit skills).
+# Each rule: id, severity (high | medium | low), languages (file extensions), pattern (a Python regex, one line),
+# why (the risk in one sentence), fix (what to do instead). Lines with "kbos: allow <id>" are skipped on purpose.
+rules:
+  - id: secret-in-code
+    severity: high
+    languages: [py, js, ts, tsx, jsx, json, yaml, yml, toml, env, sh, ps1, md]
+    pattern: '(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b\d{8,10}:AA[A-Za-z0-9_-]{30,})'
+    why: A real key in code ends up in git history, backups and anything that reads the file.
+    fix: Move it to .env, rotate the exposed key, and read it with os.environ / secret().
+  - id: eval-exec
+    severity: high
+    languages: [py]
+    pattern: '(?<![\w.])(?:eval|exec)\s*\((?!\s*["''])'
+    why: Running a string as code turns any attacker-controlled text into code execution.
+    fix: Parse the data (json.loads, ast.literal_eval) or call the function you meant directly.
+  - id: shell-true
+    severity: high
+    languages: [py]
+    pattern: 'subprocess\.\w+\([^)]*shell\s*=\s*True|os\.system\s*\(|os\.popen\s*\('
+    why: A shell string built from input lets that input run extra commands.
+    fix: Pass a list of arguments to subprocess.run with shell=False.
+  - id: pickle-load
+    severity: high
+    languages: [py]
+    pattern: '\b(?:pickle|cPickle|dill|joblib)\.loads?\s*\('
+    why: Unpickling runs code from the file, so a planted file is code execution.
+    fix: Store JSON (or another data-only format) instead.
+  - id: yaml-unsafe-load
+    severity: high
+    languages: [py]
+    pattern: 'yaml\.load\s*\((?![^)]*Loader\s*=\s*yaml\.(?:Safe|CSafe)Loader)'
+    why: yaml.load without SafeLoader can build arbitrary Python objects from the file.
+    fix: Use yaml.safe_load.
+  - id: sql-from-fstring
+    severity: high
+    languages: [py]
+    pattern: '\.execute\(\s*f"[^"]*(?:=\s*''?|LIKE\s*''%?|IN\s*\(''?|VALUES\s*\(''?)\{(?!'',''\.join|marks\}|qmarks\}|placeholders\}|ph\})'
+    why: A value formatted into SQL can break out of the query (SQL injection).
+    fix: Put values in ? placeholders and pass them as parameters; format only fixed column or clause text.
+  - id: tls-verify-off
+    severity: medium
+    languages: [py]
+    pattern: 'verify\s*=\s*False'
+    why: Turning off certificate checks lets anyone on the network read and change the traffic.
+    fix: Keep verification on; point verify= at a CA bundle if you need a private certificate.
+  - id: raw-html
+    severity: medium
+    languages: [js, ts, tsx, jsx]
+    pattern: 'dangerouslySetInnerHTML|\.innerHTML\s*=(?!\s*["''`]\s*["''`]?\s*;)|document\.write\s*\('
+    why: Text put into the page as HTML can carry scripts (cross-site scripting).
+    fix: Render text as text, or sanitise it (DOMPurify) before inserting HTML.
+  - id: path-from-request
+    severity: medium
+    languages: [py]
+    pattern: '(?:open|Path|os\.path\.join)\s*\([^)]*(?:request\.(?:query_params|path_params|form|url)|query_params\[|path_params\[)'
+    why: A file path built from request input can walk out of its folder (../../).
+    fix: Resolve the path and check it stays inside the allowed folder (Path.resolve().is_relative_to(base)).
+  - id: weak-hash-for-secrets
+    severity: medium
+    languages: [py]
+    pattern: 'hashlib\.(?:md5|sha1)\s*\([^)]*(?:passw|token|secret|api_key|signature)'
+    why: MD5 and SHA-1 are broken for passwords, signatures and tokens.
+    fix: Use hmac with sha256 for signatures and a password hash (argon2, bcrypt) for passwords. (Cache keys are fine.)
+  - id: cors-any-origin
+    severity: medium
+    languages: [py, js, ts]
+    pattern: 'allow_origins\s*=\s*\[\s*["'']\*["'']|Access-Control-Allow-Origin["'']?\s*[:,]\s*["'']\*'
+    why: Any website can call the API from a visitor's browser.
+    fix: List the exact origins that may call it.
+  - id: debug-on
+    severity: low
+    languages: [py]
+    pattern: '(?:debug\s*=\s*True|DEBUG\s*=\s*True)'
+    why: Debug mode shows stack traces and internals to whoever triggers an error.
+    fix: Read it from settings and keep it off outside your machine.

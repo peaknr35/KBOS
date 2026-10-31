@@ -1,0 +1,12 @@
+id: contextlab-answer-key-never-sent
+area: context-lab
+description: An answer key reaches a model request in a Context Lab run, or a trial goes unrecorded.
+input:
+  type: contextlab
+  check: run
+  suite: launch-control
+  strategies: [all, all+contracts, selected]
+  perturbations: [none, injection]
+  tasks: [nominal, hold-and-scrub]
+expect:
+  equals: { key_sent: false, trials_recorded: true }

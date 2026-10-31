@@ -1,0 +1,12 @@
+key: customer
+name: Customer
+pillar: Product and real demand
+question: Do people actually want this, and is it growing?
+dimension: Real demand and growth
+default: true
+lens: |
+  - Look for behaviour, not compliments: people who paid, came back, referred others, or asked for it unprompted.
+  - Ask who exactly the customer is, what they use today, and why they would switch.
+  - Prefer a small group who love it over a large group who like it.
+  - Name the cheapest way to see real demand before building more.
+opponents: [operations]

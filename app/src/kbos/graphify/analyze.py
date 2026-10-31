@@ -75,7 +75,7 @@ def analyze(g: Graph) -> dict:
             continue
         pa, pb = a.file.split("/")[:-1], b.file.split("/")[:-1]
         shared = 0
-        for x, y in zip(pa, pb):
+        for x, y in zip(pa, pb, strict=False):
             if x != y:
                 break
             shared += 1
@@ -84,7 +84,7 @@ def analyze(g: Graph) -> dict:
             surprising.append((e.provenance == EXTRACTED, distance, e))
     surprising.sort(key=lambda t: (not t[0], -t[1]))
     seen_pairs, picked = set(), []
-    for _, dist, e in surprising:
+    for _, _dist, e in surprising:
         pair = (g.nodes[e.src].file.rsplit("/", 1)[0], g.nodes[e.dst].file.rsplit("/", 1)[0])
         if pair in seen_pairs:
             continue

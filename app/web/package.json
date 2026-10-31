@@ -11,11 +11,14 @@
     "build:graphview": "vite build --config vite.graphview.config.ts"
   },
   "dependencies": {
+    "@types/d3-hierarchy": "^3.1.7",
+    "animejs": "4.5.0",
+    "d3-hierarchy": "^3.1.2",
     "lucide-react": "0.446.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-markdown": "9.0.1",
-    "react-router-dom": "6.30.6",
+    "react-router-dom": "7.18.5",
     "remark-gfm": "4.0.0",
     "three": "0.160.0",
     "zustand": "4.5.5"

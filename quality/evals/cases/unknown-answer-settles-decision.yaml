@@ -1,0 +1,14 @@
+id: unknown-answer-settles-decision
+area: research
+description: Answering a research question leaves its decision open, drops the finding as evidence, or loses the next step.
+input:
+  type: unknown
+  question: Do article imports need a background worker?
+  decision: Synchronous vs queued imports
+  finding: 9 of 10 imports finished under 2 s; one took 14 s.
+  outcome: proceed
+  revisit: imports regularly take over 5 s
+  next: Keep imports synchronous and log slow ones
+  done_when: an import over 5 s shows in the log
+expect:
+  equals: { status: answered, decision_settled: true, board_card: true }

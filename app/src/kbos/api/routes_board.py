@@ -138,6 +138,14 @@ def edit(card_id: str, body: EditIn, request: Request, person: dict = Depends(bo
     return _do(_board(request).edit, card_id, by=person["id"], **body.model_dump())
 
 
+@router.post("/cards/{card_id}/draft")
+def draft(card_id: str, request: Request, person: dict = Depends(board_person)):
+    """Fill in the card's missing questions, constraints and Done when (from your notes, so the owner only)."""
+    if person["role"] != "owner":
+        raise HTTPException(403, "drafting reads the owner's notes and memory")
+    return _do(_board(request).draft, card_id, by=person["id"])
+
+
 @router.post("/cards/{card_id}/move")
 def move(card_id: str, body: MoveIn, request: Request, person: dict = Depends(board_person)):
     return _do(_board(request).move, card_id, body.status, by=person["id"])

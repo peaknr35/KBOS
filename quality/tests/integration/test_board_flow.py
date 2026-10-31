@@ -120,6 +120,9 @@ async def test_whatsapp_task_and_agent_capture(services, monkeypatch):
         "done when: the obstacle is named with a cited note")})
     assert "agent is on it" in sent[-1]
     await whatsapp.handle_message(services, {"id": "w3", "from": "351", "text": "/agent Improve everything"})
+    assert "agent is on it" in sent[-1]                   # a title is enough: the rest is drafted
+    services.settings.board.auto_draft = False
+    await whatsapp.handle_message(services, {"id": "w3b", "from": "351", "text": "/agent Improve everything"})
     assert "isn't ready" in sent[-1]
     await whatsapp.handle_message(services, {"id": "w4", "from": "351", "text": "/board"})
     assert "Improve everything" in sent[-1]

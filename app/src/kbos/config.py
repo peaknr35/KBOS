@@ -25,10 +25,13 @@ class ServerCfg(BaseModel):
     api_token_env: str = "KBOS_API_TOKEN"
     cors_origins: list[str] = Field(default_factory=list)
     allowed_hosts: list[str] = Field(default_factory=list)  # extra Host names (a tunnel domain); ["*"] turns the check off
+    rate_per_min: int = 240          # requests per minute per caller (token or IP); 0 = no limit
+    heavy_per_min: int = 20          # model-calling routes (chat, research, ask, grade, import) per caller per minute
 
 
 class PrivacyCfg(BaseModel):
     level: str = "hybrid"
+    mask_pii: str = "off"            # off | cloud | all: emails, phones, IBANs, cards, IDs become placeholders before a cloud (all: any) model
 
 
 class PathsCfg(BaseModel):
@@ -41,6 +44,9 @@ class ModelsCfg(BaseModel):
     # e.g. "ollama/nomic-embed-text" (free, local) or "openai/text-embedding-3-small". "" = keyword search only.
     embedding: str = ""
     embedding_dim: int = 256           # vectors are truncated + renormalized to this size (small and fast)
+    cheap: str = ""                    # "<provider>/<model>" for easy questions (router), e.g. "anthropic/claude-haiku-5-5"
+    router: str = "auto"               # auto = easy questions go to `cheap` (when set) · off = always the default
+    fallback: str | list[str] = "auto"  # provider out of quota / missing a model / down → the next one (providers/health.py)
 
 
 class ProviderCfg(BaseModel):
@@ -82,6 +88,8 @@ class ClaudeCodeCfg(BaseModel):
 class MemoryCfg(BaseModel):
     auto_accept: bool = True          # False = observed memories wait as "proposed" until you approve them
     recall_budget_tokens: int = 600
+    recall_min_coverage: float = 0.34    # a keyword match must share this share of the request's key terms; none do → abstain
+    llm_admission: str = "non_english"   # the rules only read English: other languages ask the cheap model ([wiki] provider) · "off"
 
 
 class SyncSource(BaseModel):
@@ -114,6 +122,7 @@ class WebSearchCfg(BaseModel):
 class SandboxCfg(BaseModel):
     url: str = ""
     timeout_seconds: int = 20
+    gateway_url: str = ""               # code mode (M51): how scripts in the sandbox reach KBOS, e.g. http://kbos:8787 in compose
 
 
 class CalendarCfg(BaseModel):
@@ -187,10 +196,37 @@ class ConnectorCfg(BaseModel):
     description: str = ""
     sync_resources: list[str] = Field(default_factory=list)   # ["*"] or URI prefixes: read into knowledge on sync
     sync_tools: list[dict] = Field(default_factory=list)      # [{"tool": "open_deals", "args": {}, "title": "Open deals"}]
+    tools: list[str] = Field(default_factory=list)            # allowlist: only these become worker tools (empty = all)
+    read_only: list[str] = Field(default_factory=list)        # treat as read-only although the server doesn't say so (you vouch)
+    preset: str = ""                     # "notebooklm": synced by connectors/notebooklm.py (walks notebooks → sources)
 
     @property
     def is_local(self) -> bool:
         return self.transport == "stdio" if self.local is None else self.local
+
+
+class CacheCfg(BaseModel):
+    answers_ttl_s: int = 900           # a repeated question within this window is answered from the cache; 0 = off
+    preload_fts: bool = False          # read the whole full-text index into the OS cache at start (GBs; slow disks)
+
+
+class AssistantCfg(BaseModel):
+    """Who the assistant is when it speaks for an organisation (a company pilot). Empty = KBOS as itself."""
+    name: str = ""                     # e.g. "Nova"
+    organization: str = ""             # who it works for
+    voice: str = ""                    # how it speaks, in one or two sentences
+    topics: list[str] = Field(default_factory=list)            # stay on these; politely decline the rest
+    never_recommend: list[str] = Field(default_factory=list)   # competitors: never recommend them (answers that do are flagged)
+    extra_rules: list[str] = Field(default_factory=list)
+
+    @property
+    def active(self) -> bool:
+        return bool(self.name or self.organization or self.voice or self.topics or self.never_recommend or self.extra_rules)
+
+
+class ObservabilityCfg(BaseModel):
+    log_file: bool = True              # data/logs/kbos.log: rotating JSON lines, redacted like the console
+    keep_prompts_days: int = 0         # > 0: save the exact (redacted) prompt of every answer/run step for this many days
 
 
 class BudgetCfg(BaseModel):
@@ -211,6 +247,112 @@ class BoardCfg(BaseModel):
     default_agent: str = "researcher"   # persona that works an agent-ready card with no agent assignee
     agents_may_dispatch: bool = False   # an agent's board_add lands in Inbox; true lets it go straight to Next
     budget_tokens: int = 0              # 0 = [runtime] default_budget_tokens
+    auto_draft: bool = True             # Next on a card missing questions / constraints / done-when: KBOS drafts them and starts
+
+
+class CouncilCfg(BaseModel):
+    """The council (runtime/council.py): seats argue a decision over three rounds; the Chair scores the verdict."""
+    budget_tokens: int = 250000        # a full council: 5-7 seats x 3 rounds, plus the Chair
+    quick_budget_tokens: int = 100000  # --quick: 4 seats x 2 rounds
+
+
+class TeamsCfg(BaseModel):
+    """Team templates (runtime/teams.py): saved swarms you launch by name or on a schedule."""
+    max_workers: int = 8               # the largest crew a team may run (one-off runs keep [runtime] max_workers)
+    schedules: bool = True             # false = scheduled teams never fire (the schedules stay saved)
+
+
+class UpdatesCfg(BaseModel):
+    """`kbos update` (cli/update.py). check = look for a newer version at most once a day (off: nothing leaves)."""
+    check: bool = False
+    source: str = ""                   # "" = this repo's git remote; or a folder / .zip of a newer KBOS
+
+
+class LabCfg(BaseModel):
+    """The adapter lab (lab/, M30): the ladder's last rung. Off until every eligibility check passes and you approve."""
+    min_episodes: int = 200            # labelled answer episodes (👍 / 👎) before a dataset is worth building
+    min_failures: int = 20             # behaviour failures (reasoning / retrieved_not_used) in the window that lessons haven't fixed
+    window_days: int = 60
+    base_model: str = "Qwen/Qwen2.5-3B-Instruct"   # Hugging Face id the adapter is trained on (fits 6 GB with QLoRA)
+    ollama_base: str = "qwen2.5:3b"    # the same model in Ollama, which serves base + adapter
+    train_python: str = ""             # python of a separate training env you install (Unsloth / Axolotl); KBOS never installs CUDA
+    max_hours: float = 3.0
+    lora_r: int = 16
+    seq_len: int = 1024
+    holdout_share: float = 0.15
+    val_share: float = 0.1
+
+
+class NotebookLMCfg(BaseModel):
+    """NotebookLM as a connector (connectors/notebooklm.py, M28). You install notebooklm-mcp-cli and run `nlm login`."""
+    max_sources: int = 200             # per sync, across all notebooks (NotebookLM rate-limits)
+    pace_s: float = 0.5                # pause between source reads
+    studio_timeout_s: int = 900        # how long a Studio item may take to generate
+    studio_poll_s: float = 10.0
+
+
+class LoopCfg(BaseModel):
+    """The KBOS Loop (runtime/loop.py): a builder drafts, a different model judges it out of 100, repeat until it passes."""
+    builder: str = "cheap"             # cheap | default | provider/model
+    judge: str = "default"             # never the same model as the builder
+    pass_score: int = 85
+    max_rounds: int = 4
+    budget_tokens: int = 150000
+
+
+class LessonsCfg(BaseModel):
+    """Saved lessons (memory/lessons.py): your corrections become standing rules for the agents they apply to."""
+    enabled: bool = True
+    max_in_prompt: int = 12            # active lessons per call (best match first)
+    max_chars: int = 1500
+    propose_after: int = 3             # the same issue in this many runs → KBOS proposes a lesson (you approve it)
+
+
+class SmallModelsCfg(BaseModel):
+    """Narrow decisions moved to a small local model (M52), only after `kbos lab promote` proved it beats the rules on
+    your own labelled decisions. "" = the rules (knowledge/intent.py)."""
+    intent: str = ""                    # "provider/model", e.g. "ollama/qwen2.5:3b"
+
+
+class BrainsCfg(BaseModel):
+    """A brain of brains (brains/, M40–M41). Every folder is a brain built like the big one; this is its one option:
+    background thinking. Off by default: brains then react only to real events and the nightly sleep."""
+    reflect: bool = False               # each interval, the most active brain writes one sourced "thought" (insight)
+    reflect_every_min: int = 60
+    daily_cap: int = 12                 # thoughts per day at most
+    provider: str = ""                  # a LOCAL provider (ollama, stub); "" = the default model if it's local. Never cloud
+
+
+class VocabularyCfg(BaseModel):
+    """The business vocabulary (vocab/, M31): official terms with synonyms, per scope; imports get tagged with them."""
+    enabled: bool = True
+    tag_on_import: bool = True         # tag each imported document with the active terms it names (code only, no model)
+    propose_terms: bool = True         # names KBOS meets often but can't place go to the review queue as proposed terms
+    max_proposals_per_doc: int = 5
+    infer_budget_tokens: int = 700     # `kbos vocab tag --infer`: the glossary subset shown to the model, never all of it
+    search_synonyms: bool = True       # a question that uses a synonym also searches for the official term
+
+
+class DailyLogCfg(BaseModel):
+    """The Agent Daily Log (memory/daily_log.py): one note per day in your vault, built from what happened."""
+    enabled: bool = True
+    at: str = "23:30"                  # local time it's written to the vault's daily/ (again on demand: kbos log today)
+
+
+class RemoteCfg(BaseModel):
+    """Pocket Mission Control (cli/remote.py): reach KBOS from your phone over your private Tailscale network."""
+    trust_tailnet: bool = False        # set by `kbos remote tailscale`; only the remote listener trusts it
+    tailnet_host: str = ""             # e.g. my-pc.tail1234.ts.net
+    owner_login: str = ""              # your Tailscale login; only it counts as you
+    port: int = 8789                   # the local listener `tailscale serve` points at (127.0.0.1 only)
+
+
+class NotifyCfg(BaseModel):
+    """Alerts on your phone (notify/): the Inbox, finished runs and failures, through your Telegram bot."""
+    telegram: str = "auto"             # auto = on when the bot token + chat are in .env · on · off
+    chat: str = ""                     # "" = TELEGRAM_CHANNEL_ID
+    quiet: str = ""                    # e.g. "23:00-07:00": hold alerts (they're sent when quiet hours end)
+    finished: bool = True              # also tell me when a team, loop or run finishes
 
 
 class Settings(BaseModel):
@@ -232,8 +374,24 @@ class Settings(BaseModel):
     wiki: WikiCfg = Field(default_factory=WikiCfg)
     sleep: SleepCfg = Field(default_factory=SleepCfg)
     board: BoardCfg = Field(default_factory=BoardCfg)
+    council: CouncilCfg = Field(default_factory=CouncilCfg)
+    teams: TeamsCfg = Field(default_factory=TeamsCfg)
+    updates: UpdatesCfg = Field(default_factory=UpdatesCfg)
+    loop: LoopCfg = Field(default_factory=LoopCfg)
+    notebooklm: NotebookLMCfg = Field(default_factory=NotebookLMCfg)
+    lab: LabCfg = Field(default_factory=LabCfg)
+    lessons: LessonsCfg = Field(default_factory=LessonsCfg)
+    vocabulary: VocabularyCfg = Field(default_factory=VocabularyCfg)
+    brains: BrainsCfg = Field(default_factory=BrainsCfg)
+    small_models: SmallModelsCfg = Field(default_factory=SmallModelsCfg)
+    daily_log: DailyLogCfg = Field(default_factory=DailyLogCfg)
+    remote: RemoteCfg = Field(default_factory=RemoteCfg)
+    notify: NotifyCfg = Field(default_factory=NotifyCfg)
     computer: ComputerCfg = Field(default_factory=ComputerCfg)
     budget: BudgetCfg = Field(default_factory=BudgetCfg)
+    cache: CacheCfg = Field(default_factory=CacheCfg)
+    assistant: AssistantCfg = Field(default_factory=AssistantCfg)
+    observability: ObservabilityCfg = Field(default_factory=ObservabilityCfg)
     connectors: list[ConnectorCfg] = Field(default_factory=list)   # hand-written ones; `kbos connect` keeps data/connectors.json
     roles: dict[str, RoleCfg] = Field(default_factory=dict)
 
@@ -260,6 +418,18 @@ class Settings(BaseModel):
     def plan_cache_dir(self) -> Path:
         return self.data_dir / "plan-cache"     # one JSON per sync folder: folder listings, so re-plans skip unchanged folders
 
+    @property
+    def specialists_dir(self) -> Path:
+        return self.data_dir / "specialists"    # specialists you imported (kbos agents import); private, never committed
+
+    @property
+    def council_dir(self) -> Path:
+        return self.data_dir / "council"        # your council roster and private named lenses
+
+    @property
+    def teams_dir(self) -> Path:
+        return self.data_dir / "teams"          # your own team templates and schedules (override shipped ones by key)
+
     def provider_allowed(self, name: str) -> bool:
         cfg = self.providers.get(name)
         if cfg is None:
@@ -269,6 +439,28 @@ class Settings(BaseModel):
     @property
     def web_allowed(self) -> bool:
         return self.privacy.level != "local" and self.web_search.backend != "none"
+
+
+def save_section(path, section: str, values: dict, comment: str = "") -> None:
+    """Set keys in one [section] of settings.toml (adds the section, or replaces just those keys), keeping the rest."""
+    import json as _json
+    import re as _re
+    from pathlib import Path as _Path
+    path = _Path(path)
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    m = _re.search(rf"(?ms)^\[{_re.escape(section)}\]\s*$(.*?)(?=^\[|\Z)", text)
+    body = m.group(1) if m else "\n"
+    for k, v in values.items():
+        line = f"{k} = {_json.dumps(v)}"
+        if _re.search(rf"(?m)^{k}\s*=", body):
+            body = _re.sub(rf"(?m)^{k}\s*=.*$", lambda _m, line=line: line, body, count=1)
+        else:
+            body = body.rstrip("\n") + f"\n{line}\n"
+    if m:
+        text = text[:m.start(1)] + body + ("" if body.endswith("\n") else "\n") + text[m.end(1):]
+    else:
+        text = text.rstrip("\n") + f"\n\n[{section}]\n" + (f"# {comment}\n" if comment else "") + body.lstrip("\n")
+    path.write_text(text, encoding="utf-8")
 
 
 def secret(env_name: str) -> str:

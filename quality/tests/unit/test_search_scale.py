@@ -118,3 +118,26 @@ def test_big_library_map_sees_passages_added_later(tmp_path, monkeypatch):
     S._pools.clear()
     assert [h.chunk_id for h in S.search(conn, "zeppelin", collection="wiki")] == [99999]
     assert S.search(conn, "zeppelin", collection="main") == []
+
+
+def test_term_counts_survive_a_restart(tmp_path, monkeypatch):
+    """Counting a common term reads its whole posting list (the slow part of first questions on a cold disk), so the
+    counts are saved next to the database and reused after a restart until the library grows by 20 %."""
+    conn = _library(tmp_path, n_docs=30).db.conn
+    monkeypatch.setattr(S, "LARGE", 1)
+    S._maps.clear(); S._pools.clear()
+    before = [h.chunk_id for h in S.search(conn, "ledger memory launch")]
+    saved = tmp_path / "cache" / "k-df.json"
+    assert saved.exists() and "ledger" in saved.read_text(encoding="utf-8")
+    S._maps.clear(); S._pools.clear()                     # a restart: in-memory caches gone
+    counted = []
+    real = S._df
+
+    def spy(conn, key, term, top=0):
+        hit = S._df_cache(key).get(term)
+        if not (hit and top <= hit[1] * S.DF_GROWTH):
+            counted.append(term)
+        return real(conn, key, term, top)
+    monkeypatch.setattr(S, "_df", spy)
+    assert [h.chunk_id for h in S.search(conn, "ledger memory launch")] == before
+    assert counted == []                                  # every count came from disk

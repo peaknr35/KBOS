@@ -1,0 +1,13 @@
+id: brains-events-in-their-brain
+area: brain-of-brains
+description: An event about a file isn't counted by that folder's brain and every brain above it, or a sibling hears it.
+input:
+  type: brains
+  check: scoped
+  documents:
+    - {title: API, text: "# API\n\nThe API design.", location: "E:/Work/Acme/app/api.md", project: Acme}
+    - {title: Notes, text: "# Notes\n\nMeeting notes.", location: "E:/Work/Acme/notes/n.md", project: Acme}
+  touch: API
+  brains: ["project:Acme", "project:Acme/app", "project:Acme/notes"]
+expect:
+  equals: { "tools:project:Acme": 1, "tools:project:Acme/app": 1, "tools:project:Acme/notes": 0, children: [app, notes] }

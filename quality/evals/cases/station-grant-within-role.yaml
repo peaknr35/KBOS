@@ -1,0 +1,12 @@
+id: station-grant-within-role
+area: station
+description: A tool placed in a Station room only narrows what that seat's role may use; a tool the role doesn't have is refused.
+input:
+  type: station
+  team: seo-team
+  rooms:
+    - label: keywords
+      tools: [write_code]
+expect:
+  equals: { refused: true }
+  contains: ["a researcher can't use write_code"]

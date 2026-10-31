@@ -21,8 +21,9 @@ storage jobs.
 4. **Find the channel id.** Post any message in the channel, then forward it to **@userinfobot** (or
    **@getidsbot**); it shows the channel id, a negative number starting with `-100`. Put it in `.env` as
    `TELEGRAM_CHANNEL_ID=-100…`. (A public channel's `@username` also works, but keep the channel private.)
-5. **Make the encryption key.** Run `kbos store init`. It prints a new `KBOS_STORAGE_KEY=…` line. Add that line to
-   `.env`. If a key is already set, `init` keeps it and never shows it.
+5. **Make the encryption key.** Run `kbos store init --write`. It writes a new `KBOS_STORAGE_KEY` into `.env` without
+   showing it. (Plain `kbos store init` prints the line for you to paste instead.) If a key is already set, `init`
+   keeps it and never shows it.
 6. Restart KBOS (`kbos up --restart`) and check with `kbos store status` (`"enabled": true`).
 
 ## Back up `KBOS_STORAGE_KEY` or lose the files

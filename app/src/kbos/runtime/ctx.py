@@ -11,7 +11,7 @@ from ..storage import new_id, now, tx
 from .personas import Persona
 
 STAGE_OF_ROLE = {"director": "planning", "researcher": "researching", "coder": "researching", "analyst": "researching",
-                 "writer": "writing", "verifier": "verifying"}
+                 "writer": "writing", "verifier": "verifying", "council": "council", "loop": "loop"}
 
 
 class NeedsInput(Exception):
@@ -86,7 +86,8 @@ class TaskCtx:
                                      (n, completion.cost_usd or 0.0, now(), self.run["id"]))
         self.emit("usage", f"{completion.tokens_in} in / {completion.tokens_out} out", tokens=n, tokens_in=completion.tokens_in,
                   tokens_out=completion.tokens_out, cost_usd=completion.cost_usd, model=completion.model, provider=completion.provider,
-                  latency_ms=completion.latency_ms, context={"parts": parts or {}})
+                  latency_ms=completion.latency_ms, tokens_cached=getattr(completion, "tokens_cached", 0),
+                  saved_usd=getattr(completion, "saved_usd", 0.0), context={"parts": parts or {}})
 
     # ---------- artifacts ----------
     def save_artifact(self, kind: str, title: str, content, mime: str | None = None) -> dict:

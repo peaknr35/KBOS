@@ -1,0 +1,10 @@
+id: learning-skill-two-passes-not-enough
+area: learning-loop
+description: Two passes (a coincidence, not a pattern) propose a skill.
+input:
+  type: learning
+  check: promote
+  goal: Quote a kitchen renovation for a customer
+  days: ["2026-10-01", "2026-10-04"]
+expect:
+  equals: { proposed: 0 }

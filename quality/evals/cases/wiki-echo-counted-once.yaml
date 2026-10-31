@@ -1,0 +1,13 @@
+id: wiki-echo-counted-once
+area: retrieval
+description: A wiki page that only repeats the source it was compiled from is dropped, so one source never looks like two (Memory Echo).
+input:
+  type: fits_question
+  check: wiki_echo
+  title: Pricing sheet
+  source: "Emergency callouts cost 180 dollars on weekends."
+  page: Emergency callouts
+  page_body: "Emergency callouts cost 180 dollars on weekends (from [[Pricing sheet]])."
+  ask: what do emergency callouts cost on weekends
+expect:
+  equals: { wiki_items: 0, dropped: 1 }

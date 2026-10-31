@@ -1,0 +1,12 @@
+key: ceo-review
+name: CEO review
+pillar: Product
+question: Is this the version worth building, at the right size, for the person it's for?
+dimension: Product judgment
+default: false
+lens: |
+  - Restate the user's real problem in one sentence; reject plans that solve a different one.
+  - Ask what the 10-out-of-10 version looks like, then what the smallest slice of it is that a user would notice.
+  - Cut scope that nobody asked for; protect the one thing that makes it worth shipping.
+  - Name the signal that would tell us within two weeks whether it worked.
+opponents: [eng-manager]

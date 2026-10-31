@@ -18,6 +18,8 @@ beyond reading is approval-gated.
 | `full` | desktop-control connectors (`connectors/`, `desktop = true`), every call asks |
 
 ## Rules
+- `shell_run` runs through `run_tree`: a timeout stops the command AND everything it started (taskkill /T, process
+  group), and output is read with a byte cap (`max_output`); the excess is discarded.
 - Never collected or read: browser profiles/history, credentials, keys, `.env`, anything in `sync_exclude` (`is_private`).
 - Files and command working folders must be inside `[knowledge] sync` folders.
 - Allow-listed means: no chaining/redirection/substitution, no absolute path or `..`, nothing private, matches the list.

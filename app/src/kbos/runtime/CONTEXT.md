@@ -16,9 +16,18 @@ Rules and rationale: `docs/runtime.md`. Stage contracts: `factory/workflows/deep
 | `roles.py` | director / researcher / coder / analyst / writer / verifier task text + post-checks; `merge_evidence`; dependent workers start from teammates' evidence (`_with_teammates`) |
 | `schemas.py` | validate against `factory/contracts/`, coerce near-misses, spec markdown ⇄ dict (`**Done when:**`, `**Rubrics:**`), `delegatable()` dispatch gate |
 | `rubrics.py` | `factory/rubrics/*.md` as grading specs: `kbos grade`, the verifier's rubric block, publish-safety `hold` |
-| `personas.py` | load/save `factory/config/agents/*.yaml` |
+| `personas.py` | load/save `factory/config/agents/*.yaml`; a run's persona now applies to every role it fits |
+| `specialists.py` | specialist catalog (shipped `factory/config/specialists/` + imported `data/specialists/`): `import_folder`, `catalog`, `set_star`, `set_role`, the director's `digest`, the capped `lens` block; crew lines name one as `[role @slug]` |
+| `teams.py` | team templates (saved swarms, M26): load shipped `factory/config/teams/` + yours in `data/teams/`, `render` a team + vars into an approved spec whose crew is the seats (specialist, seat model, deliverable files), `launch`, `new_team`; the Station view (M28: `station`, `save_station` → your copy in `data/teams/`, seat `tools` grants checked by `grant_ok`, hallways in order, no circles); schedules (`set_schedule`, `tick`, `team_loop`: once per slot, skip under the daily cap or while busy) |
+| `blueprint.py` | import a business-blueprint run (M36): `decisions.md` → draft decisions you confirm, its open questions → unknowns; idempotent |
+| `codecheck.py` | the compiler gate (M39): code a worker wrote (Python compile + ruff errors, `node --check`, JSON / YAML / TOML; UI files through `designcheck`, M44) is checked when it answers; errors go back with file and line, at most twice; nothing that builds runs unasked |
+| `loop.py` | The KBOS Loop (M27): `create_loop` (builder ≠ judge, enforced), one durable `loop` task: builder drafts → judge JSON 0-100 + issues (validated, resent once) → notes back to the builder, until pass / rounds / stall / budget; every round in the run's `files/`, the final in the vault's `loops/`; `detail` for the screen |
+| `council.py` | the council: seats, roster, private lenses, one durable `council` task (brief → board → 3 rounds → verdict, checkpointed), `score()` (bands, ruin / one-way-door caps, spread, confidence), quote checks, decision record |
 | `worker.py` | `kbos worker`: claim ≤ max_parallel, heartbeat, stop on cancel |
 | `research.py` | stateless `research_stream` (public mode, Cloud Run) using the same roles |
+| `spec.py` | `kbos spec` (M42): idea → constitution → spec → plan → tasks, one editable file each in `data/specs/<id>/`; tasks with dependencies and 1-10 complexity; `split`; `to_board` makes cards that wait for their dependencies |
+| `debt.py` | the debt ledger (M44): shortcuts agents took on purpose (`record_debt`), `kbos debt list|resolve` |
+| `designcheck.py` | the design gate (M44): .ts/.tsx/.jsx/.html/.css an agent writes are checked (alt text, clickable divs, icon-only buttons, removed focus, text under 11px, UI built from HTML text such as innerHTML); `kbos design check` |
 | `director.py` | `brainstorm()` — idea → spec markdown, no run |
 | `claude_code.py` | optional researcher executor (`[runtime] executor = "claude-code"`): headless `claude -p` in `data/runs/<id>/`, no Bash |
 | `events.py` / `artifacts.py` | event log (SSE source) / stage outputs as files in `data/runs/<id>/` |

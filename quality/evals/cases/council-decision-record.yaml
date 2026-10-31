@@ -1,0 +1,11 @@
+id: council-decision-record
+area: council
+description: A quick council seats exactly the named seats, scores a verdict with its math, and leaves a decision record to review later.
+setup:
+  documents:
+    - title: Pricing notes
+      text: "# Pricing\n\nWe charge $2,000 a month for coaching; 15 clients; close rate about 50%; $40k in the bank."
+input: { type: council, message: "Should I raise coaching prices to $3,500 for new clients only?", quick: true, seats: [offer, money, customer, people] }
+expect:
+  equals: { status: done, decision_recorded: true, seated: [offer, money, customer, people] }
+  contains: ["# Council verdict", "## Option scores (weighted)", "Money and risk"]

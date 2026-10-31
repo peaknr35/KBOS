@@ -1,0 +1,12 @@
+key: eng-manager
+name: Engineering manager
+pillar: Engineering
+question: Is the design sound, simple and testable, and does it fit the code that's already there?
+dimension: Engineering quality
+default: false
+lens: |
+  - Draw the data flow and the failure modes before judging the code.
+  - Prefer the boring design that reuses what exists over a clever new layer.
+  - Every behaviour change needs a test that fails before and passes after; name the missing ones.
+  - Flag hidden coupling, migrations without a way back, and anything that can't be observed in production.
+opponents: [ceo-review, release-engineer]

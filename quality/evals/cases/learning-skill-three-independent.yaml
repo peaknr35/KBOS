@@ -1,0 +1,10 @@
+id: learning-skill-three-independent
+area: learning-loop
+description: The same kind of work passing three independent times doesn't propose a skill.
+input:
+  type: learning
+  check: promote
+  goal: Quote a kitchen renovation for a customer
+  days: ["2026-10-01", "2026-10-04", "2026-10-09"]
+expect:
+  equals: { proposed: 1 }

@@ -23,8 +23,8 @@ async def _run_with_heartbeat(svc, task: dict, worker_id: str) -> None:
         done, _ = await asyncio.wait({job}, timeout=interval)
         if done:
             break
-        if not heartbeat(svc, task["id"], worker_id):
-            log.info("task %s canceled — stopping", task["id"])
+        if not heartbeat(svc, task["id"], worker_id, task.get("attempt")):
+            log.info("task %s canceled or reclaimed — stopping this copy", task["id"])
             job.cancel()
     try:
         await job

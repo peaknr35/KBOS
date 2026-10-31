@@ -10,13 +10,16 @@ map, and terms found in over COMMON of all passages leave the OR list (same top 
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
 import sqlite3
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 
 STOPWORDS = set("""a an and are as at be been but by can could did do does for from had has have how i if in into is it its
 me my of on or our should so than that the their them then there these they this to too was we were what when where which
@@ -65,6 +68,7 @@ FAST = {"ci": "INDEXED BY idx_chunks_search", "di": "INDEXED BY idx_documents_se
 # ---- big libraries (LARGE+ passages): rank inside the FTS index only, then filter by collection from an in-memory map.
 # Joining every match to its document costs one random disk read per match: 100k+ matches = minutes on a cold disk.
 LARGE = 300_000
+SLOW_SEARCH_S = 2.0          # a search slower than this logs its stage timings to kbos.log
 POOL = 20_000                # best passages ranked per query before the collection filter; scoring every match is the
                              # cost, so a deep pool is nearly free and keeps minority collections (wiki, main) filled
 COMMON = 0.25                # a term in more than this share of passages leaves the OR list (its BM25 weight is ~0)
@@ -80,13 +84,21 @@ def _db_key(conn: sqlite3.Connection) -> str:
     return os.path.normcase(os.path.abspath(path)) if path else str(id(conn))
 
 
-def warm(db_path) -> None:
-    """Build the collection map for a big library before the first question (the server calls this at start)."""
+def warm(db_path, full_index: bool = False) -> None:
+    """Before the first question (the server calls this at start): build the collection map for a big library and read
+    the full-text term index and passage-size table into the OS cache. A cold term costs seconds on a slow disk, a warm one milliseconds.
+    full_index ([cache] preload_fts) also reads every posting list: the whole index once (GBs on a big library)."""
     conn = sqlite3.connect(f"file:{os.path.abspath(db_path)}?mode=ro", uri=True, timeout=60)
     try:
         top = conn.execute("SELECT max(rowid) FROM chunks").fetchone()[0] or 0
         if top >= LARGE:
             _collection_map(conn, _db_key(conn), top)
+            conn.execute("SELECT count(*) FROM chunks_fts_idx").fetchone()
+            # BM25 reads the stored size of every matched passage: millions of random reads for a common term on a cold
+            # disk (minutes). The whole size table is small (tens of MB), so read it once, sequentially, now.
+            conn.execute("SELECT sum(length(sz)) FROM chunks_fts_docsize").fetchone()
+            if full_index:
+                conn.execute("SELECT sum(length(block)) FROM chunks_fts_data").fetchone()
     finally:
         conn.close()
 
@@ -127,22 +139,63 @@ def _build_map(conn: sqlite3.Connection, key: str, top: int) -> dict:
     return m
 
 
-def _df(conn: sqlite3.Connection, key: str, term: str) -> int:
-    cache = _maps.setdefault(key + "|df", {})
-    if term not in cache:
-        cache[term] = conn.execute("SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?",
-                                   ('"' + term.replace('"', "") + '"',)).fetchone()[0]
-    return cache[term]
+DF_KEEP = 20_000             # terms whose passage counts are kept on disk
+DF_GROWTH = 1.2              # a saved count is trusted until the library grows by 20 % (it only feeds the COMMON cut)
+
+
+def _df_file(key: str) -> Path | None:
+    """Saved term counts live next to the database (data/cache/<db>-df.json): counting a common term reads its whole
+    posting list, which on a cold disk is the slowest part of the first questions after a restart."""
+    if not key or not os.path.isabs(key):
+        return None
+    db = Path(key)
+    return db.parent / "cache" / f"{db.stem}-df.json"
+
+
+def _df_cache(key: str) -> dict:
+    cache = _maps.get(key + "|df")
+    if cache is None:
+        cache = {}
+        f = _df_file(key)
+        try:
+            if f and f.exists():
+                cache = {t: tuple(v) for t, v in json.loads(f.read_text(encoding="utf-8")).items()}
+        except (OSError, ValueError):
+            cache = {}
+        _maps[key + "|df"] = cache
+    return cache
+
+
+def _df(conn: sqlite3.Connection, key: str, term: str, top: int = 0) -> int:
+    cache = _df_cache(key)
+    hit = cache.get(term)
+    if hit and top <= hit[1] * DF_GROWTH:
+        return hit[0]
+    n = conn.execute("SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?", ('"' + term.replace('"', "") + '"',)).fetchone()[0]
+    with _lock:
+        cache[term] = (n, top)
+        while len(cache) > DF_KEEP:
+            cache.pop(next(iter(cache)))
+        f = _df_file(key)
+        if f:
+            try:
+                from ..storage.atomic import atomic_write_json
+                atomic_write_json(f, {t: list(v) for t, v in cache.items()}, indent=0)
+            except OSError:
+                pass                                       # the in-memory count still works
+    return n
 
 
 def _ranked_large(conn: sqlite3.Connection, terms: list[str], op: str, limit: int, collection: str | None,
                   top: int) -> list[int]:
-    import time
     key = _db_key(conn)
     if op == "OR" and len(terms) > 1:
-        rare = [t for t in terms if _df(conn, key, t) <= COMMON * top]
+        t0 = time.perf_counter()
+        rare = [t for t in terms if _df(conn, key, t, top) <= COMMON * top]
+        _timing("df", t0)
         terms = rare or terms
     match = _fts_query(terms, op)
+    t0 = time.perf_counter()
     hit = _pools.get((key, match))
     if hit and time.time() - hit[0] < 60:
         pool = hit[1]
@@ -155,6 +208,7 @@ def _ranked_large(conn: sqlite3.Connection, terms: list[str], op: str, limit: in
         if len(_pools) > 64:
             _pools.clear()
         _pools[(key, match)] = (time.time(), pool)
+    _timing(op, t0)
     if not collection:
         return pool[:limit]
     m = _collection_map(conn, key, top)
@@ -195,9 +249,31 @@ def _recency(ts: str) -> float:
         return 0.5
 
 
+_stages = threading.local()   # per-search stage timings; a slow search logs them (kbos.log) so the cause is visible
+
+
+def _timing(stage: str, t0: float) -> None:
+    d = getattr(_stages, "d", None)
+    if d is not None:
+        d[stage] = d.get(stage, 0.0) + time.perf_counter() - t0
+
+
 def search(conn: sqlite3.Connection, query: str, limit: int = 8, source: str | None = None,
            collection: str | None = None, semantic: list[tuple[int, float]] | None = None) -> list[Hit]:
     """BM25 (OR + AND lists) fused with RRF; `semantic` = [(chunk_id, cosine)] from the embedder joins as one more list."""
+    _stages.d, t0 = {}, time.perf_counter()
+    try:
+        return _search(conn, query, limit, source, collection, semantic)
+    finally:
+        took = time.perf_counter() - t0
+        if took > SLOW_SEARCH_S:
+            import logging
+            logging.getLogger("kbos.search").warning("slow search %.1f s (%s) for %d terms", took,
+                                                     ", ".join(f"{k} {v:.1f}s" for k, v in _stages.d.items()), len(key_terms(query)))
+        _stages.d = None
+
+
+def _search(conn, query, limit, source, collection, semantic) -> list[Hit]:
     terms = key_terms(query)
     if not terms and not semantic:
         return []
@@ -225,6 +301,7 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 8, source: str | N
     if collection:
         q, params = q + " AND d.collection = ?", params + [collection]
     hits = []
+    t0 = time.perf_counter()
     for r in conn.execute(q, params):
         h = Hit(r[0], r[1], r[4], r[2], r[3], r[5], r[6], r[7], collection=r[8], project=r[9] or "")
         haystack = f"{h.title} {h.project} {h.heading} {h.text}".lower()
@@ -233,5 +310,6 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 8, source: str | N
             h.coverage = max(h.coverage, min(1.0, sims[h.chunk_id]))
         h.score = fused[h.chunk_id] * (0.85 + 0.15 * _recency(h.ts)) * (0.5 + 0.5 * h.coverage)
         hits.append(h)
+    _timing("rows", t0)
     hits.sort(key=lambda h: h.score, reverse=True)
     return hits[:limit]

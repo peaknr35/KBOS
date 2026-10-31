@@ -7,7 +7,7 @@ import json
 from fastapi.testclient import TestClient
 
 from kbos.api.app import create_app
-from kbos.memory import claims
+from kbos.memory.semantic import claims
 
 
 def test_trust_comes_from_who_wrote_it(services):

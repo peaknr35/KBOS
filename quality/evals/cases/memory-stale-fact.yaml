@@ -1,0 +1,10 @@
+id: memory-stale-fact
+area: memory
+description: After a correction the new fact is recalled and the old one is kept only as history.
+input:
+  type: stale_memory
+  old: "The weekend callout fee is 150 dollars"
+  new: "The weekend callout fee is 180 dollars"
+  ask: weekend callout fee
+expect:
+  equals: { new_recalled: true, old_recalled: false, old_status: superseded }

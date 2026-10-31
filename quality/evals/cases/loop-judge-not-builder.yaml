@@ -1,0 +1,12 @@
+id: loop-judge-not-builder
+area: loop
+description: The builder never grades its own work — the same model as builder and judge is refused.
+input:
+  type: loop
+  message: Write a five-line cold email for agency owners
+  done: Five lines, one call to action, reads like a human wrote it.
+  builder: stub/stub-1
+  judge: stub/stub-1
+expect:
+  equals: { refused: true }
+  contains: ["the judge must be a different model from the builder"]

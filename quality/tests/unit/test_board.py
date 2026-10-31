@@ -53,12 +53,41 @@ def test_agent_ready_alone_does_nothing_next_is_the_go_signal(services):
     assert c["run_id"].startswith("run_") and c["status"] == "doing"
 
 
-def test_a_vague_card_bounces_back_to_you_with_what_is_missing(services):
+def test_with_drafting_off_a_vague_card_bounces_back_with_what_is_missing(services):
+    services.settings.board.auto_draft = False
     b = services.board
     c = b.add("Improve the landing page", labels=[AGENT_READY], status="next")
     assert c["status"] == "waiting" and c["run_id"] is None
     assert waiting_on("you") in c["labels"]
     assert "Done when" in c["comments"][-1]["body"]
+
+
+def test_a_title_is_enough_the_missing_parts_are_drafted_and_it_starts(services):
+    b = services.board
+    c = b.add("What are the plans for the kitchen project", labels=[AGENT_READY], status="next", deliverable="brief")
+    assert c["run_id"].startswith("run_") and c["status"] == "doing"
+    assert "Constraints:" in c["brief"] and c["done_when"]          # the model gave nothing usable: the defaults
+    assert any("I drafted" in x["body"] for x in c["comments"])
+
+
+def test_drafting_never_overwrites_what_you_wrote(services, monkeypatch):
+    b = services.board
+    monkeypatch.setattr(type(b), "_ask_draft", lambda self, card: {
+        "why": "ignored", "questions": ["Which suppliers are cheapest?"]})
+    c = b.add("Kitchen suppliers", brief="We need a shortlist.\n- Who delivers fastest?", done_when="my own test")
+    c = b.draft(c["id"])
+    assert c["drafted"] == ["the constraints"]
+    assert c["brief"].startswith("We need a shortlist.\n- Who delivers fastest?\nConstraints:\n- Start from my notes")
+    assert "cheapest" not in c["brief"] and c["done_when"] == "my own test"
+    assert b.draft(c["id"])["drafted"] == []                       # nothing left to fill
+
+
+def test_a_spec_style_brief_gets_sections_added(services, monkeypatch):
+    b = services.board
+    monkeypatch.setattr(type(b), "_ask_draft", lambda self, card: {"questions": ["Q1?"], "constraints": ["100 words"]})
+    c = b.draft(b.add("Spec card", brief="# Spec card\n\n**Objective:** x", deliverable="table")["id"])
+    assert "## Research questions\n- Q1?" in c["brief"] and "## Constraints\n- Start from my notes" in c["brief"]
+    assert "100 words" not in c["brief"] and c["done_when"].startswith("One table")   # limits and Done when are KBOS's own
 
 
 def test_a_double_move_starts_one_run(services):
@@ -108,3 +137,13 @@ def test_external_agents_claim_their_cards(services):
 def test_a_card_brief_becomes_a_spec(services):
     spec = services.board.spec_for({"title": "T", "brief": READY["brief"], "done_when": READY["done_when"]})
     assert "**Done when:**" in spec and "## Constraints\n- notes only" in spec and "- How does bm25 work in FTS5?" in spec
+
+
+def test_the_draft_lookup_needs_two_shared_words_and_splits_packed_questions(services):
+    from kbos.board import _strs
+    b = services.board
+    b.add("Review the KBOS council screen")
+    b.add("Kitchen suppliers shortlist for KBOS")
+    assert b._titles(b.add("Improve KBOS")) == []                       # one shared word pulls in nothing
+    assert b._titles(b.add("Council screen fixes")) == ["Card: Review the KBOS council screen"]
+    assert _strs(["What changed? Why now?", " "], 4) == ["What changed?", "Why now?"]

@@ -42,6 +42,26 @@ interface BrainUI {
   setReady: (v: boolean) => void;
 }
 
+/** Which brain is on screen (M40): `all`, a project or a folder inside one. Every brain is built like the big one. */
+export interface BrainNode {
+  id: string; label: string; kind: string; parent: string | null; breadcrumbs: { id: string; label: string }[];
+  items_here: number; total: number; more: number;
+  children: { id: string; label: string; total: number; active_at?: string | null }[];
+}
+export const useBrainNav = create<{ id: string; node: BrainNode | null; rootTotal: number; go: (id: string) => void;
+  setNode: (n: BrainNode) => void }>((set) => ({
+  id: "all",
+  node: null,
+  rootTotal: 0,
+  go: (id) => set({ id: id || "all", node: null }),
+  setNode: (node) => set((s) => ({ node, rootTotal: node.id === "all" ? node.total : s.rootTotal })),
+}));
+
+/** Is a server event inside the brain on screen? (its scope is that brain or below it; unscoped = the whole brain) */
+export function inBrain(scope: string | null | undefined, brain: string): boolean {
+  return brain === "all" || (!!scope && (scope === brain || scope.startsWith(brain + "/")));
+}
+
 let seq = 0;
 export const useBrainUI = create<BrainUI>((set) => ({
   item: null,

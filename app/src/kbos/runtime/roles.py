@@ -18,7 +18,7 @@ SPEC_SHAPE = ('{"title": str, "objective": str, "questions": [2-4 focused resear
               '|"recap" (a meeting or conversation turned into decisions, actions and open questions), '
               '"done_when": "one testable sentence: what the finished deliverable must contain", "constraints": [str], "out_of_scope": [str], '
               '"crew": optional [{"label": "kebab-id", "role": "researcher"|"coder"|"analyst", "brief": "self-contained task", '
-              '"after": [labels whose results it needs]}]}')
+              '"after": [labels whose results it needs], "specialist": optional "slug" from the specialist list}]}')
 EVIDENCE_SHAPE = ('{"summary": str, "findings": [{"claim": str, "sources": ["S1", ...]}], '
                   '"gaps": [things you could not find]}')
 REPORT_SHAPE = '{"title": str, "markdown": "full report in markdown with [S#] citations, no Sources section"}'
@@ -47,6 +47,10 @@ async def run_director(ctx: TaskCtx) -> dict:
     text = f"Goal from the user:\n{inp['goal']}\n"
     if inp.get("feedback"):
         text += f"\nThe user reviewed your previous spec and said:\n{inp['feedback']}\nRevise accordingly.\n"
+    from .specialists import digest
+    if specs := digest(ctx.svc.settings, inp["goal"]):
+        text += ("\nSpecialists you may put on crew tasks (pick 1-3 that clearly fit, or none; give the slug without @):\n"
+                 + specs + "\n")
     spec, _ = await run_turn_loop(ctx, text, SPEC_SHAPE, memory_query=inp["goal"])
     # a drafted spec always passes the dispatch check: the defaults are the bar KBOS enforces anyway
     spec["done_when"] = spec.get("done_when") or f"a {spec['deliverable']} that answers every research question, each claim citing evidence"
@@ -160,8 +164,9 @@ async def run_writer(ctx: TaskCtx) -> dict:
     out["markdown"] = out["markdown"].split("\n## Sources")[0].rstrip() + "\n\n" + sources_section(out["markdown"], items)
     out["sources"] = items  # run-wide ids, so the dashboard's source cards match the report's [S#]
     cited = set(re.findall(r"\[(S\d+)\]", out["markdown"]))
-    sent = sum(len(i["passage"]) // 4 for i in items)
-    used = sum(len(i["passage"]) // 4 for i in items if i["id"] in cited)
+    from ..tokens import count
+    sent = sum(count(i["passage"]) for i in items)
+    used = sum(count(i["passage"]) for i in items if i["id"] in cited)
     ctx.emit("context", f"Cited {len(cited & {i['id'] for i in items})} of {len(items)} sources — {sent - used} evidence tokens unused",
              evidence_sent=len(items), evidence_cited=len(cited), evidence_unused_tokens=sent - used,
              efficiency=round(used / sent, 3) if sent else None)
@@ -225,3 +230,19 @@ async def run_verifier(ctx: TaskCtx) -> dict:
 
 ROLE_FN = {"director": run_director, "researcher": run_researcher, "coder": run_coder, "analyst": run_analyst,
            "writer": run_writer, "verifier": run_verifier}
+
+
+async def run_council_task(ctx: TaskCtx) -> dict:
+    from .council import run_council
+    return await run_council(ctx)
+
+
+ROLE_FN["council"] = run_council_task
+
+
+async def run_loop_task(ctx: TaskCtx) -> dict:
+    from .loop import run_loop
+    return await run_loop(ctx)
+
+
+ROLE_FN["loop"] = run_loop_task

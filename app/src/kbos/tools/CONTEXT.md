@@ -18,6 +18,8 @@ plus the registry that decides whether a given agent may call them.
 | `sandbox.py` | client for the `app/sandbox/` container |
 | `html_artifact.py` | single-file HTML artifacts (external scripts/styles stripped; served with a sandbox CSP) |
 | `alphaxiv.py` | MCP client for the alphaXiv paper corpus: `paper_search`, `paper_read`, `paper_ask`, `paper_code`, `researcher_lookup`, `paper_save` (approval); Bearer key `ALPHAXIV_API_KEY` |
+| `actions.py` | action tools in a run's workspace `data/runs/<id>/files/` (paths can't escape it): `http_request` (public hosts; non-GET asks you), `sheet_read` / `sheet_write`, `sqlite_query` (writes ask you), `write_output` (a deliverable file for the run's Files gallery); `outputs` / `missing_outputs` (what a team seat still owes); `record_debt` (M44: a shortcut on purpose → the debt ledger), `find_symbol` (M45: name → kind, file:line, used-by count from the code graph) |
+| `codemode.py` | code mode (M51): `find_tools` (signatures by need, incl. connectors and plugins), `run_tool_script` (a script in the sandbox calls tools through the gateway with a one-time token; only its prints and evidence return), `gateway_call` (refuses tools needing approval, computer tools, more than 20 calls or 30 s) |
 | `gdocs.py` | report → Google Doc (Drive upload with conversion) or downloadable HTML |
 
 ## Add a tool

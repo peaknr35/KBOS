@@ -1,0 +1,15 @@
+id: team-business-blueprint
+area: teams
+description: The shipped business-blueprint team doesn't finish with all eight blueprint files written.
+setup:
+  documents:
+    - title: Quoting today
+      text: "# Quoting\n\nWe quote kitchen jobs by hand in a spreadsheet; quotes take two days and prices get disputed."
+input:
+  type: team
+  team: business-blueprint
+  vars: { process: quoting a kitchen job }
+  rounds: 30
+expect:
+  equals:
+    files: [intake.md, problem.md, workflows.md, architecture.md, data-model.md, review.md, decisions.md, slices.md]

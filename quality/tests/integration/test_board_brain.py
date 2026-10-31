@@ -79,7 +79,7 @@ def test_a_person_finishing_a_card_also_teaches_the_brain(services):
 
 
 async def test_sleep_puts_due_decisions_and_stuck_cards_on_the_board(services):
-    from kbos.neuro.sleep import consolidate
+    from kbos.memory.loop.consolidate import consolidate
     d = services.decisions.record("Stop the nightly sync during the day", "stop it", review="0d")
     stuck = services.board.add("Waiting on the vendor")
     services.board.move(stuck["id"], "waiting")
@@ -94,7 +94,7 @@ async def test_sleep_puts_due_decisions_and_stuck_cards_on_the_board(services):
 
 
 def test_an_insight_becomes_a_card_once(services):
-    from kbos.neuro.sleep import insight
+    from kbos.memory.loop.consolidate import insight
     insight(services.db.conn, "theme", "Recurring theme: launch", "launch came up 4 times", [], "launch-w1")
     iid = services.db.conn.execute("SELECT id FROM insights").fetchone()[0]
     a = services.board.from_insight(iid)

@@ -1,0 +1,12 @@
+id: council-unanimity-crux
+area: council
+description: A unanimous first round is a warning, not a win; the Chair names the strongest unargued alternative as a crux.
+input:
+  type: council_score
+  options: ["Launch in March", "Launch in June", "Don't do it (keep doing what you do now)"]
+  weights: { strategy: 3, customer: 1, attention: 1 }
+  cards:
+    strategy: { scores: [8, 5, 2], ruin_risk: none, door: two-way, confidence: 4, pillar_score: 8 }
+    customer: { scores: [8.5, 5, 2], ruin_risk: none, door: two-way, confidence: 4, pillar_score: 8 }
+    attention: { scores: [8, 6, 2], ruin_risk: none, door: two-way, confidence: 4, pillar_score: 7 }
+expect: { equals: { unanimous: true }, contains: ["Unanimous round 1", "Launch in June"] }

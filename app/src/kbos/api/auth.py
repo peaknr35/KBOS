@@ -8,7 +8,9 @@ public:   no server auth; each request may carry X-Provider + X-Provider-Key (BY
 
 from __future__ import annotations
 
+import hashlib
 import hmac
+import time
 from dataclasses import dataclass
 
 from fastapi import Depends, Header, HTTPException, Request
@@ -49,6 +51,35 @@ def startup_check(settings: Settings) -> None:
         )
 
 
+LINK_TTL = 600
+_used_links: dict[str, float] = {}       # signature → expiry: a signed link works once
+
+
+def _link_sig(token: str, path: str, exp: str) -> str:
+    return hmac.new(token.encode(), f"{path}|{exp}".encode(), hashlib.sha256).hexdigest()
+
+
+def sign_link(token: str, path: str, ttl: int = LINK_TTL) -> str:
+    """A URL for one GET path that the browser can load without the token in it (HMAC of path + expiry)."""
+    exp = str(int(time.time()) + ttl)
+    base, _, query = path.partition("?")
+    sep = "&" if query else "?"
+    return f"{path}{sep}exp={exp}&sig={_link_sig(token, base, exp)}"
+
+
+def verify_link(token: str, path: str, exp: str, sig: str) -> bool:
+    now_s = time.time()
+    for s, e in list(_used_links.items()):     # forget spent links once they would have expired anyway
+        if e < now_s:
+            _used_links.pop(s, None)
+    if not exp.isdigit() or int(exp) < now_s or sig in _used_links:
+        return False
+    if not hmac.compare_digest(sig, _link_sig(token, path, exp)):
+        return False
+    _used_links[sig] = float(exp)
+    return True
+
+
 def get_settings_dep(request: Request) -> Settings:
     return request.app.state.services.settings
 
@@ -61,11 +92,20 @@ def caller(
     settings: Settings = Depends(get_settings_dep),
 ) -> Caller:
     if not settings.public:
+        from .remote import on_remote_port, tailnet_owner
+        if on_remote_port(request, settings):        # the tailnet door (api/remote.py): your Tailscale login, nothing else
+            if tailnet_owner(request, settings):
+                return Caller(provider=x_provider or None, byok_key=x_provider_key or None)
+            raise HTTPException(401, "this address only answers to the owner's Tailscale login")
         token = secret(settings.server.api_token_env)
         if token:
             supplied = (authorization or "").removeprefix("Bearer ").strip()
-            if not supplied:  # EventSource can't set headers; allow ?token= for SSE GETs
-                supplied = request.query_params.get("token", "")
+            # Never a token in a URL (it lands in logs, history, Referer). Things the browser loads by itself (an iframe,
+            # a download) use a signed link instead: /api/link → ?sig=&exp=, for that one path, once, for 10 minutes.
+            if not supplied and request.method == "GET" and request.query_params.get("sig"):
+                if verify_link(token, request.url.path, request.query_params.get("exp", ""), request.query_params.get("sig", "")):
+                    return Caller(provider=x_provider or None, byok_key=x_provider_key or None)
+                raise HTTPException(401, "this link expired or was already used: open it again from the dashboard")
             if not hmac.compare_digest(supplied, token):
                 raise HTTPException(401, "missing or invalid API token")
     return Caller(provider=x_provider or None, byok_key=x_provider_key or None)
@@ -87,6 +127,11 @@ def board_person(
     if settings.public:
         raise HTTPException(404, "not available in public mode (nothing is stored on this server)")
     board = request.app.state.services.board
+    from .remote import on_remote_port, tailnet_owner
+    if on_remote_port(request, settings):
+        if tailnet_owner(request, settings):
+            return board.owner()
+        raise HTTPException(401, "this address only answers to the owner's Tailscale login")
     # header only: a token in the URL leaks into logs, history and Referer headers (the board needs no SSE)
     supplied = (authorization or "").removeprefix("Bearer ").strip()
     token = secret(settings.server.api_token_env)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BookOpenText, Bot, Brain, Cable, CalendarCheck, Columns3, FlaskConical, FolderKanban, FolderLock, FlaskRound, Library, MessageSquare, Settings as Cog, Users, X } from "lucide-react";
+import { Activity, BookOpenText, Bot, Brain, BrainCircuit, Cable, CalendarCheck, Columns3, FlaskConical, FolderKanban, FolderLock, FlaskRound, Gavel, Library, MessageSquare, Microscope, Repeat, Settings as Cog, Smartphone, Users, Warehouse, X } from "lucide-react";
 import { api, loadConfig } from "./lib/api";
 import { useSettings } from "./store/settings";
 import { Toasts } from "./components/ui";
@@ -26,13 +26,25 @@ import { Settings } from "./screens/Settings";
 import { Files } from "./screens/Files";
 import { Board } from "./screens/Board";
 import { Connections } from "./screens/Connections";
+import { Council } from "./screens/Council";
+import { Loop } from "./screens/Loop";
+import { Pocket } from "./screens/Pocket";
+import { Station } from "./screens/Station";
+import { ContextLab } from "./screens/ContextLab";
+import { BrainMap } from "./brain/BrainMap";
+import { Assistant } from "./components/Assistant";
 
 // Each nav item is tied to the brain region it lives in (hover shows it; the region lights up).
 const NAV = [
-  { to: "/", label: "Ask", icon: MessageSquare, region: "broca" },
+  { to: "/", label: "Assistant", icon: MessageSquare, region: "broca" },
+  { to: "/brain", label: "Look inside the brain", icon: BrainCircuit, region: "thalamus", personal: true },
   { to: "/research", label: "Research", icon: FlaskConical, region: "prefrontal" },
   { to: "/board", label: "Board", icon: FolderKanban, region: "prefrontal", personal: true, boardBadge: true },
   { to: "/workers", label: "Workers", icon: Users, region: "cerebellum", personal: true, badge: true },
+  { to: "/council", label: "Council", icon: Gavel, region: "prefrontal", personal: true },
+  { to: "/loop", label: "Loop", icon: Repeat, region: "cingulate", personal: true },
+  { to: "/station", label: "Station", icon: Warehouse, region: "cerebellum", personal: true },
+  { to: "/pocket", label: "Pocket", icon: Smartphone, region: "cerebellum", personal: true },
   { to: "/today", label: "Today", icon: CalendarCheck, region: "prefrontal", personal: true },
   { to: "/knowledge", label: "Knowledge", icon: Library, region: "temporal", personal: true },
   { to: "/wiki", label: "Wiki", icon: BookOpenText, region: "temporal", personal: true },
@@ -40,6 +52,7 @@ const NAV = [
   { to: "/compare", label: "Compare", icon: Columns3, region: "brainstem" },
   { to: "/agents", label: "Agents", icon: Bot, region: "motor", personal: true },
   { to: "/evals", label: "Evals", icon: FlaskRound, region: "cingulate", personal: true },
+  { to: "/contextlab", label: "Context Lab", icon: Microscope, region: "cingulate", personal: true },
   { to: "/jobs", label: "Jobs", icon: Activity, region: "occipital", personal: true, jobs: true },
   { to: "/files", label: "Files", icon: FolderLock, region: "hippocampus", personal: true },
   { to: "/connections", label: "Connections", icon: Cable, region: "thalamus", personal: true },
@@ -55,6 +68,7 @@ export function App() {
   const select = useBrainUI((s) => s.select);
   const personal = config?.mode !== "public";
   const home = loc.pathname === "/";
+  const inside = loc.pathname === "/brain";          // the full brain: regions, the brains inside it, senses
   const runningJobs = Object.values(useJobs((s) => s.jobs)).filter(isRunning).length;
 
   useEffect(() => {
@@ -80,8 +94,8 @@ export function App() {
   }, [loc.pathname]); // eslint-disable-line
   useEffect(() => {
     document.documentElement.dataset.theme = "dark";
-    if (!home) select(null);
-  }, [home]); // eslint-disable-line
+    if (!inside) select(null);
+  }, [inside]); // eslint-disable-line
   useEffect(() => {
     if (!personal || !config) return;
     const poll = () => {
@@ -95,7 +109,7 @@ export function App() {
 
   return (
     <div className="neuro-shell">
-      <BrainCanvas dimmed={!home} />
+      <BrainCanvas mode={inside ? "full" : home && personal ? "presence" : "dimmed"} />
 
       <nav className="glass rail">
         <button className="rail-brand" onClick={() => nav("/")} title="KBOS — your second brain">K</button>
@@ -133,10 +147,11 @@ export function App() {
         </div>
       )}
 
-      {home ? (
+      {home || inside ? (
         <>
-          {personal && <NeuralStats />}
-          {personal && <RegionsPanel />}
+          {home && personal && <Assistant />}
+          {inside && personal && <NeuralStats />}
+          {inside && personal && <RegionsPanel />}
           <Ask />
         </>
       ) : (
@@ -148,6 +163,10 @@ export function App() {
             <Route path="/board" element={<Board />} />
             <Route path="/connections" element={<Connections />} />
             <Route path="/workers" element={<Workers />} />
+            <Route path="/council" element={<Council />} />
+            <Route path="/loop" element={<Loop />} />
+            <Route path="/station" element={<Station />} />
+            <Route path="/pocket" element={<Pocket />} />
             <Route path="/today" element={<Today />} />
             <Route path="/knowledge" element={<Knowledge />} />
             <Route path="/wiki" element={<Wiki />} />
@@ -156,6 +175,8 @@ export function App() {
             <Route path="/memory" element={<Memory />} />
             <Route path="/agents" element={<Agents />} />
             <Route path="/evals" element={<Evals />} />
+            <Route path="/contextlab" element={<ContextLab />} />
+            <Route path="/brainmap" element={<div className="page page-narrow"><BrainMap /></div>} />
             <Route path="/settings" element={<Settings />} />
           </Routes>
         </main>

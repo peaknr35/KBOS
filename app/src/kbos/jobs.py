@@ -46,8 +46,11 @@ def _alive(pid: int) -> bool:
 class Job:
     """with Job(svc, "Sync", total=7) as job: ... job.progress(done, current="E:/Plant Pilot") ..."""
 
-    def __init__(self, svc, name: str, total: int = 0, unit: str = "items", kind: str = "ingest"):
+    def __init__(self, svc, name: str, total: int = 0, unit: str = "items", kind: str = "ingest", exclusive: bool = True):
+        """exclusive=False: work that never writes the database (a network upload of a file already on disk) shows up on
+        the Jobs screen like any job but doesn't take the one-at-a-time slot, so it never holds the others up."""
         self.svc, self.name, self.total, self.unit, self.kind = svc, name, total, unit, kind
+        self.exclusive = exclusive
         self.id = "job_" + uuid.uuid4().hex[:10]
         self.done = 0
         self.started = 0.0
@@ -124,7 +127,7 @@ class Job:
         """Hand the slot to the job that is waiting, wait for it to finish, then take the slot back and carry on.
         Call it only between units of work (nothing half-written). False when nobody is waiting."""
         other = self.wanted()
-        if not other or self._nested:
+        if not other or self._nested or not self.exclusive:      # a non-exclusive job holds no slot to hand over
             return False
         self._emit("waiting", f"{self.name}: paused so “{other}” can run — carries on after it")
         self._lock.unlink(missing_ok=True)
@@ -136,7 +139,8 @@ class Job:
         return True
 
     def __enter__(self) -> "Job":
-        self._acquire()
+        if self.exclusive:
+            self._acquire()
         self.started = time.time()
         self._emit("started", f"{self.name}: started" + (f" ({self.total} {self.unit})" if self.total else ""))
         return self
@@ -150,7 +154,7 @@ class Job:
             else:
                 self._emit("failed", f"{self.name}: failed — {ev}")
         finally:
-            if not self._nested:
+            if self.exclusive and not self._nested:
                 self._lock.unlink(missing_ok=True)
         return False
 

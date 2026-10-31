@@ -6,14 +6,18 @@ bounded **evidence packet** (MemCompile principle) so every answer cites `[S#]` 
 
 ## Start here
 - `__init__.py` — `Knowledge` service: `ingest_path`, `ingest_file`, `ingest_text`, `search`, `evidence`, `documents`.
-- `answer.py` — `answer_stream()`: memory recall → search → web fallback → streamed cited answer → archive → memory.observe.
+- `intent.py` — `classify()`: chat (small talk) / learn (general questions) / mine (your notes, projects, people, "where is") / maybe (anything else: your notes only if they clearly cover it). Local and instant; `notes` = auto | always | never overrides. Chat and learn never search or recall memory.
+- `answer.py` — `answer_stream()`: intent (chat and learn answer plainly via `_plain`) → answer cache → memory recall → search → web fallback → router → assistant profile + PII masking → streamed cited answer → archive → memory.observe.
+- `router.py` — `route()`: a short factual question with strong evidence goes to `[models] cheap`; reasoning, follow-ups, weak evidence stay on the default. The reason goes in the ledger.
+- `cache.py` — answer cache (`answer_cache`, migration 0016): key = normalized question + library/memory/claims version + model + profile; `[cache] answers_ttl_s`; `stats()` for Today, doctor and `/metrics`.
 
 ## File map
 | File | Owns |
 |---|---|
 | `chunking.py` | Frontmatter + `[[wikilinks]]` cleanup, heading-aware chunks, PDF pages |
-| `search.py` | Key terms, BM25 OR/AND lists, RRF k=60, recency, `coverage`. Ranking joins read the covering indexes from migration 0010 (`INDEXED BY`), so 1M+ passages stay fast on slow disks; past `LARGE` (300k) passages ranking runs inside the FTS index and the collection comes from an in-memory map (≈1 byte per passage), and very common terms leave the OR list; results identical (`quality/tests/unit/test_search_scale.py`, `ops/scripts/bench_search.py`) |
-| `evidence.py` | `EvidencePacket` (budgeted, ≤2 passages/doc, injection flags), `add_web()` |
+| `search.py` | Key terms, BM25 OR/AND lists, RRF k=60, recency, `coverage`. Ranking joins read the covering indexes from migration 0010 (`INDEXED BY`), so 1M+ passages stay fast on slow disks; past `LARGE` (300k) passages ranking runs inside the FTS index and the collection comes from an in-memory map (≈1 byte per passage), and very common terms leave the OR list (term counts saved in `data/cache/<db>-df.json`, so a restart doesn't recount them; a search over 2 s logs its stage timings to `kbos.log`); results identical (`quality/tests/unit/test_search_scale.py`, `ops/scripts/bench_search.py`) |
+| `evidence.py` | `EvidencePacket` (budgeted, ≤2 passages/doc, injection flags), `compose()` picks passages for what they add, near-repeats skipped, `missing` terms (M32), `add_web()` |
+| `capture.py` | quick capture from the phone (M33): "Remember …" → memory, anything else → a `Captured: …` note; links are never fetched |
 
 ## Named documents
 If a question contains most of a document's title (`named_documents`), that document's first 3 passages

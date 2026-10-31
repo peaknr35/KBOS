@@ -1,0 +1,13 @@
+id: vocab-synonym-normalized
+area: vocabulary
+description: A document that uses a synonym is tagged with the official term, not the word it used.
+input:
+  type: vocab
+  check: synonym
+  terms:
+    - {pref_label: CRM, alt_labels: [Salesforce, customer system], type: application-component}
+    - {pref_label: Order Fulfilment, alt_labels: [order processing], type: business-process}
+  title: Weekly sales SOP
+  text: "# Weekly sales SOP\n\nLog every deal in Salesforce before order processing starts."
+expect:
+  equals: { tags: [CRM, Order Fulfilment] }

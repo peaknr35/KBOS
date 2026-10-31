@@ -7,12 +7,23 @@ Validate requests (Pydantic), authenticate (`auth.py`), call services, stream ev
 | File | Routes |
 |---|---|
 | `app.py` | `create_app()`; trusted-host check in personal mode (`[server] allowed_hosts`; the WhatsApp webhook is exempt); provider-error mapping; `/mcp` (Claude bridge, personal mode, `kbos.mcp`); mounts `app/web/dist` with SPA fallback |
-| `auth.py` | `caller` dependency (personal bearer token / public BYOK headers), `personal_only`, startup refusal (exposed host or a tunnel domain in `allowed_hosts` without a token), `board_person` (board routes only) |
+| `auth.py` | `caller` dependency (personal bearer token, never in a URL: signed links `sign_link`/`verify_link` for one path, once, 10 min / public BYOK headers), `personal_only`, startup refusal (exposed host or a tunnel domain in `allowed_hosts` without a token), `board_person` (board routes only) |
 | `sse.py` | `sse()` formatter, `stream()` response |
 | `snapshot.py` | `Snapshot`: `/api/brain` + `/api/knowledge` counts stay exact while fast; once slow (big library, busy disk) the last one is served at once and refreshed in the background (`data/cache/<name>.json`) |
-| `routes_connectors.py` | `/api/connectors` (list, add, test, tools, enable, remove, sync, import preview/apply), `/api/computer` (profile, scan, suggest, access); owner only |
+| `routes_connectors.py` | `/api/connectors` (list, add, test, tools, enable, remove, sync, import preview/apply, `POST /api/connectors/notebooklm` preset), `/api/computer` (profile, scan, suggest, access); owner only |
+| `routes_teams.py` | `/api/teams` list, `POST /api/teams/{key}/run`, `PUT /api/teams/{key}/schedule`, `GET|PUT /api/teams/{key}/station` (Station view, M28); `/api/version` (update check only when `[updates] check`), `/api/changelog` + `/seen` (What's new) |
+| `routes_feedback.py` | `POST /api/answers/{id}/feedback` (👍 / 👎 / a correction → episode, outcome learning, attribution), `/api/episodes`, `/api/episodes/stats` (M29) |
+| `routes_vocab.py` | `/api/vocab/terms` (list, add, PATCH approve / retire / fix), `/api/vocab/review`, `/api/vocab/documents/{id}`, `/api/vocab/types` (M31) |
+| `routes_pocket.py` | the phone (M33): `GET /api/pocket/pair` (tailnet address + QR SVG, never a token), `POST /api/pocket/capture`, `POST /pocket/share` (the PWA share target) |
+| `routes_contextlab.py` | Context Lab (M34): `/api/contextlab/suites`, `/preview` (the submitted inputs, no model call), `/runs` (start in the background, list, detail, a trial, CSV / HTML export) |
+| `routes_learning.py` | the learning loop's review queues (M37–M38): `/api/learning/skills` (+ approve / retire), `/owner-model` (+ decide), `/work`, `/rubrics` |
+| `routes_brain.py` (M40–M41 additions) | `/api/brain?brain=<id>` (one folder's brain), `/api/brains` (child brains, breadcrumbs), `/api/brains/senses`, `/learning`, `/nerves`, `POST /api/brains/think`, `/api/activity?brain=`, `/api/brain/item?brain=` |
+| `routes_loops.py` | `/api/loops` start/list/one, `/api/loop/models`; `/api/lessons` (list, add, status), `POST /api/runs/{id}/keep` (keep feedback as a lesson); `/api/daily-log`; `/api/spend` |
+| `remote.py` | The phone door (M27): on the `[remote] port` listener only, your Tailscale login + tailnet host count as you (`tailnet_owner`); used by `auth.caller`, `board_person` and the host check |
+| `routes_council.py` | `/api/council` convene, list, detail (verdict, rounds, the Chair's question), `ask` one seat, seats + roster; `/api/specialists` catalog + star |
 | `routes_board.py` | `/api/board` cards, move, labels, assign, comments, share text, `context`, `from-insight`, people + board tokens (teammates see only their cards); auth `board_person` (owner token or a board-only person token) |
-| `routes_system.py` | `/healthz`, `/readyz`, `/api/config` |
+| `routes_system.py` | `/healthz`, `/readyz`, `/metrics` (owner only, Prometheus text), `/api/config`, `POST /api/link` (a signed link for an iframe or download) |
+| `ratelimit.py` | token bucket per caller (`[server] rate_per_min`, `heavy_per_min` for model-backed routes); 429 + `Retry-After`; health checks exempt |
 | `routes_chat.py` | `POST /api/chat` (SSE), `/api/conversations` |
 | `routes_knowledge.py` | `/api/knowledge` list, search, notes, upload, ingest-path, delete |
 | `routes_memory.py` | `/api/memory` CRUD, recall, today, approve/correct/resolve |
@@ -23,6 +34,7 @@ Validate requests (Pydantic), authenticate (`auth.py`), call services, stream ev
 | `routes_integrations.py` | WhatsApp webhook |
 | `routes_evals.py` | eval runs + results |
 | `routes_files.py` | `/api/files` Telegram storage: status + list, upload, download, `POST /api/files/backup` |
+| `routes_gateway.py` | `POST /api/tool-gateway/call` (M51): agent scripts in the sandbox call tools; a one-time script token, not the API token (host-exempt, listed public in the probe) |
 | `routes_openai.py` | `/v1/models`, `/v1/chat/completions` (OpenAI-compatible, streaming): grounded answers + sources for any OpenAI-style app; token-protected, read-only, personal mode only |
 
 ## Invariants

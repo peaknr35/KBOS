@@ -1,0 +1,21 @@
+id: codecheck-clean-passes
+area: code-gate
+description: Correct code is flagged, or broken code (a syntax error, an undefined name, bad JSON) isn't.
+input:
+  type: codecheck
+  check: files
+  files:
+    ok.py: "def f():\n    return 1\n"
+    ok.json: '{"a": 1}'
+    notes.md: "# not code, never checked"
+expect:
+  equals: { problems: 0 }
+variants:
+  - name: broken
+    input:
+      files:
+        bad.py: "def f(:\n    return 1\n"
+        undefined.py: "def g():\n    return nothing_here\n"
+        bad.json: '{"a": 1,}'
+    expect:
+      equals: { problems: 3 }

@@ -1,0 +1,11 @@
+id: unknown-overdue-on-today
+area: research
+description: A research question past its time limit doesn't show on Today.
+input:
+  type: unknown
+  question: Which OCR handles crumpled receipts?
+  decision: Pick an OCR engine
+  due: "2020-01-01"
+  check_today: true
+expect:
+  equals: { status: open, on_today: true }

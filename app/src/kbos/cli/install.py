@@ -67,7 +67,7 @@ def run_install(interactive: bool = True) -> None:
     if interactive:
         print("\n1/3  API keys. Paste keys for the providers you use (Enter to skip). Input is hidden.")
         print("     No key at all? KBOS still works offline with the 'stub' model or local models via Ollama.")
-        for name, env, label in PROVIDER_KEYS:
+        for _name, env, label in PROVIDER_KEYS:
             if secret(env):
                 print(f"  {label}: already set")
                 continue

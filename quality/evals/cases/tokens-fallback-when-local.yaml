@@ -1,0 +1,6 @@
+id: tokens-fallback-when-local
+area: tokens
+description: Token counting downloads the tokenizer by itself, or claims exact counts without the encoding file.
+input: { type: tokens, text: "How many tokens is this sentence, roughly?" }
+expect:
+  equals: { exact: false, is_estimate: true }

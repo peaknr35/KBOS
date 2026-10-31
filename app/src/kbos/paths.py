@@ -26,10 +26,18 @@ CONFIG_DIR = ROOT / "factory" / "config"
 AGENTS_DIR = CONFIG_DIR / "agents"
 POLICIES_DIR = CONFIG_DIR / "policies"
 WIKI_SCHEMA = CONFIG_DIR / "wiki" / "SCHEMA.md"
+VOCAB_DIR = CONFIG_DIR / "vocabulary"                # term types + named relations (the glossaries live in the database)
+VAULT_TEMPLATES = ROOT / "factory" / "templates" / "vault"   # the vault's router + folder CONTEXT wording (wiki/layout.py)
 SETTINGS_EXAMPLE = CONFIG_DIR / "settings.example.toml"
 CONTRACTS_DIR = ROOT / "factory" / "contracts"
 WORKFLOWS_DIR = ROOT / "factory" / "workflows"
 RUBRICS_DIR = ROOT / "factory" / "rubrics"
+SPEC_TEMPLATES_DIR = ROOT / "factory" / "templates" / "spec"   # M42: the default constitution `kbos spec` starts from
+SPECIALISTS_DIR = CONFIG_DIR / "specialists"        # specialists that ship with KBOS (imported ones: data/specialists/)
+COUNCIL_SEATS_DIR = CONFIG_DIR / "council" / "seats"  # council role seats (private named lenses: data/council/lenses/)
+TEAMS_DIR = CONFIG_DIR / "teams"                      # team templates that ship with KBOS (yours: data/teams/)
+VERSION_FILE = ROOT / "VERSION"                       # the installed KBOS version (kbos update compares it)
+CHANGELOG = ROOT / "CHANGELOG.md"                     # what changed, newest first (What's new reads it)
 
 # ---- app ------------------------------------------------------------------------------------------------------
 WEB_DIR = ROOT / "app" / "web"
@@ -38,6 +46,7 @@ PLUGINS_DIR = ROOT / "app" / "plugins"
 
 # ---- quality --------------------------------------------------------------------------------------------------
 EVAL_CASES_DIR = ROOT / "quality" / "evals" / "cases"
+CONTEXTLAB_SUITES_DIR = ROOT / "quality" / "evals" / "contextlab"   # Context Lab suites that ship with KBOS (yours: data/contextlab/suites/)
 
 # ---- private product (never moves, gitignored) -----------------------------------------------------------------
 ENV_FILE = ROOT / ".env"

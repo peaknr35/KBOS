@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { X } from "lucide-react";
+import { exit } from "../lib/motion";
 
 // ---------- toasts ----------
 interface Toast { id: number; text: ReactNode; kind?: "ok" | "bad" | "info" }
@@ -31,15 +32,22 @@ export function Toasts() {
 }
 
 // ---------- modal ----------
-export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose: done, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const bg = useRef<HTMLDivElement>(null);
+  const closing = useRef(false);
+  const onClose = () => {                       // fade out first (lib/motion.ts), then really close
+    if (closing.current) return;
+    closing.current = true;
+    (bg.current ? exit(bg.current) : Promise.resolve()).then(done);
+  };
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
+  }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal" style={wide ? { width: "min(1200px, 100%)" } : undefined} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-bg" role="presentation" onClick={onClose} ref={bg}>
+      <div className="modal" role="dialog" aria-modal="true" style={wide ? { width: "min(1200px, 100%)" } : undefined} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div style={{ flex: 1, minWidth: 0 }} className="ellipsis">{title}</div>
           <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close"><X size={16} /></button>
@@ -48,6 +56,14 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
       </div>
     </div>
   );
+}
+
+// ---------- pressable: a clickable row that works like a button (keyboard focus, Enter, Space) ----------
+export function pressable(fn: () => void) {
+  return {
+    role: "button" as const, tabIndex: 0, onClick: fn,     // cursor + focus ring: styles.css [role="button"]
+    onKeyDown: (e: ReactKeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } },
+  };
 }
 
 // ---------- dropdown menu ----------
@@ -61,8 +77,8 @@ export function Menu({ trigger, children }: { trigger: ReactNode; children: Reac
   }, []);
   return (
     <div className="menu" ref={ref}>
-      <span onClick={() => setOpen(!open)}>{trigger}</span>
-      {open && <div className="menu-pop" onClick={() => setOpen(false)}>{children}</div>}
+      <span {...pressable(() => setOpen(!open))} aria-haspopup="menu" aria-expanded={open}>{trigger}</span>
+      {open && <div className="menu-pop" role="menu" onClick={() => setOpen(false)}>{children}</div>}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 ---
 id: M9
-title: Memory governance (from Nati OS)
+title: Memory governance (from an earlier prototype)
 status: review
 updated: 2026-10-25
 ---

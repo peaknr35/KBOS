@@ -1,0 +1,31 @@
+# A weekly look at your own work: good for a schedule, e.g.  kbos team schedule weekly-report "mon 08:00"
+key: weekly-report
+name: Weekly report
+description: What changed in your notes, projects and decisions this week, what's stuck, and what to do next.
+mission: "My week in review{focus}"
+vars:
+  focus: optional - a project or area to focus on, e.g. " for the KBOS project"
+budget_tokens: 120000
+max_workers: 2
+done_when: the summary names what moved, what's stuck and three next actions, each tied to a note or decision
+constraints:
+  - Only the user's own notes, memories and decisions; no web.
+  - Under 500 words.
+review:
+  model: default
+seats:
+  - label: changes
+    role: analyst
+    model: cheap
+    brief: >
+      From the user's notes, memories and decisions, list what changed in the last 7 days{focus}: new notes,
+      decisions made or due for review, projects that moved and ones that went quiet.
+    outputs: [changes.md]
+  - label: next
+    role: analyst
+    model: default
+    after: [changes]
+    brief: >
+      From what changed this week{focus}, pick what's stuck and why, and three concrete next actions for the coming
+      week, each tied to a note or decision.
+    outputs: [next-week.md]

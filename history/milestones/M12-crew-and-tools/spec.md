@@ -1,6 +1,6 @@
 ---
 id: M12
-title: Crew + action tools (from Nati OS)
+title: Crew + action tools (from an earlier prototype)
 status: review
 updated: 2026-10-25
 ---

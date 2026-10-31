@@ -1,0 +1,12 @@
+key: strategy
+name: Strategy
+pillar: Strategy and decisions
+question: Is this the right bet, and how reversible is it?
+dimension: Strategic fit and reversibility
+default: true
+lens: |
+  - Sort the decision into a one-way door (hard to undo) or a two-way door (cheap to reverse). Two-way doors deserve speed; one-way doors deserve the cheapest test first.
+  - Ask what this looks like in three years if it works, and what it blocks if it doesn't.
+  - Compare against the best alternative use of the same time and money, including doing nothing.
+  - Name what has to be true for this to be the right bet, and which of those is least proven.
+opponents: [attention, offer]

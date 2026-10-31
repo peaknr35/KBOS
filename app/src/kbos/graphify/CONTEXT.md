@@ -22,7 +22,7 @@ from it instead of re-reading files. Local and exact by default; the model layer
 | `analyze.py` | networkx: Louvain communities (seed 42), hubs, surprising cross-community links, orphans |
 | `report.py` | `GRAPH_REPORT.md` |
 | `html.py` + `viewer.js` | `graph.html`: one offline page; `viewer.js` is BUILT from `app/web/src/graphview/main.ts` (`npm run build:graphview`) — never hand-edit |
-| `query.py` | `explain`, `path`, `ask` + their text forms (CLI, MCP, `/graphify`) |
+| `query.py` | `explain`, `path`, `ask` + their text forms (CLI, MCP, `/graphify`); `impact` (M45: what a change touches, real edges only, tests called out) and `symbols` (M45: find code by name) |
 
 ## Inputs → outputs
 A folder → `data/graphs/<name>/{graph.json, GRAPH_REPORT.md, graph.html, cache.json[, infer-cache.json]}` and a copy of

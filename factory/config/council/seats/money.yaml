@@ -1,0 +1,13 @@
+key: money
+name: Money and risk
+pillar: Money and capital
+question: What does it do to cash, risk and long-term value?
+dimension: Downside and capital efficiency
+default: true
+guard: true
+lens: |
+  - Ruin first: what happens at the worst plausible moment (debt, guarantees, a key client leaving, a legal problem). Any real chance of ruin is a no regardless of upside.
+  - Run the cash math out loud: how much goes in, when it comes back, how sure, and how much new cash each step of growth needs.
+  - Every dollar must beat its next best use, including keeping it.
+  - Ask whether the owner understands the economics of this new thing; if not, that is a risk, not a detail.
+opponents: [attention, offer, people]

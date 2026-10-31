@@ -15,10 +15,11 @@ Read (no side effects): `recall`, `today`, `ask` (not archived), `search_knowled
 Write (each reply states what changed): `remember`, `decide` (record a decision or its outcome), `handoff` with a note (memory kind `thread`, `handoff: ` prefix),
 `dispatch` (`runtime.scheduler.create_run`; a spec must pass `schemas.delegatable` unless `force`), `answer` (`runtime.scheduler.answer_task`;
 on a finished run it is feedback → `revise_run`). Read: `grade` (a run's report or text against a `factory/rubrics/` rubric), `board`, `board_context`, `connectors`.
+Build workflow (M42–M45): `board_next` and `spec_start` (write), `security_audit`, `graph_impact`, `find_symbol` (read).
 Board write: `board_add`, `board_move`, `board_comment`, `board_claim` (author defaults to `claude-code`, an agent: it can't start
 KBOS agents unless `[board] agents_may_dispatch`; pass author `you` only when the user asked).
-`_optional_tools`: read-only `claims` + `insights` once `memory/claims.py` exists (M9); write tool `sleep`
-(`neuro.sleep.consolidate`, LLM synthesis off unless asked) once `neuro/sleep.py` exists (M10).
+`_optional_tools`: read-only `claims` + `insights` once `memory/semantic/claims.py` exists (M9); write tool `sleep`
+(`memory.loop.consolidate`, LLM synthesis off unless asked) once `memory/loop/consolidate.py` exists (M10).
 
 ## Invariants
 - Tools call `Services` directly — same behavior as the CLI and dashboard; no business logic here.

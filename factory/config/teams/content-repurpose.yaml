@@ -1,0 +1,38 @@
+# Turn one piece you already wrote into posts for other channels. Point it at a note in your library.
+key: content-repurpose
+name: Repurpose a piece
+description: One article or note → social posts, a short video script and a newsletter blurb, in your own words.
+mission: "Repurpose {source} for {audience}"
+vars:
+  source: the title or topic of the piece in your notes to repurpose
+  audience: optional - who it's for (default your usual readers)
+budget_tokens: 150000
+max_workers: 3
+done_when: three channel files exist and each keeps the original's main point and examples
+constraints:
+  - Use only what the original says; mark anything new as a suggestion.
+  - Keep your voice from the original; no hype words.
+review:
+  model: default
+seats:
+  - label: social
+    role: analyst
+    model: cheap
+    brief: >
+      Find "{source}" in the user's notes and write 8 short social posts from it (one idea each, under 280
+      characters, no hashtag spam) plus one 6-post thread.
+    outputs: [social.md]
+  - label: video
+    role: analyst
+    model: cheap
+    brief: >
+      Find "{source}" in the user's notes and write a 60-90 second video script from it: a hook in the first line,
+      three beats, a close. Mark on-screen text separately from what is said.
+    outputs: [video-script.md]
+  - label: newsletter
+    role: analyst
+    model: cheap
+    brief: >
+      Find "{source}" in the user's notes and write a 150-word newsletter blurb and three subject lines for
+      {audience}.
+    outputs: [newsletter.md]

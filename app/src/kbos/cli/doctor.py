@@ -157,6 +157,17 @@ def _embeddings(r: Report, s) -> None:
     fix = ("reinstall Ollama (ollama.com) and run: ollama pull " + emb.split("/", 1)[1]) if prov_name == "ollama" \
         else "check the provider key and model name"
     r.add(OK if ok else FAIL, "semantic search", f"{emb}: {detail}", fix)
+    try:
+        from ..providers.embeddings import vector_guard
+        from ..storage import Database
+        db = Database(s.db_path)
+        top = db.conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]    # not max(rowid): re-imports leave gaps
+        g = vector_guard(db.conn, emb, max(0, top - db.conn.execute("SELECT COUNT(*) FROM embeddings WHERE model=?", (emb,)).fetchone()[0]))
+        db.close()
+    except Exception:  # noqa: BLE001 - the database check reports a broken database
+        return
+    r.add(WARN if g["too_big"] else OK, "vector memory", f"all {g['vectors']:,} passages ≈ {g['matrix_gb']} GB of {g['ram_gb']} GB RAM",
+          "too big for brute-force search: embed part of the library (kbos embed --limit) or add an ANN index")
 
 
 def _mcp(r: Report) -> None:
@@ -187,12 +198,119 @@ def _nightly(r: Report, s) -> None:
           ("found" if found else "missing"), "see docs/operations/sync.md to schedule SYNC.bat")
 
 
+def _prompts(r: Report, s) -> None:
+    """The Friday-tweak guard: prompts, personas, rubrics or the assistant profile changed since the last passing eval."""
+    from ..evals.runner import last_passing, prompt_fingerprint
+    from ..services import Services
+    try:
+        svc = Services(s)
+        last = last_passing(svc)
+        now_fp = prompt_fingerprint(s)
+        svc.db.close()
+    except Exception:  # noqa: BLE001 - the database check above reports a broken database
+        return
+    if last is None:
+        r.add(WARN, "evals", "no fully passing eval run yet", "kbos eval gate")
+    elif last.get("prompts") != now_fp:
+        r.add(WARN, "evals", "prompts, personas, rubrics or the assistant profile changed since the last passing eval",
+              "kbos eval gate  (before you rely on the change)")
+    else:
+        r.add(OK, "evals", f"last passing run {last['id']} matches the current prompts")
+
+
+def _teams(r: Report, s) -> None:
+    from .. import __version__
+    from ..runtime.teams import schedules
+    sched = schedules(s)
+    r.add(OK, "version", f"KBOS {__version__} (what changed: CHANGELOG.md · update safely: kbos update --check)")
+    if not sched:
+        return
+    when = ", ".join(f"{k} every {v['when']}" for k, v in sched.items())
+    if not (s.budget.daily_usd or s.budget.daily_tokens):
+        r.add(WARN, "scheduled teams", f"{when}, with no daily cap",
+              "set [budget] daily_usd in settings.toml: scheduled teams run while you're away")
+    elif not s.teams.schedules:
+        r.add(WARN, "scheduled teams", f"{when}, but [teams] schedules = false (they won't fire)")
+    else:
+        r.add(OK, "scheduled teams", f"{when} (fire while `kbos up` is running)")
+
+
+def _pocket(r: Report, s) -> None:
+    """Pocket Mission Control: the phone door (Tailscale) and the Telegram alerts."""
+    from .. import notify
+    if s.remote.trust_tailnet:
+        ok = bool(s.remote.tailnet_host and s.remote.owner_login)
+        r.add(OK if ok else WARN, "phone (Tailscale)",
+              f"https://{s.remote.tailnet_host} for {s.remote.owner_login}" if ok else "on, but no tailnet name or login",
+              "" if ok else "run: kbos remote tailscale")
+    else:
+        r.add(OK, "phone (Tailscale)", "off (kbos remote tailscale turns it on; docs/connect/phone.md)")
+    r.add(OK, "phone alerts", "on: your Telegram bot (kbos notify test)" if notify.enabled(s)
+          else "off (needs TELEGRAM_BOT_TOKEN + TELEGRAM_CHANNEL_ID in .env)")
+
+
+def _tokens(r: Report, s) -> None:
+    """M39: real token counts (tiktoken) or the ÷4 estimate. A hint, never an error."""
+    from pathlib import Path
+
+    from .. import tokens
+    tokens.configure(Path(s.data_dir) / "cache" / "tiktoken")
+    st = tokens.status()
+    if st["exact"]:
+        r.add(OK, "token counts", f"exact ({st['encoding']}, tiktoken)")
+    elif st["installed"]:
+        r.add(OK, "token counts", "the ÷4 estimate: `kbos tokens fetch` once for exact counts (a 4 MB file, no data sent)")
+    else:
+        r.add(OK, "token counts", "the ÷4 estimate: pip install \"kbos[tokens]\", then `kbos tokens fetch`, for exact counts")
+
+
+def _learning(r: Report, s) -> None:
+    """M29: how answers and runs turned out in the last 30 days, and which layer fails most (a hint, never an error)."""
+    from ..storage import Database
+    try:
+        db = Database(s.db_path)
+        from ..memory.episodic.episodes import stats
+        st = stats(db.conn, days=30)
+        db.close()
+    except Exception:  # noqa: BLE001 - the database check above reports a broken database
+        return
+    if not st["by_outcome"]:
+        r.add(OK, "learning", "no feedback yet: 👍 / 👎 on answers (or `kbos feedback`) is how KBOS learns")
+        return
+    worst = max(st["by_attribution"].items(), key=lambda kv: kv[1], default=None)
+    msg = f"{sum(st['by_outcome'].values())} attempts, success {st['success_rate']:.0%}" if st["success_rate"] is not None else "attempts recorded"
+    if worst:
+        from ..memory.metamemory.attribution import FIX
+        msg += f" · where answers go wrong most: {worst[0].replace('_', ' ')} ({worst[1]})"
+        r.add(OK, "learning", msg, FIX.get(worst[0], ""))
+    else:
+        r.add(OK, "learning", msg)
+
+
+def _notebooklm(r: Report, s) -> None:
+    """NotebookLM (M28): shown only once it's connected; cookies expire every few weeks."""
+    from ..connectors import all_connectors, cached
+    from ..connectors.notebooklm import NAME, find_command
+    cfg = next((c for c in all_connectors(s) if c.name == NAME), None)
+    if cfg is None:
+        return
+    info = cached(s, NAME) or {}
+    if not find_command() and not cfg.command.endswith(".exe"):
+        r.add(WARN, "notebooklm", "connected, but notebooklm-mcp isn't on PATH", "uv tool install notebooklm-mcp-cli")
+    elif info.get("error"):
+        r.add(WARN, "notebooklm", info["error"][:120], "nlm login  (cookies last about 2-4 weeks), then kbos connect test notebooklm")
+    else:
+        r.add(OK, "notebooklm", "connected (unofficial API, personal account; `nlm usage` shows what's left)")
+
+
 def _budget(r: Report, s) -> None:
     from ..budget import spent
     from ..storage import Database
     try:
         db = Database(s.db_path)
         sp = spent(db.conn)
+        from ..knowledge.cache import stats
+        cs = stats(db.conn, hours=24)
         db.close()
     except Exception:  # noqa: BLE001 - the database check above reports a broken database
         return
@@ -205,6 +323,9 @@ def _budget(r: Report, s) -> None:
     r.add(WARN if over else OK, "daily budget", f"${sp['cost_usd']:.2f}" + (f" of ${b.daily_usd:.2f}" if b.daily_usd else "")
           + f" · {sp['tokens']:,}" + (f" of {b.daily_tokens:,}" if b.daily_tokens else "") + " tokens in 24 h"
           + (" — background work paused" if over else ""), "wait for the window to move, or raise the cap")
+    if cs["questions"]:
+        r.add(OK, "cache and router", f"{cs['cache_hit_rate']:.0%} of {cs['questions']} questions from the cache · "
+              f"{cs['cheap_share']:.0%} on the cheap model" + ("" if s.models.cheap else " (no [models] cheap set)"), "")
 
 
 def _connections(r: Report, s) -> None:
@@ -223,6 +344,37 @@ def _connections(r: Report, s) -> None:
               + (f"; not working: {', '.join(x['name'] for x in broken)}" if broken else ""), "kbos connect test <name>")
 
 
+def _code_mode(r: Report, s) -> None:
+    if s.sandbox.url and s.sandbox.gateway_url:
+        r.add(OK, "code mode", f"agents find tools by need and can script them in the sandbox (gateway {s.sandbox.gateway_url})", "")
+    else:
+        why = "no [sandbox] url" if not s.sandbox.url else "no [sandbox] gateway_url (how the sandbox reaches KBOS)"
+        r.add(OK, "code mode", f"agents find tools by need (find_tools); scripts are off: {why}",
+              "with Docker compose it's set for you; otherwise set [sandbox] gateway_url")
+
+
+def _leftovers(r: Report, s) -> None:
+    from pathlib import Path
+    found = list(Path(s.data_dir).glob("tmp/tmp*/kbos-*.sqlite"))
+    if found:
+        gb = sum(p.stat().st_size for p in found) / 1e9
+        r.add(WARN, "disk: old backup copies", f"{len(found)} copies of your database from cut-off backups, {gb:.1f} GB in data/tmp",
+              "kbos store cleanup  (lists them; --yes deletes them)")
+
+
+def _security(r: Report, s) -> None:
+    from ..paths import ROOT
+    from ..security.audit import last_report
+    for label, last, how in (("security: code", last_report(s.data_dir, "audit", ROOT / "app"), "kbos secure audit app"),
+                             ("security: doors", last_report(s.data_dir, "probe"), "kbos secure probe")):
+        if not last:
+            r.add(WARN, label, "never checked", how)
+            continue
+        c = last.get("counts") or {}
+        r.add(WARN if c.get("high") else OK, label, f"{last.get('at', '')[:10]}: {c.get('high', 0)} high, "
+              f"{c.get('medium', 0)} medium, {c.get('low', 0)} low", f"read {last['folder']}/security.md and fix the highs")
+
+
 def run_doctor(skip_mcp: bool = False) -> int:
     print("KBOS doctor\n")
     r = Report()
@@ -236,8 +388,17 @@ def run_doctor(skip_mcp: bool = False) -> int:
     if not skip_mcp:
         _mcp(r)
     _nightly(r, s)
+    _teams(r, s)
+    _pocket(r, s)
+    _notebooklm(r, s)
+    _learning(r, s)
+    _tokens(r, s)
     _budget(r, s)
+    _prompts(r, s)
     _connections(r, s)
+    _security(r, s)
+    _leftovers(r, s)
+    _code_mode(r, s)
     bad = sum(1 for x in r.rows if x[0] == FAIL)
     warn = sum(1 for x in r.rows if x[0] == WARN)
     print(f"\n{bad} problem(s), {warn} warning(s)." + ("" if bad or warn else " Everything looks healthy."))

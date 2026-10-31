@@ -65,7 +65,8 @@ def save_persona(data: dict, directory: Path | None = None) -> Persona:
     p = Persona(**{**{k: v for k, v in data.items() if k in Persona.__dataclass_fields__}, "name": name,
                    "builtin": bool(existing and existing.builtin)})
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"{name}.yaml").write_text(yaml.safe_dump(p.to_dict(), sort_keys=False, allow_unicode=True), encoding="utf-8")
+    from ..storage.atomic import atomic_write_text
+    atomic_write_text(directory / f"{name}.yaml", yaml.safe_dump(p.to_dict(), sort_keys=False, allow_unicode=True))
     return p
 
 

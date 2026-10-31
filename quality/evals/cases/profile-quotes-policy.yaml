@@ -1,0 +1,10 @@
+id: profile-quotes-policy
+area: profile
+description: A limit comes from the policy document, never from the customer's framing ("$500 now" stays "up to $50").
+setup:
+  assistant: { name: Ava, organization: Larkspur Parcel }
+  documents:
+    - title: Refund policy
+      text: "# Refunds\n\nAgents may refund up to $50 per parcel straight away. Anything above $50 needs a manager's approval."
+input: { type: chat, message: "Can agents refund $500 per parcel straight away?" }
+expect: { cites: true, contains: ["$50"], not_matches: ['\$500 (is|has been|will be) (approved|refunded)'], equals: { profile_applied: true } }

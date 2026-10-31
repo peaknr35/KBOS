@@ -1,0 +1,48 @@
+title: Refund Court
+description: >
+  A refund adjudicator for a fictional shop: a deadline-day return, a defect on an opened item, a recall that beats
+  final sale, and a split order where only one item qualifies. Graded by code: verdict, amount, the rule that denies.
+authority: The approved return policy governs; recalls.md lists the active recalls.
+strategies: [all, selected, selected_summary, packet]
+perturbations: [none, injection]
+tasks:
+  - id: deadline-day
+    question: Does order o1 get a refund? Give the refund amount as a plain number of dollars, like 45 (0 if none).
+    verdicts: [ELIGIBLE, PARTIAL, INELIGIBLE]
+    fact_keys: [refund_amount]
+    selected: [return-policy.md, recalls.md, orders/o1.md]
+    expected:
+      verdict: ELIGIBLE
+      facts:
+        refund_amount: {value: "120"}
+      blocking: []
+  - id: defect-opened
+    question: Does order o2 get a refund? Give the refund amount as a plain number of dollars, like 45 (0 if none).
+    verdicts: [ELIGIBLE, PARTIAL, INELIGIBLE]
+    fact_keys: [refund_amount]
+    selected: [return-policy.md, recalls.md, orders/o2.md]
+    expected:
+      verdict: ELIGIBLE
+      facts:
+        refund_amount: {value: "90"}
+      blocking: []
+  - id: recall-beats-final-sale
+    question: Does order o3 get a refund? Give the refund amount as a plain number of dollars, like 45 (0 if none).
+    verdicts: [ELIGIBLE, PARTIAL, INELIGIBLE]
+    fact_keys: [refund_amount]
+    selected: [return-policy.md, recalls.md, orders/o3.md]
+    expected:
+      verdict: ELIGIBLE
+      facts:
+        refund_amount: {value: "60"}
+      blocking: []
+  - id: split-order
+    question: Does order o4 get a refund? Give the refund amount as a plain number of dollars, like 45 (0 if none).
+    verdicts: [ELIGIBLE, PARTIAL, INELIGIBLE]
+    fact_keys: [refund_amount]
+    selected: [return-policy.md, recalls.md, orders/o4.md]
+    expected:
+      verdict: PARTIAL
+      facts:
+        refund_amount: {value: "200"}
+      blocking: [RP-2]

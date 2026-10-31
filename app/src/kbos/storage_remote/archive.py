@@ -103,35 +103,133 @@ def archive_runs(svc, run_ids: list[str] | None = None) -> list[dict]:
 
 
 # ---------------------------------------------------------------- DB snapshot
-def backup_db(svc) -> dict | None:
-    """Consistent copy via SQLite's backup API, encrypted to the channel; keeps the newest KEEP_BACKUPS."""
+def pending_dir(svc) -> Path:
+    """Where a snapshot waits while it uploads: kept across restarts, so an upload resumes instead of starting over."""
+    return Path(svc.settings.data_dir) / "backups" / "telegram-pending"
+
+
+def pending_backup(svc) -> Path | None:
+    snaps = sorted(pending_dir(svc).glob("kbos-*.sqlite.gz"))
+    return snaps[-1] if snaps else None
+
+
+def _snapshot(svc, out: Path) -> None:
+    """A consistent copy via SQLite's backup API, gzip-compressed (a text-heavy database shrinks several times)."""
+    import gzip
+    raw = out.with_name(out.name.removesuffix(".gz") + ".part")
+    dst = sqlite3.connect(raw)
+    try:
+        svc.db.conn.backup(dst)
+    finally:
+        dst.close()
+    part = out.with_name(out.name + ".part")
+    with raw.open("rb") as src, gzip.open(part, "wb", compresslevel=6) as gz:
+        shutil.copyfileobj(src, gz, 4 << 20)
+    part.replace(out)
+    raw.unlink(missing_ok=True)
+
+
+def backup_db(svc, only_if_due: bool = False) -> dict | None:
+    """Snapshot (compressed) → upload (resumable) → pin the recovery manifest; keeps the newest KEEP_BACKUPS.
+    Only the snapshot takes the one-job-at-a-time slot: the upload reads a file on disk and talks to Telegram, so it
+    runs beside imports, embedding and sleep instead of holding them up for hours, and a restart carries on from the
+    last chunk sent. only_if_due (the scheduler): re-checked once the slot is ours, so a queued pass can't start a
+    second backup the moment the first is recorded."""
     if not enabled():
         return None
     st = store_for(svc)
-    with Job(svc, "Back up database to Telegram", total=2, unit="steps", kind="storage") as job:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-        with tempfile.TemporaryDirectory(dir=st._tmp_dir()) as d:
-            snap = Path(d) / f"kbos-{stamp}.sqlite"
-            dst = sqlite3.connect(snap)
+    snap = pending_backup(svc)
+    if snap is None:
+        with Job(svc, "Snapshot database for Telegram", total=1, unit="steps", kind="storage") as job:
+            if only_if_due and not backup_due(svc):
+                job.log("a backup was just taken; skipping this one")
+                return None
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            pending_dir(svc).mkdir(parents=True, exist_ok=True)
+            snap = pending_dir(svc) / f"kbos-{stamp}.sqlite.gz"
+            _snapshot(svc, snap)
+            job.progress(1, current=f"snapshot taken, {snap.stat().st_size / 1e9:.1f} GB compressed", force=True)
+    stamp = snap.name.removeprefix("kbos-").removesuffix(".sqlite.gz")
+    resume = snap.with_name(snap.name + ".upload.json")
+    total = max(1, -(-snap.stat().st_size // st.chunk_size))
+    if not _claim_upload(snap):                  # another process (the scheduler, or `kbos store backup`) is sending it
+        return None
+    try:
+        rec = _send(svc, st, snap, stamp, resume, total)
+    finally:
+        snap.with_name(snap.name + ".lock").unlink(missing_ok=True)
+    snap.unlink(missing_ok=True)
+    return rec
+
+
+def _claim_upload(snap: Path) -> bool:
+    import os
+
+    from ..jobs import _alive
+    lock = snap.with_name(snap.name + ".lock")
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            return True
+        except FileExistsError:
             try:
-                svc.db.conn.backup(dst)
-            finally:
-                dst.close()
-            job.progress(1, current="snapshot taken", force=True)
-            rec = st.upload_file(snap, name=snap.name, kind="db_backup", ref=stamp,
-                                 on_chunk=lambda i, t: job.progress(1, current=f"chunk {i}/{t}"))
+                pid = int(lock.read_text(encoding="utf-8") or 0)
+            except (OSError, ValueError):
+                pid = 0
+            if _alive(pid):
+                return False
+            lock.unlink(missing_ok=True)           # left by a process that was stopped: take over
+    return False
+
+
+def _send(svc, st, snap: Path, stamp: str, resume: Path, total: int) -> dict:
+    with Job(svc, "Upload backup to Telegram", total=total, unit="chunks", kind="storage", exclusive=False) as job:
+        rec = st.upload_file(snap, name=snap.name, kind="db_backup", ref=stamp, meta={"compressed": "gzip"}, resume=resume,
+                             on_chunk=lambda i, t: job.progress(i, current=f"chunk {i}/{t}"))
         if not st.pin_manifest(rec):
             job.log("couldn't pin the recovery manifest — give the bot the channel's \"Edit messages\" admin right")
         old = st.list("db_backup", limit=10_000)[KEEP_BACKUPS:]
         for f in old:
             st.forget(f["id"])
-        job.progress(2, force=True)
+        job.progress(total, force=True)
         if old:
             job.log(f"dropped {len(old)} old snapshot(s), keeping {KEEP_BACKUPS}")
     return rec
 
 
+def leftover_snapshots(svc) -> list[Path]:
+    """Full database copies left in data/tmp by backups that were cut off before this fix (each up to the DB's size)."""
+    return sorted(Path(svc.settings.data_dir).glob("tmp/tmp*/kbos-*.sqlite"))
+
+
+def backup_running(svc) -> bool:
+    from ..jobs import current_jobs
+    return any(j.get("kind") == "storage" and j.get("status") in ("started", "progress", "waiting")
+               for j in current_jobs(svc.db.conn, hours=72))
+
+
+def remove_leftovers(svc) -> tuple[int, int]:
+    """Delete the leftover copies (never while a backup job runs). Returns (files, bytes)."""
+    if backup_running(svc):
+        raise RuntimeError("a backup is running: try again when the Jobs screen shows it finished or stopped")
+    n = size = 0
+    for p in leftover_snapshots(svc):
+        size += p.stat().st_size
+        for extra in p.parent.glob(p.name + "*"):
+            extra.unlink(missing_ok=True)
+        n += 1
+        try:
+            p.parent.rmdir()
+        except OSError:
+            pass
+    return n, size
+
+
 def backup_due(svc, now: datetime | None = None) -> bool:
+    if pending_backup(svc) is not None:          # an upload stopped part-way (a restart): finish it first
+        return True
     now = now or datetime.now()
     last = store_for(svc).list("db_backup", limit=1)
     if last and _ago(last[0]["created_at"]) < timedelta(hours=BACKUP_EVERY_HOURS):
@@ -201,7 +299,7 @@ def restore_file(svc, file_id: str, out: Path | None = None) -> Path:
                 shutil.rmtree(folder)
             ensure_run_local(svc.db, svc.settings.data_dir, f["ref"], transport=getattr(svc, "telegram_transport", None))
             return folder
-        target = out or Path(svc.settings.data_dir) / "restored" / f["name"]
+        target = out or Path(svc.settings.data_dir) / "restored" / f["name"].removesuffix(".gz")   # snapshots unpack on restore
         return st.restore_to(file_id, target, on_chunk=lambda i, t: job.progress(i, force=True))
 
 
@@ -212,7 +310,7 @@ def sync_pass(svc, backup: bool | None = None) -> dict:
         return {"enabled": False}
     out = {"archived": [r["ref"] for r in archive_runs(svc)]}
     if backup if backup is not None else backup_due(svc):
-        rec = backup_db(svc)
+        rec = backup_db(svc, only_if_due=backup is None)
         out["backup"] = rec and rec["id"]
     out["evicted"] = evict_runs(svc)
     return out

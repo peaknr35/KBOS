@@ -1,0 +1,12 @@
+id: contextlab-over-budget-infeasible
+area: context-lab
+description: A request over the token budget is cut down or sent anyway instead of being marked infeasible.
+input:
+  type: contextlab
+  check: run
+  suite: refund-policy
+  strategies: [all]
+  perturbations: [none]
+  budget: 100
+expect:
+  equals: { all_infeasible: true, requests: 0 }

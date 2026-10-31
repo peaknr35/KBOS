@@ -1,0 +1,15 @@
+id: vocab-bad-relation-refused
+area: vocabulary
+description: A named relationship that doesn't fit its types (a data object can't "serve") is refused with the reason.
+input:
+  type: vocab
+  check: relation
+  terms:
+    - {pref_label: Order Record, type: data-object}
+    - {pref_label: CRM, type: application-component}
+  from: Order Record
+  relation: serves
+  to: CRM
+expect:
+  equals: { refused: true }
+  contains: ["can't"]

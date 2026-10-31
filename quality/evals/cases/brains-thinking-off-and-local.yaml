@@ -1,0 +1,6 @@
+id: brains-thinking-off-and-local
+area: brain-of-brains
+description: Background thinking is on by default, or would run on a cloud model.
+input: { type: brains, check: thinking, provider: anthropic }
+expect:
+  equals: { off_by_default: true, cloud_refused: true }

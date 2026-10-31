@@ -7,7 +7,7 @@ updated: 2026-10-25
 # M13 — Every new feature usable in KBOS's own UI
 
 ## Goal
-The owner asked NOT to copy Nati OS's UI: KBOS keeps its brain dashboard and design, and every M9–M12 feature is
+The owner asked NOT to copy the earlier prototype's UI: KBOS keeps its brain dashboard and design, and every M9–M12 feature is
 usable from it.
 
 ## Deliverables

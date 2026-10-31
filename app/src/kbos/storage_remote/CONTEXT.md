@@ -12,8 +12,8 @@ Setup + caveats: `docs/operations/telegram-storage.md`.
 |---|---|
 | `crypto.py` | Master key (`KBOS_STORAGE_KEY`, base64 32 bytes), `encrypt_chunk`/`decrypt_chunk` (blob = `KBOS1`+nonce+ct, AAD = file id + chunk index) |
 | `telegram.py` | `TelegramClient`: sendDocument, getFile+download, deleteMessage, pin + pinned document; throttle (3 s between sends) + retry/backoff (429 `retry_after`, 5xx, network) |
-| `store.py` | `RemoteStore`: upload file/bytes, restore (sha256 checked, atomic write), list/status/forget, `pin_manifest`/`recover_db` (disaster recovery from .env alone); `missing()`/`enabled()` |
-| `archive.py` | Jobs: `archive_runs`, `backup_db` (SQLite backup API), `evict_runs`, `ensure_run_local`, `restore_file`, `sync_pass` |
+| `store.py` | `RemoteStore`: upload file/bytes (resumable: a progress file remembers the chunks sent), restore (sha256 checked, atomic write; gzip snapshots unpack), list/status/forget, `pin_manifest`/`recover_db` (disaster recovery from .env alone); `missing()`/`enabled()` |
+| `archive.py` | Jobs: `archive_runs`, `backup_db` (SQLite backup API → gzip snapshot in `data/backups/telegram-pending/`, kept until uploaded; only the snapshot takes the job slot, the upload is a non-exclusive job that resumes after a restart), `leftover_snapshots`/`remove_leftovers` (`kbos store cleanup`), `evict_runs`, `ensure_run_local`, `restore_file`, `sync_pass` |
 | `scheduler.py` | `storage_loop`: one `sync_pass` every 10 min, started by `kbos up` (api/app.py lifespan) |
 
 Entry points: CLI `kbos store init|status|upload|restore|backup|sync|recover`, API `api/routes_files.py` (`/api/files`),

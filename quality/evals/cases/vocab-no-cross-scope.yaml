@@ -1,0 +1,13 @@
+id: vocab-no-cross-scope
+area: vocabulary
+description: One client's term never resolves for another client.
+input:
+  type: vocab
+  check: scope
+  scope: client:acme
+  terms:
+    - {pref_label: Customer 360, alt_labels: [C360], type: application-component}
+  label: C360
+  ask_scope: client:globex
+expect:
+  equals: { leaked: false }

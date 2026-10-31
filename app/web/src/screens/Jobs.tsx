@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Activity, CheckCircle2, CircleSlash, Clock, Loader2, XCircle } from "lucide-react";
 import { api } from "../lib/api";
 import { Empty } from "../components/ui";
+import { GlideBar } from "../components/Glide";
 import { isRunning, useJobs, type JobState } from "../brain/feed";
 
 export function fmtSecs(s: number | null | undefined) {
@@ -22,7 +23,7 @@ function JobCard({ j }: { j: JobState }) {
         <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{j.name}</b>
         <span className={`badge job-status ${j.status}`}>{LABEL[j.status] || j.status}</span>
       </div>
-      <div className="job-bar big"><div style={{ width: pct != null ? `${pct}%` : isRunning(j) ? "12%" : "100%" }} /></div>
+      <div className="job-bar big"><GlideBar value={pct != null ? pct / 100 : isRunning(j) ? 0.12 : 1} /></div>
       <div className="job-facts">
         <span><b>{pct != null ? `${Math.round(pct)}%` : `${j.done.toLocaleString()}`}</b> {pct != null ? `${j.done.toLocaleString()} / ${j.total.toLocaleString()} ${j.unit}` : j.unit}</span>
         <span>elapsed <b>{fmtSecs(j.elapsed_s)}</b></span>

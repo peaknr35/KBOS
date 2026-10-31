@@ -50,14 +50,14 @@ class OpenAICompatProvider(Provider):
         data = r.json()
         text = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
         usage = data.get("usage") or {}
-        model = data.get("model") or self.model_for(req)
         tin, tout = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
-        return Completion(text, self.name, model, tin, tout, int((time.perf_counter() - start) * 1000), self.cost(self.model_for(req), tin, tout))
+        return self.done(text, self.model_for(req), tin, tout, int((time.perf_counter() - start) * 1000), _cached(usage),
+                         reported_model=data.get("model") or self.model_for(req))
 
     async def _stream(self, req: ChatRequest) -> AsyncIterator[Chunk]:
         start = time.perf_counter()
         parts: list[str] = []
-        tin = tout = 0
+        tin = tout = cached = 0
         async with self.client() as c:
             async with c.stream("POST", self._url(), headers=self._headers(), json=self._body(req, stream=True)) as r:
                 if r.status_code >= 400:
@@ -75,14 +75,18 @@ class OpenAICompatProvider(Provider):
                     if data.get("usage"):
                         tin = data["usage"].get("prompt_tokens", tin)
                         tout = data["usage"].get("completion_tokens", tout)
+                        cached = _cached(data["usage"]) or cached
                     for choice in data.get("choices") or []:
                         delta = (choice.get("delta") or {}).get("content")
                         if delta:
                             parts.append(delta)
                             yield Chunk(delta=delta)
-        model = self.model_for(req)
-        yield Chunk(completion=Completion("".join(parts), self.name, model, tin, tout,
-                                          int((time.perf_counter() - start) * 1000), self.cost(model, tin, tout)))
+        yield Chunk(completion=self.done("".join(parts), self.model_for(req), tin, tout, int((time.perf_counter() - start) * 1000), cached))
+
+
+def _cached(usage: dict) -> int:
+    """OpenAI reports prompt tokens served from its automatic prefix cache here (part of prompt_tokens)."""
+    return int(((usage.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0)
 
 
 QUOTA = re.compile(r"limit: (?P<limit>\d+).*?description: (?P<what>[^.]+)\..*?retry in (?P<retry>[\dhms]+)", re.S)

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from kbos.api.app import create_app
 from kbos.neuro.modulators import modulators
-from kbos.neuro.sleep import consolidate
+from kbos.memory.loop.consolidate import consolidate
 from kbos.providers.base import Completion
 
 
@@ -69,10 +69,12 @@ async def test_associative_and_hebbian_recall(services):
     assert "ledger" in text.lower()
     a, b = [r[0] for r in services.db.conn.execute("SELECT id FROM memories WHERE kind='fact' LIMIT 2")]
     services.db.conn.execute("DELETE FROM associations")
-    m.mark_recalled([a, b])
-    m.mark_recalled([a, b])
+    m.mark_recalled([a, b])                                        # recalled together: no link (M29)
+    assert services.db.conn.execute("SELECT COUNT(*) FROM associations").fetchone()[0] == 0
+    m.learn_from_outcome([a, b], good=True)
+    m.learn_from_outcome([a, b], good=True)
     w = services.db.conn.execute("SELECT weight FROM associations").fetchone()[0]
-    assert abs(w - 0.15) < 1e-6                                   # 0.1 new + 0.05 strengthened
+    assert abs(w - 0.15) < 1e-6                                   # 0.1 new + 0.05 after a second good outcome
 
 
 def test_modulators_follow_real_state(services):

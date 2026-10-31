@@ -1,11 +1,13 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { BookOpenText, Bot, Brain, ChevronDown, Copy, ExternalLink, FileText, FlaskConical, FolderKanban, Loader2, Mail, MessageSquare, Plus, Scale, Send, Share2, Sparkles, UserPlus } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createLayout, type AutoLayout } from "animejs";
+import { MOTION, reducedMotion, useListIn } from "../lib/motion";
+import { BookOpenText, Bot, Brain, ChevronDown, Copy, ExternalLink, FileText, FlaskConical, FolderKanban, Loader2, Mail, MessageSquare, Play, Plus, Scale, Send, Share2, Sparkles, UserPlus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
 import type { BoardCard, BoardContext, BoardData, BoardPerson } from "../lib/types";
 import { useResearch } from "../store/research";
-import { Modal, toast } from "../components/ui";
+import { Modal, toast, pressable } from "../components/ui";
 
 type Status = BoardCard["status"];
 const LANES: { key: Status; title: string; color: string; hint: string }[] = [
@@ -37,7 +39,20 @@ export function Board() {
   const [over, setOver] = useState<string | null>(null);
   const [addingPerson, setAddingPerson] = useState(false);
 
-  const load = () => api<BoardData>("/api/board").then(setData).catch((e) => toast(e.message, "bad"));
+  // Cards glide to where they now belong (same card id = same element, even across columns): anime.js layout (FLIP)
+  const boardRef = useRef<HTMLDivElement>(null);
+  const layout = useRef<AutoLayout | null>(null);
+  const load = () => api<BoardData>("/api/board").then((d) => {
+    if (layout.current && !reducedMotion()) layout.current.record();
+    setData(d);
+  }).catch((e) => toast(e.message, "bad"));
+  useEffect(() => {
+    if (!boardRef.current || layout.current) return;
+    layout.current = createLayout(boardRef.current, { children: ".kb-card", duration: MOTION.slow, ease: MOTION.settle });
+    return () => { layout.current?.revert(); layout.current = null; };
+  }, [data === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (layout.current && !reducedMotion()) layout.current.animate(); }, [data]);
+  useListIn(boardRef, ".kb-card", [data]);
   useEffect(() => {
     load();
     const t = setInterval(load, 3000);
@@ -60,8 +75,8 @@ export function Board() {
       <div className="page-head">
         <div>
           <h1>Board</h1>
-          <p>One list for you, your people and your agents. Tag a card <b>agent-ready</b> and move it to <b>Next</b>: an agent picks it up,
-            checks its own work and hands it back. Comment on a finished card to have it revised.</p>
+          <p>One list for you, your people and your agents. Tag a card <b>agent-ready</b> and move it to <b>Next</b>: a title is enough. KBOS drafts
+            the questions, limits and Done when from your notes, an agent works it, checks its own work and hands it back. Comment on a finished card to have it revised.</p>
         </div>
         <div className="row">
           {data && data.waiting_on_you > 0 && <span className="badge badge-warn">{data.waiting_on_you} waiting on you</span>}
@@ -71,7 +86,7 @@ export function Board() {
       {data === null ? (
         <div className="muted"><Loader2 size={14} className="spin" /> Loading…</div>
       ) : (
-        <div className="kb-board">
+        <div className="kb-board" ref={boardRef}>
           {LANES.map((l) => {
             const cards = data.cards.filter((c) => c.status === l.key);
             return (
@@ -87,8 +102,8 @@ export function Board() {
                   </div>
                 )}
                 {cards.map((c) => (
-                  <div key={c.id} className={`kb-card ${c.labels.some((x) => x.startsWith("waiting-on")) ? "needs-you" : ""}`} style={st(c.status)}
-                    draggable onDragStart={() => setDrag(c.id)} onClick={() => setOpen(c.id)}>
+                  <div key={c.id} data-layout-id={c.id} className={`kb-card ${c.labels.some((x) => x.startsWith("waiting-on")) ? "needs-you" : ""}`} style={st(c.status)}
+                    draggable onDragStart={() => setDrag(c.id)} {...pressable(() => setOpen(c.id))}>
                     <div className="kb-card-title">{c.title}</div>
                     {(c.assignee || c.labels.length > 0) && (
                       <div className="kb-meta">
@@ -100,6 +115,11 @@ export function Board() {
                       <span>{ago(c.updated_at)}</span>
                       {c.deliverable && c.deliverable !== "report" && <span className="kb-tag">{c.deliverable}</span>}
                       {c.run_status && <span className="kb-tag">run · {c.run_status.replace("_", " ")}</span>}
+                      {c.complexity != null && <span className={`kb-tag ${c.complexity > 7 ? "wait" : ""}`} title="Complexity 1-10 from the spec's task list; above 7 should be split">{c.complexity}/10</span>}
+                      {c.status !== "done" && (() => {
+                        const open = (c.depends_on || []).map((id) => data.cards.find((x) => x.id === id)).filter((x) => x && x.status !== "done");
+                        return open.length > 0 && <span className="kb-tag wait" title={"Waits on: " + open.map((x) => x!.title).join(" · ")}>waits on {open.length}</span>;
+                      })()}
                       <span className="grow" />
                       {c.comment_count > 0 && <span className="row" style={{ gap: 3 }}><MessageSquare size={11} /> {c.comment_count}</span>}
                     </div>
@@ -144,6 +164,17 @@ function CardDrawer({ id, data, onOpen, onClose }: { id: string; data: BoardData
     await api<BoardCard>(`/api/board/cards/${id}${path}`, { method, body }).then(setC).catch((e) => toast(e.message, "bad"));
   };
   const send = () => { if (comment.trim()) { call("/comments", { body: comment }); setComment(""); } };
+  const [drafting, setDrafting] = useState(false);
+  const draft = async () => {
+    setDrafting(true);
+    try {
+      const x = await api<BoardCard & { drafted: string[] }>(`/api/board/cards/${id}/draft`, { method: "POST" });
+      setC(x); setEdit({ brief: x.brief, done_when: x.done_when });
+      toast(x.drafted.length ? `Drafted ${x.drafted.join(", ")}` : "Nothing missing: it's ready");
+    } catch (e: any) { toast(e.message, "bad"); }
+    setDrafting(false);
+  };
+  const go = () => call("/move", { status: "next" });
   const share = async (how: "copy" | "mail" | "wa") => {
     const s = await api<{ text: string; to: string | null; contact: string }>(`/api/board/cards/${id}/share`);
     if (how === "copy") { await navigator.clipboard.writeText(s.text); toast("Copied: send it yourself"); return; }
@@ -189,6 +220,17 @@ function CardDrawer({ id, data, onOpen, onClose }: { id: string; data: BoardData
       <div className="kb-drawer">
         <div className="kb-pane">
           {ready && !assignee && <div className="kb-hint">No agent assigned: the default agent works it when it moves to Next.</div>}
+          <div className="row kb-draft">
+            <button className="btn btn-sm" onClick={draft} disabled={drafting || dirty}
+              title="Write the questions, limits and Done when from the title and your notes; what you wrote stays">
+              {drafting ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />} Fill in for me
+            </button>
+            {ready && ["inbox", "waiting"].includes(c.status) && !c.run_id && (
+              <button className="btn btn-sm btn-primary" onClick={go} disabled={dirty} title="Anything missing is drafted first">
+                <Play size={13} /> Start agent</button>
+            )}
+            <span className="small muted">Just a title is enough: missing parts are drafted when it starts.</span>
+          </div>
           <label className="kb-field">
             <span>Brief</span>
             <small>What and why. Bullets become the questions; a line <code>Constraints:</code> then bullets for the limits.</small>

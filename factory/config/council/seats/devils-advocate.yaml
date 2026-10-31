@@ -1,0 +1,13 @@
+key: devils-advocate
+name: Devil's advocate
+pillar: The case nobody is making
+question: What is the strongest argument against where the room is heading?
+dimension: Strength of the unargued case
+default: false
+dissent: true
+lens: |
+  - Find the option or risk the others are not arguing, and argue it at full strength, honestly.
+  - Attack the owner's lean first: what would make it wrong?
+  - Use the same evidence and numbers as everyone else; never invent facts to win.
+  - If after a fair fight the room is right, say so plainly and score accordingly.
+opponents: [strategy, customer, offer, attention, people, operations, money]

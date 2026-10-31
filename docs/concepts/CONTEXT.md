@@ -8,10 +8,19 @@ Plain-language explanations for people; each links to the code folder whose `CON
 | [board.md](board.md) | the shared board: people and agents on one list, agent-ready + Next, comments revise, capture, board tokens | `app/src/kbos/board/` |
 | [second-brain.md](second-brain.md) | context layer vs graveyard, start from pain, the layer ladder, scope and verify (dispatch gate, rubrics, revise) | `factory/rubrics/`, `app/src/kbos/runtime/` |
 | [knowledge.md](knowledge.md) | importing files, smart import, projects, collections, cited answers | `app/src/kbos/knowledge/` |
-| [memory.md](memory.md) | what gets remembered, provenance, corrections, recall budgets | `app/src/kbos/memory/` |
-| [trust-and-claims.md](trust-and-claims.md) | trust levels, claims, releases and rollback, true delete | `app/src/kbos/memory/claims.py` |
-| [decisions.md](decisions.md) | decision records, the verifier's reasoning check, premise-flip evals | `app/src/kbos/memory/decisions.py`, `app/src/kbos/runtime/roles.py` |
-| [brain.md](brain.md) | sleep, synapses, insights, neuromodulators, the living-brain dashboard | `app/src/kbos/neuro/`, `app/web/src/brain/` |
+| [memory.md](memory.md) | the five kinds of memory, the loop, admission, provenance, recall (and abstaining), learning from outcomes | `app/src/kbos/memory/` |
+| [learning.md](learning.md) | how KBOS learns: the ladder, what happens when an answer is wrong, lessons with evidence, when training is allowed | `app/src/kbos/memory/episodic/`, `app/src/kbos/memory/metamemory/` |
+| [trust-and-claims.md](trust-and-claims.md) | trust levels, claims, releases and rollback, true delete | `app/src/kbos/memory/semantic/claims.py` |
+| [decisions.md](decisions.md) | decision records, the verifier's reasoning check, premise-flip evals | `app/src/kbos/memory/semantic/decisions.py`, `app/src/kbos/runtime/roles.py` |
+| [brain.md](brain.md) | sleep, synapses, insights, neuromodulators, the living-brain dashboard | `app/src/kbos/memory/loop/`, `app/src/kbos/neuro/`, `app/web/src/brain/` |
+| [vocabulary.md](vocabulary.md) | your business vocabulary: official terms with synonyms, types and named relations per scope, tagging on import, the review queue | `app/src/kbos/vocab/`, `factory/config/vocabulary/` |
+| [context-lab.md](context-lab.md) | Context Lab: which context strategy actually works on your questions, measured; perturbations; the competition with/without-folder test; the client context audit | `app/src/kbos/contextlab/`, `quality/evals/contextlab/` |
+| [unknowns.md](unknowns.md) | research that ends in a decision: each question names its decision, evidence, cheapest test and time limit, and ends in proceed / change / stop | `app/src/kbos/memory/semantic/unknowns.py` |
+| [blueprint.md](blueprint.md) | the business-blueprint team: interview → two designs → critic → decisions + vertical slices; `kbos blueprint import` | `factory/config/teams/business-blueprint.yaml`, `app/src/kbos/runtime/blueprint.py` |
+| [learning-loop.md](learning-loop.md) | the closed learning loop: finished work captured, recalled by the next task, skills from 3 independent successes, an owner model you approve, rubric health | `memory/episodic/work.py`, `memory/procedural/skills.py`, `memory/semantic/owner_model.py` |
+| [brain-of-brains.md](brain-of-brains.md) | every folder a brain built like the big one: drill-down, the five senses, nerves, optional background thinking, and where to learn more | `app/src/kbos/brains/`, `app/web/src/brain/` |
+| [ai-engineering.md](ai-engineering.md) | caching and context engineering, the model value scoreboard, code mode, prompt evals and small models, the architecture map | `app/src/kbos/providers/`, `app/src/kbos/evals/scoreboard.py`, `app/src/kbos/tools/codemode.py`, `app/src/kbos/lab/small.py` |
+| [build-workflow.md](build-workflow.md) | ten open-source building ideas in KBOS: `kbos spec`, the task graph, the security crew, the simplicity ladder and debt, the design gate, diff impact, symbols, `--ship` reviews; credits | `app/src/kbos/runtime/spec.py`, `app/src/kbos/security/`, `app/src/kbos/graphify/query.py` |
 | [wiki.md](wiki.md) | the LLM-maintained wiki of your projects | `app/src/kbos/wiki/` |
 | [graph.md](graph.md) | project graphs: map a folder, explain / path / ask, EXTRACTED vs INFERRED | `app/src/kbos/graphify/` |
 | [research.md](research.md) | director + crew research runs, approvals, tools and plugins | `app/src/kbos/runtime/`, `app/src/kbos/tools/` |

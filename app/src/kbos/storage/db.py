@@ -91,10 +91,21 @@ SYSTEM_RUN = "_system"  # events not tied to a research run (memory writes, impo
 
 
 def activity(conn: sqlite3.Connection, type: str, message: str, data: dict | None = None) -> None:
-    """Record a system-wide activity event. Never inside a caller's transaction-critical path: failures are ignored."""
+    """Record a system-wide activity event. Never inside a caller's transaction-critical path: failures are ignored.
+    Inside an HTTP request the event carries its request id, so a chat's judge, model and tool calls share one trace."""
+    from ..observability import current_request_id
+    if rid := current_request_id():
+        data = {"request_id": rid, **(data or {})}
+    args = (SYSTEM_RUN, None, type, None, message[:500], json.dumps(data or {}, default=str), now())
     try:
-        conn.execute("INSERT INTO events (run_id, task_id, type, stage, message, data, created_at) VALUES (?,?,?,?,?,?,?)",
-                     (SYSTEM_RUN, None, type, None, message[:500], json.dumps(data or {}, default=str), now()))
+        from ..brains.scope import event_scope         # which brain this happened in (M40)
+        conn.execute("INSERT INTO events (run_id, task_id, type, stage, message, data, created_at, scope) VALUES (?,?,?,?,?,?,?,?)",
+                     (*args, event_scope(conn, SYSTEM_RUN, data)))
+    except sqlite3.OperationalError:                  # before migration 0025
+        try:
+            conn.execute("INSERT INTO events (run_id, task_id, type, stage, message, data, created_at) VALUES (?,?,?,?,?,?,?)", args)
+        except sqlite3.Error:
+            pass
     except sqlite3.Error:
         pass
 

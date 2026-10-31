@@ -30,6 +30,6 @@ https://docs.typesafe.ai/llms.txt and https://api.typesafe.ai/openapi.json — n
 - Live calls only with the owner's explicit permission and a stated budget; report tokens and cost afterwards.
 
 ## When asked to find opportunities
-Grep for regex classifiers, keyword lists, magic thresholds, and "looks like" heuristics (e.g. `memory/policy.py`,
+Grep for regex classifiers, keyword lists, magic thresholds, and "looks like" heuristics (e.g. `memory/metamemory/admission.py`,
 `knowledge/search.py` coverage, `runtime/roles.py` PRESENTATION). For each, propose: the question(s), type, criteria,
 thresholds, fallback, and how to measure it (an eval case in `quality/evals/cases/`). Present the proposal before editing.

@@ -104,6 +104,11 @@ def cancel(run_id: str, request: Request, _: Caller = Depends(caller)):
     return {"ok": True}
 
 
+@router.post("/tasks/retry-failed")
+def retry_failed(request: Request, _: Caller = Depends(caller)):
+    return {"ok": True, "requeued": scheduler.retry_failed(request.app.state.services)}
+
+
 @router.post("/tasks/{task_id}/retry")
 def retry(task_id: str, request: Request, _: Caller = Depends(caller)):
     try:
@@ -116,6 +121,56 @@ def retry(task_id: str, request: Request, _: Caller = Depends(caller)):
 @router.get("/workers")
 def workers(request: Request, _: Caller = Depends(caller)):
     return scheduler.workers_board(request.app.state.services)
+
+
+@router.get("/inbox")
+def inbox(request: Request, _: Caller = Depends(caller)):
+    return scheduler.inbox(request.app.state.services)
+
+
+def _run_files_dir(svc, run_id: str):
+    from pathlib import Path
+    if not scheduler.get_run(svc, run_id):
+        raise HTTPException(404, "run not found")
+    return (Path(svc.settings.data_dir) / "runs" / run_id / "files").resolve()
+
+
+@router.get("/runs/{run_id}/files")
+def run_files(run_id: str, request: Request, _: Caller = Depends(caller)):
+    from ..tools.actions import outputs
+    svc = request.app.state.services
+    _run_files_dir(svc, run_id)
+    return outputs(svc, run_id)
+
+
+@router.get("/runs/{run_id}/files.zip")
+def run_files_zip(run_id: str, request: Request, _: Caller = Depends(caller)):
+    import io
+    import zipfile
+
+    from fastapi.responses import Response
+    base = _run_files_dir(request.app.state.services, run_id)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        if base.is_dir():
+            for f in sorted(base.rglob("*")):
+                if f.is_file() and f.name != "work.sqlite":
+                    z.write(f, f.relative_to(base).as_posix())
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{run_id}-files.zip"'})
+
+
+@router.get("/runs/{run_id}/files/{path:path}")
+def run_file(run_id: str, path: str, request: Request, _: Caller = Depends(caller)):
+    base = _run_files_dir(request.app.state.services, run_id)
+    f = (base / path).resolve()
+    if base not in f.parents or not f.is_file():
+        raise HTTPException(404, "file not found")
+    if f.stat().st_size > 2_000_000:
+        raise HTTPException(413, "file too large to show; download the .zip")
+    text = f.read_text(encoding="utf-8", errors="replace")
+    return PlainTextResponse(text, media_type="text/markdown" if f.suffix.lower() == ".md" else "text/plain",
+                             headers={"Content-Disposition": f'inline; filename="{f.name}"'})
 
 
 @router.get("/artifacts/{art_id}")

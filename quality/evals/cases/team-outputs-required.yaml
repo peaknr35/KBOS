@@ -1,0 +1,27 @@
+id: team-outputs-required
+area: teams
+description: A seat that never writes the file it owes is sent back once, and then the run asks you instead of passing.
+setup:
+  documents:
+    - title: Plumbing leads
+      text: "# Leads\n\nMost plumbers book jobs by phone and lose leads after hours."
+input:
+  type: team
+  team: eval-missing
+  vars: { topic: plumbers }
+  rounds: 14
+  team_yaml: |
+    key: eval-missing
+    name: Eval missing files
+    mission: "Notes about {topic}"
+    vars: { topic: what it's about }
+    done_when: the file exists
+    constraints: [Keep it short.]
+    seats:
+      - label: scout
+        role: researcher
+        brief: Find what matters about {topic}. STUB_SKIP_OUTPUTS
+        outputs: [scout.md]
+expect:
+  equals: { status: blocked, files: [] }
+  contains: ["Deliverables never written: scout.md"]

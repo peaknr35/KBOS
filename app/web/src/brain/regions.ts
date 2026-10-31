@@ -51,7 +51,9 @@ export type BrainAction =
   | { kind: "signal"; from: RegionId; to: RegionId; count?: number; color?: string }
   | { kind: "tokens"; region: RegionId; tokensIn: number; tokensOut: number } // a model call: context in, generation out
   | { kind: "pulse"; color?: string }
-  | { kind: "alert"; region: RegionId };
+  | { kind: "alert"; region: RegionId }
+  | { kind: "seed"; id: string }                                             // a child brain did something (M40)
+  | { kind: "nerve"; a: string; b: string };                                // one piece of work touched two child brains (M41)
 
 export const TOKEN_IN_COLOR = "#7dd3fc"; // context fed into a model
 export const TOKEN_OUT_COLOR = "#f0abfc"; // tokens the model generated

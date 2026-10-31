@@ -79,6 +79,25 @@ def related_pages(svc, title: str, text: str, limit: int) -> list[dict]:
     return out
 
 
+def glossary_block(svc, doc_id: str, text: str) -> str:
+    """The part of your vocabulary this source touches (never the whole glossary): pages use the official names."""
+    if not svc.settings.vocabulary.enabled:
+        return ""
+    try:
+        from ..vocab import tagger
+        conn = svc.db.conn
+        r = conn.execute("SELECT project FROM documents WHERE id=?", (doc_id,)).fetchone()
+        terms = tagger.glossary_subset(conn, text, tagger.doc_scopes(r[0] if r else ""), svc.settings.vocabulary.infer_budget_tokens)
+    except Exception:  # noqa: BLE001 - before migration 0020
+        return ""
+    if not terms:
+        return ""
+    lines = [f"- {t['pref_label']} ({t['type']})" + (f"; also called {', '.join(t['alt_labels'][:4])}" if t["alt_labels"] else "")
+             for t in terms]
+    return ("Official vocabulary (use these exact names for page titles and in text, even when the source uses a "
+            "synonym):\n" + "\n".join(lines) + "\n\n")
+
+
 async def compile_document(svc, doc_id: str, force: bool = False, provider: str | None = None, hint: str = "",
                            refresh_index: bool = True) -> dict:
     """hint: extra context for the compiler, e.g. which project folder this source belongs to.
@@ -101,7 +120,7 @@ async def compile_document(svc, doc_id: str, force: bool = False, provider: str 
             f"Existing pages this source likely touches:\n{current or '(none)'}\n\n"
             f'<source title="{doc["title"]}" location="{doc["location"]}" date="{doc["ts"][:10]}" '
             f'collection="{doc["collection"]}">\n{text}\n</source>\n\n'
-            + (f"{hint}\n\n" if hint else "")
+            + (f"{hint}\n\n" if hint else "") + glossary_block(svc, doc_id, text)
             + f"Integrate this source into the wiki. Source page title: {source_title}")
     llm = svc.provider(provider or cfg.provider or None)
     comp = await llm.complete(ChatRequest(messages=[{"role": "user", "content": user}], system=system,
@@ -205,7 +224,7 @@ def key_docs(svc, project: str, n: int = 5) -> list[tuple[str, str]]:
 
 def skipped(location: str, skip: tuple[str, ...]) -> bool:
     """True when a source sits under one of the --skip folders. Case-insensitive, either slash; `*` matches any
-    characters within one folder name (e.g. `E:/FlowForge-aI/claude-skills-*`)."""
+    characters within one folder name (e.g. `D:/Work/vendor-skills-*`)."""
     import re
     loc = (location or "").replace("/", "\\").lower()
     for s in skip:

@@ -14,6 +14,7 @@ import re
 import time
 
 from ..config import ConnectorCfg, Settings
+from ..storage.atomic import atomic_write_json
 from .client import ConnectorError, call, discover
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
@@ -38,8 +39,7 @@ def _load_store(settings: Settings) -> list[ConnectorCfg]:
 def _save_store(settings: Settings, items: list[ConnectorCfg]) -> None:
     f = _store(settings)
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps({"connectors": [c.model_dump(exclude_defaults=True) | {"name": c.name} for c in items]}, indent=2),
-                 encoding="utf-8")
+    atomic_write_json(f, {"connectors": [c.model_dump(exclude_defaults=True) | {"name": c.name} for c in items]})
 
 
 def all_connectors(settings: Settings) -> list[ConnectorCfg]:
@@ -129,6 +129,14 @@ def cached(settings: Settings, name: str) -> dict | None:
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
 
+def offered(cfg: ConnectorCfg, info: dict | None) -> list[dict]:
+    """The server's tools as KBOS uses them: only the allowlist (`tools`, empty = all), and read-only when the server
+    says so or you listed it in `read_only`. `server_read_only` keeps what the server itself said."""
+    allow = set(cfg.tools)
+    return [{**t, "server_read_only": t["read_only"], "read_only": bool(t["read_only"] or t["name"] in cfg.read_only)}
+            for t in (info or {}).get("tools", []) if not allow or t["name"] in allow]
+
+
 async def test(settings: Settings, name: str) -> dict:
     """Connect, list what it offers, and remember it (the tool list workers see)."""
     cfg = get(settings, name)
@@ -143,7 +151,7 @@ async def test(settings: Settings, name: str) -> dict:
         info = {**prev, "at": time.time(), "error": str(exc)}
     f = _cache(settings, name)
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(info, indent=2), encoding="utf-8")
+    atomic_write_json(f, info)
     if info["error"]:
         raise ConnectorError(info["error"])
     return info
@@ -165,12 +173,13 @@ def status(settings: Settings) -> list[dict]:
     out = []
     for c in all_connectors(settings):
         info = cached(settings, c.name) or {}
+        info = {**info, "tools": offered(c, info)}
         out.append({"name": c.name, "transport": c.transport, "target": c.url or " ".join([c.command, *c.args]).strip(),
                     "enabled": c.enabled, "local": c.is_local, "approval": c.approval, "desktop": c.desktop,
                     "description": c.description, "blocked": blocked(settings, c), "error": info.get("error", ""),
                     "tools": len(info.get("tools", [])), "read_only_tools": sum(t["read_only"] for t in info.get("tools", [])),
                     "resources": len(info.get("resources", [])), "checked_at": info.get("at"),
-                    "sync": bool(c.sync_resources or c.sync_tools), "managed": c not in settings.connectors,
+                    "sync": bool(c.sync_resources or c.sync_tools or c.preset), "preset": c.preset, "managed": c not in settings.connectors,
                     "needs": [*re.findall(r"\$\{([A-Z0-9_]+)\}", " ".join(c.headers.values())), *c.env_keys]})
     return out
 
@@ -188,7 +197,7 @@ def tools(settings: Settings, perms: dict | None = None) -> list:
         info = cached(settings, c.name)
         if not info or blocked(settings, c):
             continue
-        for t in info.get("tools", []):
+        for t in offered(c, info):
             name = tool_name(c.name, t["name"])
             gate = c.approval == "all" or c.desktop or not t["read_only"]
             p = perms.get(name, {})

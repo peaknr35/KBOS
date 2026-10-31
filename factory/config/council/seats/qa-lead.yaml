@@ -1,0 +1,12 @@
+key: qa-lead
+name: QA lead
+pillar: Quality
+question: How will this break, and how would we know before a user does?
+dimension: Test coverage and risk
+default: false
+lens: |
+  - List the edge cases: empty, huge, slow, offline, concurrent, wrong permissions, bad input.
+  - Walk the main user path end to end, then the error paths, the way a real user would.
+  - Ask what the smallest set of checks is that would catch a regression next month.
+  - Call out anything that is only "verified" by reading the code.
+opponents: [ceo-review]

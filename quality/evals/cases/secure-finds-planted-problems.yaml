@@ -1,0 +1,14 @@
+id: secure-finds-planted-problems
+area: security
+description: The static audit finds a planted key (masked), shell=True and SQL built from a value; the probe stays local.
+input:
+  type: secure
+  files:
+    app.py: "import subprocess\nKEY = \"FAKE_KEY\"\ndef run(c):\n    subprocess.run(c, shell=True)\ndef find(conn, n):\n    return conn.execute(f\"SELECT * FROM t WHERE name = '{n}'\")\n"
+expect:
+  equals: { rules: [secret-in-code, shell-true, sql-from-fstring], masked: true, probe_allowed: true }
+variants:
+  - name: refuses-other-hosts
+    input: { files: {}, probe: "http://example.com" }
+    expect:
+      equals: { probe_allowed: false }

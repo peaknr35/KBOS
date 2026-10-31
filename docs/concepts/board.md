@@ -25,9 +25,18 @@ the go signal. You can pre-tag cards while triaging without agents firing on hal
 agents: teammates and agents can add and tag cards, but they wait for you, unless you set
 `[board] agents_may_dispatch = true` so an agent's own handoff can start the next agent.
 
+## A title is enough: KBOS drafts the rest
+Before a card becomes a run it needs questions, constraints and a testable Done when (the dispatch check, see
+[second-brain.md](second-brain.md)). You don't have to write them: when a card moves to Next without them, KBOS drafts
+the missing parts from the title, the deliverable and what your brain knows about it (project, related notes,
+decisions, earlier runs), using the cheap model, then starts. A comment on the card says what it drafted; edit the
+card or comment on the result to change course. What you wrote is never overwritten. **Fill in for me** on a card
+drafts without starting, so you can check first. With no model answer, plain defaults are used (cite every claim,
+start from your notes, read only). `[board] auto_draft = false` turns this off: then a card that isn't ready goes to
+Waiting with what's missing.
+
 ## Brief it like a contractor who has never met you
-Being productive with agents is mostly defining the task. Before a card becomes a run it must pass the dispatch check
-(see [second-brain.md](second-brain.md)); a card that doesn't goes to Waiting with what's missing:
+A draft is a guess; your own words are better when you have them:
 - **Done when**: testable. "Improve the landing page" bounces. "Rewrite the hero to lead with the case study, under
   40 words" passes.
 - **Brief**: what and why. Bullets become the questions the agent works on.

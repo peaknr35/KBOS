@@ -1,0 +1,15 @@
+id: graph-impact-follows-users
+area: graph
+description: Changing a low-level file lists the files that use it, one and two hops out, and the tests to run.
+input:
+  type: graph_impact
+  files:
+    app/__init__.py: ""
+    app/db.py: "def query():\n    return 1\n"
+    app/service.py: "from .db import query\n\ndef run():\n    return query()\n"
+    app/api.py: "from .service import run\n\ndef handler():\n    return run()\n"
+    tests/test_service.py: "from app.service import run\n\ndef test_run():\n    assert run() == 1\n"
+  changed: [app/db.py]
+expect:
+  contains: ["app/service.py", "app/api.py"]
+  equals: { tests: [tests/test_service.py] }

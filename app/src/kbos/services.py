@@ -20,6 +20,8 @@ class Services:
         self.settings = settings or get_settings()
         self._db_path = db_path
         self.transport = transport  # injected in tests so no network is touched
+        from . import tokens        # real token counts once the encoding is cached here (M39; never downloads by itself)
+        tokens.configure(Path(self.settings.data_dir) / "cache" / "tiktoken")
 
     @cached_property
     def db(self) -> Database:
@@ -38,11 +40,12 @@ class Services:
         from .memory import Memory
         m = Memory(self.db, self.settings, judge=self.judge)
         m.embedder = self.embedder
+        m.llm = lambda: self.provider(self.settings.wiki.provider or None)   # cheap model for non-English admission
         return m
 
     @cached_property
     def decisions(self):
-        from .memory.decisions import Decisions
+        from .memory.semantic.decisions import Decisions
         return Decisions(self.memory)
 
     @cached_property

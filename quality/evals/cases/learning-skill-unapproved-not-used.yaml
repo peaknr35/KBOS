@@ -1,0 +1,13 @@
+id: learning-skill-unapproved-not-used
+area: learning-loop
+description: A proposed skill reaches workers before you approve it, or an approved one doesn't.
+input:
+  type: learning
+  check: promote
+  check_unapproved: true
+  team: seo
+  goal: SEO posts about plumbers
+  days: ["2026-10-01", "2026-10-02", "2026-10-03"]
+  cards: [card_a, card_b, card_c]
+expect:
+  equals: { proposed: 1, used_before_approval: false, used_after_approval: true }

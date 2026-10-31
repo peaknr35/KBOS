@@ -13,8 +13,14 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install -e ".[dev]"
+      - name: Lint (real bugs only: E9, F, B)
+        run: ruff check app/src
       - name: Tests (no keys, no network)
         run: python -m pytest -q
+      - name: Evals before every change (offline model; any failing case fails the build)
+        run: |
+          kbos install --yes
+          kbos eval run --provider stub --strict
       - name: ICM structure
         run: python ops/scripts/check_icm.py
 

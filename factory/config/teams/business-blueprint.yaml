@@ -1,0 +1,76 @@
+# One business process → a system blueprint and its first vertical slices. It interviews you first (answer in the
+# dashboard or on Telegram), builds from your own notes, compares a simple design with a scalable one, lets a critic
+# attack it, and ends with the first three slices on your board. Then:  kbos blueprint import <run-id>
+# turns decisions.md into draft decisions for you to confirm, and its open questions into unknowns (M35).
+# Copy it to make it yours: kbos team new my-blueprint --from business-blueprint   (your copy lives in data/teams/)
+key: business-blueprint
+name: Business blueprint
+description: Interview → problem and workflows → two competing designs → a skeptical critic → decisions and the first three vertical slices.
+mission: "A system blueprint for {process}{client}"
+vars:
+  process: the business process to turn into a system, e.g. "customer onboarding" or "quoting a kitchen job"
+  client: "optional - whose business, e.g. ' for Acme Kitchens'"
+budget_tokens: 260000
+max_workers: 5
+done_when: >
+  problem, workflows, architecture, data model, review, decisions and slices are written; the recommendation follows
+  from the stated constraints; every decision says what would make you revisit it; three slices are on the board
+  with testable done-when lines
+constraints:
+  - Ground every fact in the owner's answers or their notes. Mark anything else as an assumption.
+  - Use the owner's own names for things (their business vocabulary) wherever their notes use them.
+  - The smallest system that does the job. One application and one database unless a stated requirement rules it out.
+  - Plain language. Every trade-off names what it costs.
+review:
+  model: default
+seats:
+  - label: intake
+    role: analyst
+    model: default
+    brief: >
+      You are a product engineer interviewing the owner about {process}{client}. First search their notes for what's
+      already known. Then ask what's still missing, three questions at a time, using ask: who the users are, how the
+      work is done today, the biggest bottleneck, the business rules, the data, the integrations, the budget, and
+      what a failure costs. Stop asking once you can describe the work. Write intake.md with two lists, confirmed
+      facts (each with where it came from: an answer or a note) and assumptions.
+    outputs: [intake.md]
+  - label: problem
+    role: analyst
+    model: default
+    after: [intake]
+    brief: >
+      From intake.md, write problem.md (who has the problem, what happens today, what success looks like as something
+      you can measure, constraints, non-goals) and workflows.md (the main journeys step by step, the business rules,
+      and what happens when each step fails: invalid input, a duplicate, a timeout, a missing permission).
+    outputs: [problem.md, workflows.md]
+  - label: designs
+    role: analyst
+    model: default
+    after: [problem]
+    brief: >
+      Propose two designs for {process}: the simplest one that works, and a more scalable one. Compare them on build
+      effort, running cost, security, reliability and upkeep. Recommend one for the stated requirements, and say what
+      would have to be true before the other becomes worth it. Write architecture.md (components, responsibilities,
+      trust boundaries, failure behaviour, the comparison and the recommendation) and data-model.md (entities,
+      relationships, who owns and may change each, retention).
+    outputs: [architecture.md, data-model.md]
+  - label: critic
+    role: analyst
+    model: default
+    after: [designs]
+    brief: >
+      Review the blueprint as a skeptical senior engineer. Look for unclear requirements, unnecessary parts,
+      permission mistakes, data-loss risks, duplicate actions, missing failure handling and missing tests. Rank the
+      findings by impact; for each give the fix in one or two lines. Don't rewrite the design. Write review.md.
+    outputs: [review.md]
+  - label: slices
+    role: analyst
+    model: default
+    after: [critic]
+    brief: >
+      Fold in the critic's top findings. Write decisions.md with one section per consequential choice, exactly in
+      this shape: "## D1: <title>" then the lines "Choice:", "Why:", "Trade-off:", "Revisit when:"; then a section
+      "## Open questions" with one bullet per unknown as "- <question> (affects D<n>)". Write slices.md: the first
+      three vertical slices, each a small change that works end to end (outcome, acceptance criteria, how to verify,
+      out of scope). Add each slice to the board with board_add (title, brief, done_when that someone can check).
+    outputs: [decisions.md, slices.md]

@@ -6,6 +6,10 @@ Rules (each failure names the file and the fix):
   2. CLAUDE.md stays a router (<= 60 lines); a CONTEXT.md stays a contract (<= 150 lines).
   3. Relative markdown links in CLAUDE.md, README.md and every CONTEXT.md / docs page resolve.
   4. Every backticked repo path in the root routing files (CLAUDE.md, CONTEXT.md, AGENTS.md) exists.
+  5. Local only (gitignored, so skipped in a fresh clone): the private folders that exist (data/, references-private/,
+     _archive/) each explain themselves with a CONTEXT.md.
+  6. Local only, when the wiki vault `KB OS/` exists: it has its router (AGENTS.md + CLAUDE.md), a CONTEXT.md in every
+     type folder that holds pages, and an index.md / log.md small enough to read (fix: `kbos wiki layout`).
 
 Usage: python ops/scripts/check_icm.py [ROOT]     exit 0 = clean, 1 = problems (printed)
 """
@@ -89,7 +93,38 @@ def check(root: Path) -> list[str]:
                 continue
             if ref.split("/")[0] in tops and not (root / ref).exists():
                 problems.append(f"{f}: routes to `{ref}`, which does not exist")
+
+    # 5. private folders explain themselves too
+    for d in PRIVATE_DIRS:
+        if (root / d).is_dir() and not (root / d / "CONTEXT.md").exists():
+            problems.append(f"{d}/: private folder with no CONTEXT.md (say what each part holds and what agents may read)")
+
+    # 6. the wiki vault's ICM layer
+    problems += check_vault(root / VAULT)
     return problems
+
+
+PRIVATE_DIRS = ("data", "references-private", "_archive")
+VAULT = "KB OS"
+VAULT_FOLDERS = ("sources", "projects", "entities", "concepts", "answers", "overviews", "loops", "daily", "notebooklm")
+MAX_VAULT_INDEX = 20 * 1024        # index.md is a hub; the catalog lives in <folder>/_index/ shards
+MAX_VAULT_LOG = 128 * 1024         # log.md holds the latest entries; history lives in log/YYYY-MM.md
+
+
+def check_vault(vault: Path) -> list[str]:
+    if not vault.is_dir():
+        return []
+    fix = "run `kbos wiki layout`"
+    out = [f"{VAULT}/{n}: missing ({fix})" for n in ("AGENTS.md", "CLAUDE.md") if not (vault / n).exists()]
+    for folder in VAULT_FOLDERS:
+        d = vault / folder
+        if d.is_dir() and any(d.glob("*.md")) and not (d / "CONTEXT.md").exists():
+            out.append(f"{VAULT}/{folder}/: pages but no CONTEXT.md ({fix})")
+    for name, limit in (("index.md", MAX_VAULT_INDEX), ("log.md", MAX_VAULT_LOG)):
+        f = vault / name
+        if f.exists() and f.stat().st_size > limit:
+            out.append(f"{VAULT}/{name}: {f.stat().st_size // 1024} KB (limit {limit // 1024} KB): agents can't read it ({fix})")
+    return out
 
 
 def main() -> int:
@@ -97,6 +132,13 @@ def main() -> int:
     problems = check(root)
     for p in problems:
         print("✗", p)
+    try:                                   # M53: parts of the code with no written reason are a warning, not a failure
+        sys.path.insert(0, str(root / "app" / "src"))
+        from kbos.cli.architecture import unexplained
+        for part in unexplained():
+            print(f"! app/src/kbos/{part}/ has no recorded reason (an ADR, a milestone spec, or a `Why:` line in its CONTEXT.md)")
+    except Exception:  # noqa: BLE001 - the check runs without KBOS installed too
+        pass
     print("ICM check:", "clean" if not problems else f"{len(problems)} problem(s)")
     return 1 if problems else 0
 

@@ -14,7 +14,7 @@ on arXiv or Google Scholar. Read a paper only if you are changing the part it in
 | From RAG to Memory — non-parametric continual learning | "Learning" = better stored memory, not weight updates |
 | Latent learning — episodic memory complements parametric | Keep raw episodes (runs/messages) so later recall can reuse them |
 | Retrieval-Driven Memory Reconsolidation | Corrections create new versions linked to old (`supersedes`), never silent edits |
-| AutoMem — memory as a cognitive skill | Admission decision as an explicit policy step (`memory/policy.py`) |
+| AutoMem — memory as a cognitive skill | Admission decision as an explicit policy step (`memory/metamemory/admission.py`) |
 | Memory-Augmented Transformers review | Background only; no architecture change |
 
 Papers cited in `icm-agent-design-transcript.md`, not stored anywhere (read online):

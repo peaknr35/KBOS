@@ -1,0 +1,10 @@
+id: lesson-needs-evidence-and-test
+area: lessons
+description: A KBOS-proposed lesson with no supporting episode is refused; with an episode and a test it can be approved and reaches the worker's prompt.
+input:
+  type: lesson_test
+  lesson: "Rank what to publish first in every SEO report"
+  scope: role:writer
+  test: "The next 3 SEO reports rank what to publish first"
+expect:
+  equals: { bare_refused: true, promoted: true, reaches_prompt: true }

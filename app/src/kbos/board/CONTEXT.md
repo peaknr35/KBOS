@@ -11,7 +11,7 @@ AIs claim cards over MCP). The runtime, gates and verifier are the same as `kbos
 | `__init__.py` | `Board` (`Services.board`): people + board-only tokens, cards, moves, labels, comments, `spec_for`, `_dispatch`, `sync_run`, `claim`, `share_text`; brain wiring: `context` / `context_brief`, `_learn` (Done → memory), decision links, `from_insight`, `review_due_decisions`, `stale` |
 
 ## Inputs → outputs
-Tables `people`, `board_tasks`, `board_comments` (migration `0014_board.sql`). A dispatched card creates a run
+Tables `people`, `board_tasks`, `board_comments` (migration `0014_board.sql`; `depends_on`, `complexity`, `spec_id` from `0026_task_graph.sql`). **Task graph (M42):** `blocked_by`, a move to Next/Doing waits while a dependency is open, `_unblock` moves a card to Next when its last dependency is Done, `next()` is the first unblocked card. A dispatched card creates a run
 (`runtime.scheduler.create_run`, `run_id` set once); `scheduler.refresh_run` / `_finish_run` call `sync_run`, so the
 card follows its run (done → Done with a result comment, waiting on you → Waiting, failed → Waiting).
 
@@ -19,14 +19,17 @@ card follows its run (done → Done with a result comment, waiting on you → Wa
 - Reads: `knowledge.search` (notes, wiki), `memory.recall` (memories + approved claims), `decisions`, `runs`, other cards.
 - Writes: one memory per finished card (`source=("kbos", "board:<id>")`), `decision_id` when a decision card's run drafts
   one, `activity(type="board")` for the brain view (`api/routes_brain.py` maps cards into the prefrontal region).
-- Called by: `neuro/sleep.py` (due decisions → review cards, stuck cards → insights), `memory/briefing.py`.
+- Called by: `memory/loop/consolidate.py` (due decisions → review cards, stuck cards → insights), `memory/reports/briefing.py`.
 
 ## Rules
 - The spec's *Context from your brain* holds names and ids only, never memory or note text (that would read as
   instructions); workers recall the text themselves inside `<memory>` / `<evidence>`.
 - Teammates (board tokens) see only their own cards and never `context`; `people` hides contacts from them.
 - `agent-ready` is permission; **Next** is the go signal. The label alone never starts anything.
-- A card is dispatched only after `runtime.schemas.delegatable` passes; otherwise it goes to Waiting with what's missing.
+- A card is dispatched only after `runtime.schemas.delegatable` passes. First, with `[board] auto_draft` (default on),
+  `_fill` drafts what's missing (questions, constraints, Done when) with the cheap model from the title and `context`
+  names (never note text), falling back to `DONE_WHEN` / `CONSTRAINTS`; it never overwrites what you wrote. `draft()`
+  (`POST /api/board/cards/{id}/draft`, owner only) does it without starting. Still not ready → Waiting with what's missing.
 - Only the owner starts agents (members and agents can't spend your budget), unless `[board] agents_may_dispatch`
   (then an agent's own handoff may start the next agent).
 - A comment from the owner on a card whose run is waiting answers it; on a finished run it revises it (`revise_run`).

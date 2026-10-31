@@ -353,7 +353,22 @@ class Knowledge:
                              (cur.lastrowid, fts_title(title, project), p.heading, p.text))
         activity(conn, "ingest", f"{'Updated' if existing else 'Learned'} {title[:100]} ({len(pieces)} passages)",
                  {"source": source, "document_id": doc_id, "chunks": len(pieces)})
-        return {"result": "updated" if existing else "added", "chunks": len(pieces), "document_id": doc_id}
+        tags = self._tag(doc_id)
+        return {"result": "updated" if existing else "added", "chunks": len(pieces), "document_id": doc_id,
+                **({"vocabulary": tags} if tags else {})}
+
+    def _tag(self, doc_id: str) -> dict | None:
+        """Tag the document with your vocabulary (vocab/, code only). Never fails an import."""
+        v = self.settings.vocabulary
+        if not (v.enabled and v.tag_on_import):
+            return None
+        from ..vocab import tagger
+        try:
+            if not tagger.has_terms(self.db.conn):
+                return None
+            return tagger.tag_document(self.db.conn, self.settings, doc_id)
+        except Exception:  # noqa: BLE001 - tagging is extra; the document is already stored
+            return None
 
     def _set_project(self, doc_id: str, title: str, project: str) -> None:
         conn = self.db.conn
@@ -447,7 +462,19 @@ class Knowledge:
         if self.embedder is not None and self.embedder.available:
             from ..providers.embeddings import nearest
             semantic = nearest(self.db.conn, self.embedder, query, k=limit * 4) or None
-        return search(self.db.conn, query, limit, source, collection, semantic=semantic)
+        hits = search(self.db.conn, query, limit, source, collection, semantic=semantic)
+        if not self.settings.vocabulary.search_synonyms:
+            return hits
+        from ..vocab import query_variants
+        variants = query_variants(self.db.conn, query)
+        if not variants:
+            return hits
+        best = {h.chunk_id: h for h in hits}      # the same question in the vocabulary's other names: the best of each
+        for v in variants:
+            for h in search(self.db.conn, v, limit, source, collection):
+                if h.chunk_id not in best or h.score > best[h.chunk_id].score:
+                    best[h.chunk_id] = h
+        return sorted(best.values(), key=lambda h: h.score, reverse=True)[:limit]
 
     def named_documents(self, query: str, limit: int = 2) -> list[dict]:
         """Documents the question names by title ("what is <title> about?"). Matched on key words, so punctuation,
@@ -495,15 +522,18 @@ class Knowledge:
             ref = [h for h in self.search(query, limit=limit, collection="reference") if h.chunk_id not in seen]
         # Compiled wiki pages (synthesis across sources) lead when they cover the question; raw passages back them up.
         wiki = [h for h in self.search(query, limit=4, collection="wiki") if h.coverage >= k.min_coverage][:2]
+        # Your finished work (M37: a run's deliverable, how it was judged) joins when it covers the question.
+        work = [h for h in self.search(query, limit=4, collection="work") if h.coverage >= k.min_coverage][:2]
         if wants_reference and ref:
             # reserve room: your best passages first, then up to 3 reference passages, then the rest
-            keep = max(2, k.top_k - 3 - len(wiki))
-            ordered = pinned + wiki + main[:keep] + ref[:3] + main[keep:] + ref[3:]
+            keep = max(2, k.top_k - 3 - len(wiki) - len(work))
+            ordered = pinned + wiki + main[:keep] + work + ref[:3] + main[keep:] + ref[3:]
         else:
-            ordered = pinned + wiki + main + ref
+            ordered = pinned + wiki + main[:max(1, k.top_k - len(wiki) - len(work))] + work + main[max(1, k.top_k - len(wiki) - len(work)):] + ref
         slots = k.top_k + len(pinned)
         packet = build_packet(ordered, budget_tokens or k.evidence_budget_tokens, slots, k.min_coverage,
-                              pinned_docs={d["id"] for d in named}, pinned_chunks=seen)
+                              pinned_docs={d["id"] for d in named}, pinned_chunks=seen, terms=key_terms(query))
+        self._drop_echoes(packet, key_terms(query))
         if not packet.strong and ref and ref[0].coverage >= k.min_coverage:
             packet.strong = True  # reference material answers it (still labelled as reference)
         if ACTIVITY_INTENT.search(query) and (cat := self.activity_item()):
@@ -516,6 +546,50 @@ class Knowledge:
         if not packet.strong and wiki:
             packet.strong = True  # a wiki page covers it
         return packet
+
+    def _drop_echoes(self, packet: EvidencePacket, terms: list[str]) -> None:
+        """A wiki page and the source it was compiled from are one piece of evidence, not two (Memory Echo). When the
+        source's passages already cover everything the page covers for this question, the page only repeats them: drop
+        it. When the page adds something, keep it, labelled with the passages it was compiled from."""
+        from .evidence import _covers
+        by_doc: dict[str, list] = {}
+        for i in packet.items:
+            if i.collection != "wiki":
+                by_doc.setdefault(i.document_id, []).append(i)
+        keep = []
+        for it in packet.items:
+            if it.collection == "wiki":
+                own = [s for d in self._derived_from(it) for s in by_doc.get(d, [])]
+                if own:
+                    page = _covers(terms, f"{it.title} {it.heading} {it.passage}")
+                    src = set().union(*(_covers(terms, f"{s.title} {s.heading} {s.passage}") for s in own))
+                    if page <= src:
+                        packet.dropped_echoes += 1
+                        continue
+                    it.echo_of = [s.id for s in own]
+            keep.append(it)
+        if packet.dropped_echoes:
+            ids = {}
+            for n, it in enumerate(keep, 1):
+                ids[it.id], it.id = f"S{n}", f"S{n}"
+            for it in keep:
+                it.echo_of = [ids[x] for x in it.echo_of if x in ids]
+            packet.items = keep
+
+    def _derived_from(self, item: EvidenceItem) -> list[str]:
+        """The documents a wiki page was compiled from: stored at indexing (M32), else its frontmatter `sources`."""
+        r = self.db.conn.execute("SELECT metadata FROM documents WHERE id=?", (item.document_id,)).fetchone()
+        meta = json.loads(r[0] or "{}") if r else {}
+        if meta.get("derived_from") is not None:
+            return list(meta["derived_from"])
+        try:
+            import yaml
+            text = Path(item.location).read_text(encoding="utf-8")
+            if text.startswith("---"):
+                return list((yaml.safe_load(text.split("---", 2)[1]) or {}).get("sources") or [])
+        except Exception:  # noqa: BLE001 - an unreadable page keeps its place
+            pass
+        return []
 
     def documents(self, limit: int = 200) -> list[dict]:
         # Newest first, then count passages for just those rows. Joining every document's chunks before the LIMIT

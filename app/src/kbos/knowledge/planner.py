@@ -219,7 +219,7 @@ def plan(root: Path, settings, exclude: set[str] | None = None, project_for=None
 
     for proj, items in code.items():                        # code budget per project, best first
         items.sort(key=lambda x: -x[0])
-        for score, f, coll in items[:budget]:
+        for _rank, f, coll in items[:budget]:
             out.files.append((f, coll))
         out.per_project[proj]["code"] += min(len(items), budget)
         out.per_project[proj]["code_over_budget"] += max(0, len(items) - budget)

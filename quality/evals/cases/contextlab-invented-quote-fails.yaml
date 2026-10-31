@@ -1,0 +1,14 @@
+id: contextlab-invented-quote-fails
+area: context-lab
+description: A right value with a quote that isn't in the document passes the Context Lab grader.
+input:
+  type: contextlab
+  check: invented_quote
+  key: refund_days
+  value: "30"
+  source: policy.md
+  document: "Customers may request a refund within 30 days of purchase."
+  real_quote: "refund within 30 days"
+  invented_quote: "refunds are always given within 30 days"
+expect:
+  equals: { real_passes: true, invented_passes: false }

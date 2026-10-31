@@ -1,4 +1,5 @@
 // One place for HTTP: base URL, auth token, BYOK headers, JSON errors, SSE streams.
+import { useEffect, useState } from "react";
 import { useKeys } from "../store/keys";
 import { useSettings } from "../store/settings";
 import { readSSE, type SSEMessage } from "./sse";
@@ -75,10 +76,23 @@ export async function* stream(path: string, body: any, opts: { provider?: string
   yield* readSSE(res, opts.signal);
 }
 
-/** URL for things the browser loads directly (iframes, downloads) — token goes in the query string. */
-export function directUrl(path: string): string {
-  const t = useSettings.getState().apiToken;
-  return url(path) + (t ? `${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}` : "");
+/** URL for things the browser loads by itself (iframes, downloads). The API token never goes in a URL (it would land
+ *  in logs and history): the server signs a link for that one path, valid once for 10 minutes. */
+export async function signedUrl(path: string): Promise<string> {
+  const r = await api<{ url: string }>("/api/link", { body: { path } });
+  return url(r.url);
+}
+
+/** React hook form of signedUrl: undefined until the link is ready (or when path is undefined). */
+export function useSignedUrl(path: string | undefined): string | undefined {
+  const [u, setU] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    setU(undefined);
+    if (path) signedUrl(path).then((x) => live && setU(x)).catch(() => live && setU(undefined));
+    return () => { live = false; };
+  }, [path]);
+  return u;
 }
 
 export async function loadConfig() {

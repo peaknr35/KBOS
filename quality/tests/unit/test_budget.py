@@ -41,6 +41,6 @@ def test_token_cap_counts_free_providers(services):
 def test_today_shows_the_spend(services):
     services.settings.budget.daily_usd = 2.0
     spend(services, usd=2.5, tokens=100)
-    from kbos.memory.briefing import render_briefing
+    from kbos.memory.reports.briefing import render_briefing
     text = render_briefing(services.memory.today())
     assert "Spend (24 h): $2.50 of $2.00" in text and "PAUSED" in text

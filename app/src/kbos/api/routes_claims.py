@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from ..memory import claims
+from ..memory.semantic import claims
 from ..storage import rows
 from .auth import Caller, caller, personal_only
 

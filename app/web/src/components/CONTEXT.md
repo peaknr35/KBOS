@@ -6,8 +6,14 @@
 | `Sources.tsx` | source cards under an answer |
 | `Timeline.tsx` | run timeline + stage bar (observable actions only, labeled as such) |
 | `JobsPill.tsx` | top-centre pill on every screen while a background job runs → `/jobs` |
+| `Assistant.tsx` | Home (M46): greeting, the one focus, what waits on you, today's loop (from `/api/memory/today`) |
+| `useMovable.ts` | drag any floating panel (brain HUD, jobs pill, breadcrumb, region card) anywhere; positions saved per browser (`kbos.layout`), "Reset layout" puts them back |
 | `ModelPicker.tsx` | provider/model dropdown |
 | `ExportMenu.tsx` | export a report (Markdown, Google Docs) |
+| `RunFiles.tsx` | a run's delivered files: gallery, viewer, download one or all (.zip) |
+| `WhatsNew.tsx` | the unseen CHANGELOG entries, once after an update |
+| `LessonsReview.tsx` | Today's weekly review: objectives, proposed / stale lessons (approve, retire), teach a lesson or an objective, the latest daily log |
 | `WikiGraph.tsx` | Wiki screen's Connections map: top linked pages, or one page centred with what it links to / is linked from; clicking a page opens it (and lights it in the brain). Picks the subgraph; draws it in 3D, flat SVG if WebGL is missing |
 | `wikigraph3d.ts` | the 3D map (three.js, lazy-loaded): deterministic force layout, turn/zoom/pan, hover lights a page's links, click to fly there, depth fog that follows the zoom |
-| `ui.tsx` | toast, modal, menu primitives |
+| `Glide.tsx` | `GlideNum` (a number that counts to its new value) and `GlideBar` (a bar that eases, as scaleX), via `lib/motion.ts` |
+| `ui.tsx` | toast, modal, menu primitives; `pressable(fn)` makes a clickable row work like a button (role, Tab, Enter, Space) |

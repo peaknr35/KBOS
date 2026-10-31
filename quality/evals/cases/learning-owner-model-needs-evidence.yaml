@@ -1,0 +1,6 @@
+id: learning-owner-model-needs-evidence
+area: learning-loop
+description: A change to the owner model is accepted without evidence.
+input: { type: learning, check: owner_needs_evidence, text: "Prefers short answers with bullets" }
+expect:
+  equals: { refused: true }

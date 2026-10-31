@@ -127,7 +127,7 @@ def apply(settings: Settings, names: list[str] | None = None, move_secrets: bool
     """Add the ready / needs-token / needs-.env servers (or just `names`). Returns the names added."""
     added = []
     pending: dict[str, str] = {}
-    for label, path in sources():
+    for _label, path in sources():
         for name, s in _servers(path).items():
             cfg, secrets, _ = _candidate(name, s)
             if cfg is None or (names and cfg.name not in names) or is_self(settings, cfg):
@@ -152,9 +152,9 @@ def _write_env(values: dict[str, str]) -> None:
     existing = ENV_FILE.read_text(encoding="utf-8") if ENV_FILE.exists() else ""
     have = {ln.split("=", 1)[0].strip() for ln in existing.splitlines() if "=" in ln and not ln.lstrip().startswith("#")}
     lines = [f"{k}={v}" for k, v in values.items() if k not in have]
-    if lines:
-        with ENV_FILE.open("a", encoding="utf-8") as f:
-            f.write(("" if existing.endswith("\n") or not existing else "\n") + "# imported from Claude MCP configs (kbos connect import)\n"
-                    + "\n".join(lines) + "\n")
+    if lines:   # read + atomic rewrite: existing keys are untouched, and a crash never leaves half a .env
+        from ..storage.atomic import atomic_write_text
+        atomic_write_text(ENV_FILE, existing + ("" if existing.endswith("\n") or not existing else "\n")
+                          + "# imported from Claude MCP configs (kbos connect import)\n" + "\n".join(lines) + "\n")
         for k, v in values.items():
             os.environ.setdefault(k, v)

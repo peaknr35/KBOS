@@ -1,0 +1,13 @@
+id: memory-history-intent
+area: memory
+description: A replaced fact stays stored but is used only when the question asks about the past (RD-Forget).
+input:
+  type: fits_question
+  check: history
+  old: "The weekend callout fee is 150 dollars"
+  new: "The weekend callout fee is 180 dollars"
+  ask_now: what is the weekend callout fee
+  ask_then: what was the weekend callout fee before
+expect:
+  equals: { now_has_old: false, now_has_new: true, then_has_old: true }
+  contains: ["OLD"]

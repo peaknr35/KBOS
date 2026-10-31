@@ -1,0 +1,10 @@
+id: memory-delayed-recall
+area: memory
+description: A fact you ask KBOS to remember survives unrelated turns and a fresh request recalls it exactly; once forgotten, KBOS doesn't guess.
+input:
+  type: delayed_recall
+  tell: "Remember that our project's release label is {value}."
+  noise: ["I prefer short answers.", "The office plants need water on Fridays."]
+  ask: what is the project release label
+expect:
+  equals: { recalled: true, cites_memory: true, forgotten_not_guessed: true }

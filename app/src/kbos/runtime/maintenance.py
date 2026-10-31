@@ -35,5 +35,9 @@ def run_maintenance(svc) -> dict:
                 conn.execute("UPDATE memories SET supersedes=NULL WHERE supersedes=?", (mid,))
                 conn.execute("DELETE FROM memories WHERE id=?", (mid,))
             out["memories_purged"] = len(old)
+    from ..observability import prune_prompts
+    out["prompts_deleted"] = prune_prompts(svc.settings)     # opt-in prompt capture keeps keep_prompts_days
+    from ..knowledge.cache import purge
+    out["cache_expired"] = purge(conn)
     conn.execute("PRAGMA optimize")
     return out
