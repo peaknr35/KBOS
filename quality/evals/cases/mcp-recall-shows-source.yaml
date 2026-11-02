@@ -1,0 +1,10 @@
+id: mcp-recall-shows-source
+area: trust
+description: What AI tools get over MCP says who said each memory, its trust and confidence (M60).
+input:
+  type: trust
+  check: mcp_recall
+  fact: "The Harbor project bills weekly"
+  ask: how does Harbor bill
+expect:
+  contains: ["from: you said it (remember)", "trust high", "confidence"]

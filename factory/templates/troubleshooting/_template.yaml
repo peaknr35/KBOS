@@ -1,0 +1,32 @@
+# A troubleshooting playbook. Copy to data/playbooks/<id>.yaml, fill in, then: kbos troubleshoot --check <id>
+# Rules: every cause needs a check that confirms it and at least one fix; every answer may support or rule out causes;
+# cost = how much effort the check takes (KBOS asks the cheapest useful check first). Plain words, your own.
+# Inside { } put quotes around any text with a comma in it ("If it trips again, call us"), or it gets cut there.
+id: my-problem
+title: The problem in a few words
+aliases: [other ways people describe it]
+checks:
+  - id: first_check
+    text: A question someone can answer by looking or testing
+    cost: 1
+    answers:
+      yes: {label: what they'd see, supports: [cause_a], rules_out: [cause_b]}
+      no: {label: the other thing they'd see, rules_out: [cause_a]}
+  - id: confirm_b
+    text: The check that shows it's cause B
+    cost: 3
+    answers:
+      yes: {label: shows B, supports: [cause_b]}
+      no: {label: doesn't, rules_out: [cause_b]}
+causes:
+  - id: cause_a
+    label: what cause A is called
+    confirm: {question: first_check, answer: yes}
+    fixes:
+      - {kind: now, action: "what to do first", check: "how you'll know it worked"}
+  - id: cause_b
+    label: what cause B is called
+    confirm: {question: confirm_b, answer: yes}
+    fixes:
+      - {kind: now, action: "what to do", check: "how you'll know it worked"}
+      - {kind: lasting, action: "what stops it coming back", check: "how you'll know"}

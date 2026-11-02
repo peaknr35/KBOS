@@ -22,7 +22,9 @@ graph LR
   memory[memory]
   neuro[neuro]
   notify[notify]
+  phone[phone]
   proactive[proactive]
+  proof[proof]
   providers[providers]
   review[review]
   runtime[runtime]
@@ -30,43 +32,47 @@ graph LR
   storage[storage]
   storage_remote[storage_remote]
   tools[tools]
+  troubleshoot[troubleshoot]
   vocab[vocab]
   voice[voice]
   wiki[wiki]
   evals -->|25| runtime
   cli -->|24| runtime
-  cli -->|19| memory
-  runtime -->|18| storage
-  api -->|17| memory
+  cli -->|23| memory
+  api -->|21| memory
+  runtime -->|19| storage
   runtime -->|16| memory
   cli -->|14| connectors
+  api -->|13| knowledge
   api -->|13| brains
+  mcp -->|13| memory
   api -->|12| runtime
-  mcp -->|12| memory
+  cli -->|12| storage
+  cli -->|12| evals
+  evals -->|12| memory
   mcp -->|12| runtime
-  cli -->|11| evals
+  evals -->|11| knowledge
+  knowledge -->|10| storage
   api -->|9| voice
   cli -->|9| voice
-  evals -->|9| memory
   api -->|8| storage
   api -->|8| contextlab
+  cli -->|8| knowledge
   runtime -->|8| providers
   mcp -->|8| graphify
-  api -->|7| knowledge
   api -->|7| tools
-  evals -->|7| knowledge
   connectors -->|7| storage
   api -->|6| vocab
-  cli -->|6| storage
+  api -->|6| phone
+  api -->|5| cli
   api -->|5| connectors
-  cli -->|5| knowledge
   cli -->|5| providers
   cli -->|5| lab
+  knowledge -->|5| providers
+  mcp -->|5| knowledge
   board -->|5| runtime
   vocab -->|5| graphify
-  api -->|4| cli
   api -->|4| proactive
-  knowledge -->|4| storage
   knowledge -->|4| lab
   tools -->|4| runtime
   runtime -->|4| tools
@@ -76,15 +82,14 @@ graph LR
   notify -->|4| runtime
   api -->|3| providers
   api -->|3| computer
+  api -->|3| proof
   cli -->|3| graphify
   cli -->|3| wiki
   cli -->|3| security
   cli -->|3| board
-  knowledge -->|3| providers
   tools -->|3| integrations
   runtime -->|3| connectors
   evals -->|3| graphify
-  mcp -->|3| knowledge
   graphify -->|3| wiki
   proactive -->|3| storage
   proactive -->|3| memory
@@ -100,7 +105,7 @@ graph LR
 | `cli/` | Terminal access to the same services as the dashboard. Works without the API server running (reads the DB directly), except that research runs need a `kbos worker` process to execu | [M26](../../history/milestones/M26-teams-and-updates/spec.md); [M27](../../history/milestones/M27-pocket-loop-lessons/spec.md) |
 | `computer/` | Know the machine KBOS runs on (profile) and, by `[computer] access`, read files or run commands on it. Every level beyond reading is approval-gated. | [M21](../../history/milestones/M21-connect-everything/spec.md) |
 | `connectors/` | Plug any MCP server (a local command or an HTTP URL) into KBOS, the way Claude takes connectors: its tools become worker tools named `<connector>_<tool>`, its resources and chosen  | [M21](../../history/milestones/M21-connect-everything/spec.md); [M24](../../history/milestones/M24-teams-and-tenants/spec.md) |
-| `context/` | Compile a fresh, bounded context for one worker step and record it as a **manifest**. This is where ICM's "load only what the step needs" becomes code: no worker ever inherits anot | **no recorded reason** (write an ADR or a `Why:` line in its CONTEXT.md) |
+| `context/` | Compile a fresh, bounded context for one worker step and record it as a **manifest**. This is where ICM's "load only what the step needs" becomes code: no worker ever inherits anot | Every worker call gets a bounded, auditable context manifest instead of an ever-growing chat transcript (M3, ADR 0002). |
 | `contextlab/` | Run the same graded questions under different context strategies and compare quality, tokens, dollars and time. It's also the **context audit** for a client: their documents (one K | [M34](../../history/milestones/M34-context-lab/spec.md) |
 | `evals/` | New case *type* → add a branch in `runner._run_case` + a case file. New grader → `graders.grade` + document it in `quality/evals/CONTEXT.md`. | [M8](../../history/milestones/M8-evals/spec.md); [M50](../../history/milestones/M50-cache-and-value/spec.md) |
 | `graphify/` | `kbos graphify <folder>` maps a whole project (code in many languages, docs, SQL, shell, PDFs, images, audio/video) into one graph of typed nodes and typed edges, every edge labell | [M17](../../history/milestones/M17-graphify/spec.md); [M28](../../history/milestones/M28-notebooklm-station/spec.md) |
@@ -112,16 +117,19 @@ graph LR
 | `memory/` | Decide what is worth keeping, keep it with provenance, recall a small token-bounded packet for any LLM, and learn from outcomes without turning guesses into facts. Rules and ration | [ADR 0006](../decisions/0006-cognitive-loop.md); [M3](../../history/milestones/M3-memory/spec.md); [M9](../../history/milestones/M9-memory-governance/spec.md) |
 | `neuro/` | Four honest gauges of how KBOS is doing (concept from an earlier personal prototype, reimplemented). Sleep (consolidation) moved to `memory/loop/consolidate.py` in M29 (its alias h | [ADR 0006](../decisions/0006-cognitive-loop.md); [M10](../../history/milestones/M10-brain-that-learns/spec.md); [M29](../../history/milestones/M29-cognitive-loop/spec.md) |
 | `notify/` | Your own Telegram bot tells you when something waits on you, and you answer from Telegram. Started by `kbos up` | [M27](../../history/milestones/M27-pocket-loop-lessons/spec.md) |
+| `phone/` | What KBOS may take from your iPhone, and what it may suggest back. Like `computer/` for this PC. Apple Shortcuts send captures and syncs over the tailnet door (`api/remote.py`), so | [M33](../../history/milestones/M33-phone-polish/spec.md); [M63](../../history/milestones/M63-this-phone/spec.md) |
 | `proactive/` | Decides what is worth telling you, when and where: promises coming due, work waiting on you, a meeting about to start (with prep from your notes), patterns sleep noticed. One `nudg | [M47](../../history/milestones/M47-speaks-up/spec.md) |
-| `providers/` | One interface (`Provider.complete` / `Provider.stream`) over every model backend (ADR 0002). | [ADR 0002](../decisions/0002-providers-over-http.md); [M11](../../history/milestones/M11-semantic-memory/spec.md); [M25](../../history/milestones/M25-council-and-specialists/spec.md) |
+| `proof/` | Measured, never estimated: how long a question or case takes the usual way versus with KBOS, whether the fix held, and what the assisted answers cost. Results become MEASURED claim | [M57](../../history/milestones/M57-proof/spec.md) |
+| `providers/` | One interface (`Provider.complete` / `Provider.stream`) over every model backend (ADR 0002). | [ADR 0002](../decisions/0002-providers-over-http.md); [ADR 0008](../decisions/0008-no-rust-rewrite.md); [M11](../../history/milestones/M11-semantic-memory/spec.md); [M25](../../history/milestones/M25-council-and-specialists/spec.md) |
 | `review/` | `kbos review`: an AI review of your diff before it leaves the PC (and the same rules as a GitHub check). It looks for what breaks production, not style, and treats "it couldn't rev | [M54](../../history/milestones/M54-safety-nets/spec.md) |
 | `runtime/` | Turn a goal into a verified, cited deliverable through durable tasks a background worker executes. Rules and rationale: `docs/runtime.md`. Stage contracts: `factory/workflows/deep- | [ADR 0002](../decisions/0002-providers-over-http.md); [M4](../../history/milestones/M4-runtime/spec.md); [M18](../../history/milestones/M18-decision-layer/spec.md) |
 | `security/` | Find security problems before anyone else does: a static audit of any project folder (after Trail of Bits' audit skills) and a safe probe of your own running KBOS (after Strix: att | [M43](../../history/milestones/M43-security-crew/spec.md) |
 | `storage/` | Open `data/kbos.sqlite` (WAL, busy_timeout, foreign keys), apply migrations, give each thread its own connection. | [M9](../../history/milestones/M9-memory-governance/spec.md); [M11](../../history/milestones/M11-semantic-memory/spec.md) |
 | `storage_remote/` | Keep files off-machine for free: split into 19 MiB chunks, encrypt each with AES-256-GCM, post them to the owner's private Telegram channel via the Bot API, index them in SQLite (` | [M15](../../history/milestones/M15-telegram-storage/spec.md) |
 | `tools/` | Practical actions for agents (search notes, search/read the web, recall memory, calendar, run code, make an HTML page) plus the registry that decides whether a given agent may call | [M2](../../history/milestones/M2-knowledge/spec.md); [M6](../../history/milestones/M6-tools/spec.md) |
+| `troubleshoot/` | A playbook (YAML) lists checks and possible causes. Readings rule causes in and out; KBOS names a cause only when exactly one is left and its confirming check holds, otherwise it s | [M58](../../history/milestones/M58-troubleshooting/spec.md) |
 | `vocab/` | Keeps terms consistent across every document and answer (M31): one official name per term (pref_label) with its synonyms, a type and named relationships, in a scope (global, client | [M31](../../history/milestones/M31-business-vocabulary/spec.md) |
 | `voice/` | Voice-first, not voice-only: you speak (dashboard mic, a Telegram voice note, or a wake word on this PC), KBOS reads what you said against the work in flight, does one checked thin | [M48](../../history/milestones/M48-voice/spec.md) |
 | `wiki/` | Karpathy's "LLM Wiki" pattern: instead of re-deriving answers from raw chunks every time, KBOS reads each source **once** and compiles it into interlinked markdown pages (source su | [M24](../../history/milestones/M24-teams-and-tenants/spec.md) |
 
-Lines: imports between parts, 3+ shown. 29 parts, 28 with a recorded reason.
+Lines: imports between parts, 3+ shown. 32 parts, 32 with a recorded reason.

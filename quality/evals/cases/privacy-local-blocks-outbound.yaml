@@ -1,0 +1,10 @@
+id: privacy-local-blocks-outbound
+area: trust
+description: Under privacy "local" Telegram and Google send nothing; a connection you name in local_allow works and the notice lists it (M64).
+input:
+  type: trust
+  check: privacy_local
+  allow: [telegram]
+expect:
+  equals: { strict_alerts: false, strict_google: false, allowed_alerts: true }
+  contains: ["nothing leaves this computer", "Telegram: alerts"]

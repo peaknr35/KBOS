@@ -49,6 +49,8 @@ def grade(expect: dict, result: dict, base: dict | None = None) -> list[dict]:
     if "equals" in expect:
         for k, v in expect["equals"].items():
             add(f"equals:{k}", result.get(k) == v, f"{k}={result.get(k)!r}")
+    for k, floor in (expect.get("at_least") or {}).items():     # a measured score must not drop below its floor
+        add(f"at_least:{k}", (result.get(k) or 0) >= floor, f"{k}={result.get(k)!r} (floor {floor})")
     if expect.get("stages"):
         add("stages", result.get("stages") == expect["stages"], f"got {result.get('stages')}")
     if "verdict" in expect:

@@ -79,6 +79,14 @@
     },
     "prompt_chars": {
       "type": "integer"
+    },
+    "prompt_tokens": {
+      "type": "integer",
+      "description": "system + task tokens actually sent (tokens.count)"
+    },
+    "pack_applied": {
+      "type": "boolean",
+      "description": "upstream material went as a context pack (M67)"
     }
   }
 }

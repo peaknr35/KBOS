@@ -100,6 +100,15 @@ def run_up(restart: bool = False, open_browser: bool = True, port: int | None = 
     elif restart:
         stop_running_kbos(port)  # also stop stray workers from an older setup
 
+    from ..storage.db import copy_before_migrate
+    try:
+        kept = copy_before_migrate(s.db_path, s.data_dir)
+    except Exception as exc:  # noqa: BLE001 - the copy is a safety net; starting still works without it
+        kept = None
+        print(f"  · couldn't copy the database before new migrations: {exc}")
+    if kept:
+        print(f"  · new database migrations to apply: kept a copy first ({kept})")
+
     url = f"http://{'localhost' if probe == '127.0.0.1' else probe}:{port}"
     token = secret(s.server.api_token_env)
     print(f"\n  KBOS is starting at {url}")

@@ -21,6 +21,7 @@ export interface AppConfig {
   providers: ProviderInfo[];
   web_search: boolean;
   require_spec_approval: boolean;
+  privacy_notice?: string;          // what leaves this computer, in plain words (M60)
 }
 
 export interface EvidenceItem {

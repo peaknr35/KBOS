@@ -1,0 +1,8 @@
+id: memory-heldout
+area: memory
+description: Batch 1 of the held-out wordings (heldout/memory-phrasings.yaml). It scored 24/30 before the rules were fixed on it, so it is no longer held out; it now guards against regressions.
+input:
+  type: memory_heldout
+  file: heldout/memory-phrasings.yaml
+expect:
+  at_least: { score: 1.0 }   # batch 1 was used to fix the rules (24/30 before), so it guards regressions only

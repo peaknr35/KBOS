@@ -1,0 +1,11 @@
+id: memory-paraphrase-duplicate
+area: memory
+description: The same fact in other words ("I work for Acme Corp" / "My employer is Acme") is one memory (M56).
+input:
+  type: memory_script
+  steps:
+    - observe: "I work for Acme Corp."
+    - observe: "My employer is Acme."
+  ask: who do I work for
+expect:
+  equals: { actions: "accept duplicate", active: 1 }

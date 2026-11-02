@@ -1,7 +1,7 @@
 {
   "name": "KBOS",
   "short_name": "KBOS",
-  "description": "Your second brain and its agents, in your pocket.",
+  "description": "Your trusted memory and its agents, in your pocket.",
   "start_url": "/pocket",
   "scope": "/",
   "display": "standalone",

@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 
 from ...knowledge.search import key_terms
 from ...storage import now, rows
+from ..metamemory.admission import search_words
+from ...storage.db import DBOperationalError
 
 PROFILE_KINDS = {
     "answer": ("preference", "fact", "decision", "thread", "commitment", "note"),
@@ -46,6 +48,7 @@ class RecallPacket:
     abstain_reason: str = ""            # set when nothing cleared the relevance floor: "memory: nothing reliable" (M29)
     excluded: list[dict] = field(default_factory=list)   # matched but not admissible here: {id, reason} (M32)
     history: bool = False               # the question asked about the past, so replaced memories were eligible
+    disputed: list[str] = field(default_factory=list)    # unresolved contradictions that match: shown labelled, never as settled (M56)
 
     @property
     def abstained(self) -> bool:
@@ -73,9 +76,14 @@ def _clears_floor(terms: list[str], text: str, min_coverage: float) -> bool:
     return n >= 2 or n / len(terms) >= min_coverage
 
 
+RRF_K = 60   # rank fusion constant, the same as knowledge/search.py
+
+
 def recall(conn: sqlite3.Connection, query: str, profile: str = "answer", budget_tokens: int = 600, limit: int = 12,
-           semantic: list[str] | None = None, scope: str = "global", min_coverage: float = 0.0) -> RecallPacket:
+           semantic: list[str] | None = None, scope: str = "global", min_coverage: float = 0.0, decay: bool = False,
+           confirm_after_days: int = 0) -> RecallPacket:
     """semantic: memory ids from the embedder (closest first); they join the keyword matches.
+    confirm_after_days: a fact not confirmed for longer is still used, marked "unconfirmed since <date>" (M60).
     scope: memories in `global` plus this scope (e.g. "project:Harbor", "client:acme") — one project's or client's
     memories never reach another's answers."""
     kinds = PROFILE_KINDS.get(profile, PROFILE_KINDS["answer"])
@@ -84,12 +92,13 @@ def recall(conn: sqlite3.Connection, query: str, profile: str = "answer", budget
     sc = f"scope IN ({','.join('?' * len(scopes))})"
     found: dict[str, dict] = {}
     excluded: list[dict] = []
+    disputed: list[dict] = []
     history = wants_history(query)
     t_now = now()
     try:
         valid, vargs = _valid_sql(t_now)
         conn.execute(f"SELECT 1 FROM memories WHERE {valid} LIMIT 1", vargs)
-    except sqlite3.OperationalError:          # before migration 0021
+    except DBOperationalError:          # before migration 0021
         valid, vargs = "1=1", ()
 
     # Always: pinned memories, plus a floor of the newest few preferences (they shape tone and format). Every other
@@ -102,16 +111,18 @@ def recall(conn: sqlite3.Connection, query: str, profile: str = "answer", budget
         try:                                  # the preferences you approved into your owner model (M38), when there are any
             from ..semantic.owner_model import preference_memory_ids
             approved = preference_memory_ids(conn)[: PREFERENCE_FLOOR * 3]
-        except sqlite3.OperationalError:      # before migration 0024
+        except DBOperationalError:      # before migration 0024
             approved = []
+        newest = []
         if approved:
-            floor = rows(conn.execute(f"SELECT * FROM memories WHERE status='active' AND id IN ({','.join('?' * len(approved))}) "
-                                      f"AND {sc} AND {valid}", (*approved, *scopes, *vargs)).fetchall())
-        else:
-            floor = rows(conn.execute(f"SELECT * FROM memories WHERE status='active' AND kind='preference' AND pinned=0 AND {sc} "
-                                      f"AND {valid} ORDER BY updated_at DESC LIMIT ?", (*scopes, *vargs, PREFERENCE_FLOOR)).fetchall())
-        for m in floor:
-            found.setdefault(m["id"], m)
+            for m in rows(conn.execute(f"SELECT * FROM memories WHERE status='active' AND id IN ({','.join('?' * len(approved))}) "
+                                       f"AND {sc} AND {valid}", (*approved, *scopes, *vargs)).fetchall()):
+                found.setdefault(m["id"], m)
+        else:                                 # the newest few: only when nothing matches the request (added below, M56)
+            newest = rows(conn.execute(f"SELECT * FROM memories WHERE status='active' AND kind='preference' AND pinned=0 AND {sc} "
+                                       f"AND {valid} ORDER BY updated_at DESC LIMIT ?", (*scopes, *vargs, PREFERENCE_FLOOR)).fetchall())
+    else:
+        newest = []
 
     terms = key_terms(query)
     if terms:
@@ -119,14 +130,19 @@ def recall(conn: sqlite3.Connection, query: str, profile: str = "answer", budget
         try:
             ids = [r[0] for r in conn.execute(
                 "SELECT id FROM memories_fts WHERE memories_fts MATCH ? ORDER BY bm25(memories_fts) LIMIT ?", (match, limit * 2))]
-        except sqlite3.OperationalError:
+        except DBOperationalError:
             ids = []
         if ids:
+            for m in rows(conn.execute(
+                    f"SELECT * FROM memories WHERE id IN ({','.join('?' * len(ids))}) AND kind IN ({marks}) AND status='conflict' "
+                    f"AND {sc}", (*ids, *kinds, *scopes)).fetchall()):
+                disputed.append(m)            # an open contradiction: the model must see it as one, not as a fact
             weak = set()
             for m in rows(conn.execute(
                     f"SELECT * FROM memories WHERE id IN ({','.join('?' * len(ids))}) AND kind IN ({marks}) "
                     "AND status IN ('active','superseded')", (*ids, *kinds)).fetchall()):
-                if min_coverage and m["id"] not in found and not _clears_floor(terms, m["content"], min_coverage):
+                said = f"{m['content']} {search_words(m['subject'] or '')}"     # "where do I live" ↔ "I moved to Berlin"
+                if min_coverage and m["id"] not in found and not _clears_floor(terms, said, min_coverage):
                     weak.add(m["id"])         # shares a word, not the request: below the floor (M29)
                     continue
                 why = _inadmissible(m, scopes, history, t_now)
@@ -168,23 +184,50 @@ def recall(conn: sqlite3.Connection, query: str, profile: str = "answer", budget
             for m in rows(conn.execute(f"SELECT * FROM memories WHERE id IN ({','.join('?' * len(extra))}) AND status='active' "
                                        f"AND kind IN ({marks}) AND {sc} AND {valid}", (*extra, *kinds, *scopes, *vargs)).fetchall()):
                 found[m["id"]] = m
-        base = len(order)
+        # one ranking from both lists (RRF, as documents use): a close meaning match no longer waits behind every
+        # keyword match, and a memory both lists find rises to the top
+        fused: dict[str, float] = {}
+        for i, r in order.items():
+            fused[i] = fused.get(i, 0.0) + 1.0 / (RRF_K + r + 1)
         for n, i in enumerate(semantic):
-            order.setdefault(i, base + n)
+            fused[i] = fused.get(i, 0.0) + 1.0 / (RRF_K + n + 1)
+        order = {i: pos for pos, i in enumerate(sorted(fused, key=lambda i: -fused[i]))}
+    if not any(i in found for i in order) and not disputed:
+        for m in newest:                      # nothing matched: the newest preferences shape tone and format
+            found.setdefault(m["id"], m)      # (when something did match, they'd only crowd it: "where do I live" + emails)
     ranked = sorted(found.values(), key=lambda m: m["updated_at"], reverse=True)          # newest first…
     ranked.sort(key=lambda m: (-m["pinned"], order.get(m["id"], 999)))                     # …then pinned, then relevance
+    if decay:                                 # M59: relevance x freshness by kind x how it has helped
+        ranked.sort(key=lambda m: (-m["pinned"], -decayed_score(m, order.get(m["id"], 999), t_now)))
     ranked += _associated(conn, [m["id"] for m in ranked if m["id"] in order][:4], set(found), kinds, scopes=scopes)
     lines, ids_out, items, used = [], [], [], 0
     budget = budget_tokens * 4
+    contested = _rivals_of(conn, [d["id"] for d in disputed])    # settled memories an open conflict disputes
+    from ..metamemory.confirm import unconfirmed_ids
+    stale = unconfirmed_ids(conn, [m["id"] for m in ranked[:limit] if m.get("status") == "active"], confirm_after_days)
     for m in ranked[:limit]:
         if m.get("_replaced"):                # history question: the old value, labelled as replaced
             line = f"- [{m['kind']}, OLD] {m['content']} (from {m['created_at'][:10]}; replaced on {m.get('_replaced_on', '?')})"
+        elif m["id"] in contested:
+            line = f"- [{m['kind']}, DISPUTED] {m['content']} (since {m['created_at'][:10]}; a newer memory contradicts it)"
         else:
-            line = f"- [{m['kind']}] {m['content']} (since {m['created_at'][:10]}{', linked' if m.get('_linked') else ''})"
+            label = (f"{m['kind']}, exception" if m.get("subject") == "exception"          # M66: a one-off, not the rule
+                     else f"{m['kind']}, COUNTERFACTUAL" if m.get("subject") == "counterfactual"   # M67: a road not taken
+                     else m["kind"])
+            line = (f"- [{label}] {m['content']} (since {m['created_at'][:10]}{', linked' if m.get('_linked') else ''}"
+                    + (f"; unconfirmed since {stale[m['id']]}" if m["id"] in stale else "") + ")")
         if used + len(line) > budget:
             break
         used += len(line) + 1
         lines.append(line); ids_out.append(m["id"]); items.append(m)
+    disputed_ids = []
+    for m in disputed:
+        line = (f"- [{m['kind']}, DISPUTED] {m['content']} (said {m['created_at'][:10]}; contradicts an older memory and is not "
+                "settled: ask which is right)")
+        if used + len(line) > budget:
+            break
+        used += len(line) + 1
+        lines.append(line); disputed_ids.append(m["id"])
 
     if profile == "act":
         skills = rows(conn.execute(
@@ -203,7 +246,77 @@ def recall(conn: sqlite3.Connection, query: str, profile: str = "answer", budget
     reason = ""
     if min_coverage and terms and not matched:
         reason = "no memory matches this request well enough"   # say so, instead of padding with weak matches
-    return RecallPacket("\n".join(lines), ids_out, items, used // 4, matched, reason, excluded, history)
+    if reason and disputed_ids:
+        reason = ""                           # an open contradiction matches: say so rather than "nothing"
+    return RecallPacket("\n".join(lines), ids_out, items, used // 4, matched, reason, excluded, history, disputed_ids)
+
+
+# How fast a memory's pull fades with age, by kind (days to half). Pinned memories and claims never fade (M59).
+HALF_LIFE_DAYS = {"thread": 14, "commitment": 30, "note": 60, "decision": 180, "fact": 365, "preference": 365}
+
+
+def decayed_score(m: dict, rank: float, t_now: str) -> float:
+    """Relevance (the rank in this recall) weighed by freshness and by how the memory has helped before:
+    1/(1+rank) x (0.6 + 0.4 x 0.5^(age/half-life)) x (1 + 0.1 helped - 0.15 hurt, each capped at 5)."""
+    from datetime import datetime
+    try:
+        age = max(0.0, (datetime.fromisoformat(t_now) - datetime.fromisoformat(m.get("updated_at") or m["created_at"])).days)
+    except (ValueError, TypeError, KeyError):
+        age = 0.0
+    fresh = 1.0 if m.get("pinned") else 0.5 ** (age / HALF_LIFE_DAYS.get(m.get("kind", ""), 180))
+    helped, hurt = min(int(m.get("helped") or 0), 5), min(int(m.get("hurt") or 0), 5)
+    return (1.0 / (1.0 + rank)) * (0.6 + 0.4 * fresh) * (1.0 + 0.1 * helped - 0.15 * hurt)
+
+
+def _rivals_of(conn: sqlite3.Connection, conflict_ids: list[str]) -> set[str]:
+    if not conflict_ids:
+        return set()
+    return {r[0] for r in conn.execute(
+        f"SELECT source_id FROM memory_sources WHERE source_type='conflicts_with' AND memory_id IN ({','.join('?' * len(conflict_ids))})",
+        conflict_ids)}
+
+
+def in_force_on(m: dict, day: str) -> bool:
+    """Was this memory in force on `day` (YYYY-MM-DD)? From valid_from (else when it was recorded) until valid_until.
+    A replacement time ends it that day; a date you set yourself ("valid until 2026-12-31") includes the day."""
+    start = (m.get("valid_from") or m["created_at"])[:10]
+    if start > day:
+        return False
+    end = m.get("valid_until") or ""
+    if not end:
+        return True
+    return end[:10] > day if len(end) > 10 else end >= day
+
+
+def known_on(m: dict, day: str) -> bool:
+    """Did KBOS hold this as current on `day`? Recorded by then, and not yet replaced (expired_at, system time)."""
+    return m["created_at"][:10] <= day and (not m.get("expired_at") or m["expired_at"][:10] > day)
+
+
+def recall_as_of(conn: sqlite3.Connection, query: str, as_of: str, profile: str = "answer", scope: str = "global",
+                 limit: int = 12, known: bool = False) -> RecallPacket:
+    """What was true on a past date (M56): current and replaced memories, kept only if in force that day (world time:
+    valid_from/valid_until). known=True asks the other clock instead: what KBOS believed that day (created_at /
+    expired_at), e.g. before a late correction arrived. Nothing by then = an empty packet that says so."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}.*", as_of or ""):
+        raise ValueError(f"{as_of}: use a date like 2026-03-01")
+    day = as_of[:10]
+    kinds = PROFILE_KINDS.get(profile, PROFILE_KINDS["answer"])
+    scopes = tuple(dict.fromkeys(("global", scope or "global")))
+    pool = rows(conn.execute(
+        f"SELECT * FROM memories WHERE status IN ('active','superseded','closed') AND kind IN ({','.join('?' * len(kinds))}) "
+        f"AND scope IN ({','.join('?' * len(scopes))})", (*kinds, *scopes)).fetchall())
+    terms = key_terms(query)
+    scored = [(_hits(terms, f"{m['content']} {search_words(m.get('subject') or '')}"), m) for m in pool if (known_on(m, day) if known else in_force_on(m, day))]
+    scored = [(n, m) for n, m in scored if n or not terms]
+    scored.sort(key=lambda x: (-x[0], x[1]["created_at"]))
+    items = [m for _, m in scored[:limit]]
+    label = f"known on {day}" if known else f"as of {day}"
+    lines = [f"- [{m['kind']}, {label}] {m['content']} (recorded {m['created_at'][:10]}"
+             f"{'; later replaced' if m['status'] == 'superseded' else ''})" for m in items]
+    text = "\n".join(lines)
+    return RecallPacket(text, [m["id"] for m in items], items, len(text) // 4, [m["id"] for m in items],
+                        "" if items else f"no memory was {'held' if known else 'in force'} on {day}", [], True)
 
 
 def _inadmissible(m: dict, scopes: tuple[str, ...], history: bool, t_now: str) -> str:
@@ -230,7 +343,7 @@ def _associated(conn: sqlite3.Connection, hits: list[str], have: set[str], kinds
     try:
         pairs = conn.execute(f"SELECT a, b FROM associations WHERE weight >= ? AND (a IN ({marks}) OR b IN ({marks})) "
                              "ORDER BY weight DESC LIMIT 20", (min_weight, *hits, *hits)).fetchall()
-    except sqlite3.OperationalError:   # database from before migration 0005
+    except DBOperationalError:   # database from before migration 0005
         return []
     ids = [x for a, b in pairs for x in (a, b) if x not in have and x not in hits]
     ids = list(dict.fromkeys(ids))[:limit]

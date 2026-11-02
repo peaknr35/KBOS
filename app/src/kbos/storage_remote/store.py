@@ -41,7 +41,12 @@ def missing() -> list[str]:
     return out
 
 
-def enabled() -> bool:
+def enabled(settings=None) -> bool:
+    """Set up, and (when settings are given) allowed by the privacy level (M64)."""
+    if settings is not None:
+        from ..privacy import outbound
+        if outbound(settings, "telegram"):
+            return False
     return not missing()
 
 
@@ -73,16 +78,20 @@ def iter_chunks(f: BinaryIO, size: int = CHUNK_SIZE):
 
 class RemoteStore:
     def __init__(self, db: Database, data_dir: Path, transport: httpx.BaseTransport | None = None,
-                 client: TelegramClient | None = None, chunk_size: int = CHUNK_SIZE, **client_kw):
+                 client: TelegramClient | None = None, chunk_size: int = CHUNK_SIZE, settings=None, **client_kw):
         self.db, self.data_dir, self.chunk_size = db, Path(data_dir), chunk_size
-        self._client, self._transport, self._client_kw = client, transport, client_kw
+        self._client, self._transport, self._client_kw, self.settings = client, transport, client_kw, settings
 
     # ------------------------------------------------------------ setup
     @property
     def enabled(self) -> bool:
-        return enabled()
+        return enabled(self.settings)
 
     def _require(self) -> tuple[TelegramClient, bytes]:
+        if self.settings is not None:
+            from ..privacy import outbound
+            if why := outbound(self.settings, "telegram"):
+                raise StorageDisabled(f"Telegram storage is off: {why}")
         gone = missing()
         if gone:
             raise StorageDisabled("Telegram storage is off — set " + ", ".join(gone) + " in .env (see docs/operations/telegram-storage.md)")

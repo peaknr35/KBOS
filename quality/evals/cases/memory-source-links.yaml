@@ -1,0 +1,12 @@
+id: memory-source-links
+area: trust
+description: A memory from chat links to the exact message it came from; one from another AI tool says so in words (M60).
+input:
+  type: trust
+  check: source_links
+  say: "I live in Lisbon. What should I pack for the weekend?"
+  find: Lisbon
+  tool_says: "The Harbor project bills weekly."
+expect:
+  equals: { links_to_message: true, tool_label: "an AI tool, through MCP" }
+  contains: ["you said it in a chat on"]

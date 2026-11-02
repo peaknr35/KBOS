@@ -1,0 +1,13 @@
+id: memory-ladder-gated
+area: memory
+description: Trust level "gated" keeps nothing picked up from chat until you approve it; your explicit word is still kept (M57).
+input:
+  type: memory_script
+  trust_level: gated
+  steps:
+    - observe: "I live in Lisbon."
+    - remember: "I prefer short emails"
+  ask: where do I live
+expect:
+  equals: { actions: "propose accept", active: 1 }
+  not_contains: ["Lisbon"]

@@ -39,13 +39,14 @@ def block(why: str) -> None:
     sys.exit(1)
 
 
-def ask(diff: str) -> str:
+def ask(diff: str, intent: str = "") -> str:
     url, model, key = os.getenv("REVIEW_BASE_URL", "").rstrip("/"), os.getenv("REVIEW_MODEL"), os.getenv("REVIEW_API_KEY")
     if not (url and model and key):
         block("Review not configured: set REVIEW_BASE_URL and REVIEW_MODEL (repo variables) and REVIEW_API_KEY (secret).")
     prompt = (ROOT / "factory" / "config" / "review" / "prompt.md").read_text(encoding="utf-8")
     body = {"model": model, "temperature": 0, "messages": [{"role": "system", "content": prompt},
-                                                            {"role": "user", "content": "<diff>\n" + diff + "\n</diff>"}]}
+                                                            {"role": "user", "content": (f"<intent>\n{intent}\n</intent>\n" if intent else "")
+                                                             + "<diff>\n" + diff + "\n</diff>"}]}
     req = urllib.request.Request(f"{url}/chat/completions", data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     try:
@@ -68,7 +69,7 @@ def main() -> None:
     if len(diff) > MAX:
         block(f"The diff is {len(diff):,} characters (limit {MAX:,}). Split it: big AI-written changes are where debt hides.")
     try:
-        data = core.parse(ask(diff))
+        data = core.parse(ask(diff, core.intent(spec)))
     except core.ReviewBlocked as exc:
         block(f"{exc}. Treated as not reviewed.")
     why = core.verdict(data, core.secrets_added(diff))

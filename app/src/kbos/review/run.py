@@ -18,7 +18,7 @@ exec "{exe}" review --push
 """
 
 
-async def ask(svc, diff: str) -> dict:
+async def ask(svc, diff: str, intent: str = "") -> dict:
     """One model call; any failure is ReviewBlocked (a review that didn't happen is not a pass)."""
     from ..paths import CONFIG_DIR
     from ..providers.base import ChatRequest, ProviderError
@@ -27,7 +27,8 @@ async def ask(svc, diff: str) -> dict:
     try:
         llm = svc.provider(cfg.provider or None)
         comp = await asyncio.wait_for(llm.complete(ChatRequest(
-            messages=[{"role": "user", "content": "<diff>\n" + diff + "\n</diff>"}], system=prompt, model=cfg.model,
+            messages=[{"role": "user", "content": (f"<intent>\n{intent}\n</intent>\n" if intent else "")
+                       + "<diff>\n" + diff + "\n</diff>"}], system=prompt, model=cfg.model,
             max_tokens=2500, temperature=0, json_mode=True)), timeout=cfg.timeout_s)
     except (ProviderError, asyncio.TimeoutError, OSError) as exc:
         raise core.ReviewBlocked(f"the reviewer couldn't run ({exc or 'timed out'})") from exc
@@ -81,7 +82,7 @@ def review(svc, staged: bool = False, rng: str = "", push: bool = False) -> dict
         out["blocks"] = [f"the diff is {len(diff):,} characters (limit {svc.settings.review.max_diff_chars:,}): split it"]
     else:
         try:
-            data = asyncio.run(ask(svc, diff))
+            data = asyncio.run(ask(svc, diff, core.intent(spec)))
             out["data"] = data
             out["blocks"] = core.verdict(data, secret_files)
         except core.ReviewBlocked as exc:

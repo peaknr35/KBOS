@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Cable, Cpu, Download, HardDrive, Loader2, Plug, Plus, RefreshCw, ScanLine, ShieldCheck, Trash2 } from "lucide-react";
+import { BookOpen, Cable, Cpu, Download, HardDrive, Loader2, Plug, Plus, RefreshCw, ScanLine, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
 import { Modal, toast } from "../components/ui";
+import { ThisPhone } from "../components/ThisPhone";
+import { Grants } from "../components/Grants";
 
 type Conn = {
   name: string; transport: string; target: string; enabled: boolean; local: boolean; approval: string; desktop: boolean; description: string;
@@ -135,6 +137,7 @@ export function Connections() {
             ))}
           </div>
           <div className="small muted"><ShieldCheck size={12} /> Commands run as you, never elevated, only inside your synced folders. Private files (.env, keys, browser data) are never read.</div>
+          <Grants />
         </div>
         <div className="cn-panel">
           {!profile ? <div className="muted small"><Loader2 size={13} className="spin" /> Reading this computer…</div> : (
@@ -170,6 +173,9 @@ export function Connections() {
           )}
         </div>
       </div>
+
+      <h2 className="cn-section"><Smartphone size={16} /> This phone</h2>
+      <ThisPhone />
 
       {importing && <ImportModal rows={importing} onClose={() => { setImporting(null); load(); }} />}
       {adding && <AddConnector onClose={() => { setAdding(false); load(); }} />}

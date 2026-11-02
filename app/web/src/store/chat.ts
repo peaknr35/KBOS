@@ -29,6 +29,7 @@ export interface ChatMessage {
   missing?: string[];               // question terms none of the passages covered (M32)
   mode?: "chat" | "learn" | "mine"; // knowledge/intent.py: small talk, general knowledge, or from your notes
   modeWhy?: string;
+  provenance?: any;                 // how this answer was made: used, and left out with why (M60)
   feedback?: "good" | "bad";
   error?: string;
   startedAt?: number;
@@ -93,6 +94,7 @@ export const useChat = create<ChatState>()(
                   status: "done", content: d.answer, citations: d.citations, usage: d.usage, memory: d.memory,
                   usedWeb: d.used_web, finishedAt: Date.now(), answerId: d.answer_id || null, memoryAbstained: d.memory_abstained || null,
                   excluded: d.excluded || [], missing: d.missing || [], mode: d.mode || "mine", modeWhy: d.mode_why || "",
+                  provenance: d.provenance || null,
                 }));
                 if (d.conversation_id) set({ conversationId: d.conversation_id });
               }

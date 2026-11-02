@@ -1,0 +1,15 @@
+id: memory-review-mode-move
+area: memory
+description: With review on, a move is proposed and nothing changes until you approve it (M56).
+input:
+  type: memory_script
+  auto_accept: false
+  steps:
+    - observe: "I live in Lisbon."
+    - approve_last: true
+    - observe: "I moved to Berlin."
+  ask: where do I live
+expect:
+  equals: { actions: "propose propose", active: 1 }
+  contains: ["Lisbon"]
+  not_contains: ["Berlin"]

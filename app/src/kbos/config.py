@@ -11,7 +11,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
 from pydantic import BaseModel, Field, PrivateAttr
 
 # Every location lives in paths.py; ROOT is re-exported here for older imports (`from kbos.config import ROOT`).
@@ -37,6 +36,8 @@ class PrivacyCfg(BaseModel):
     client_projects: list[str] = Field(default_factory=list)     # project names whose documents are client data
     client_connectors: list[str] = Field(default_factory=list)   # connector names whose data is client data
     cloud_ok_clients: list[str] = Field(default_factory=list)    # clients who signed the disclosure and opted in to cloud
+    # M64: "local" means nothing leaves this computer. Name a connection here to keep it anyway (it's listed in the notice).
+    local_allow: list[str] = Field(default_factory=list)        # telegram | whatsapp | google | calendar
 
 
 class PathsCfg(BaseModel):
@@ -52,6 +53,8 @@ class ModelsCfg(BaseModel):
     cheap: str = ""                    # "<provider>/<model>" for easy questions (router), e.g. "anthropic/claude-haiku-5-5"
     router: str = "auto"               # auto = easy questions go to `cheap` (when set) · off = always the default
     fallback: str | list[str] = "auto"  # provider out of quota / missing a model / down → the next one (providers/health.py)
+    # model context windows in tokens, keyed "provider/model" or "provider" (M67 context packs); unknown = 32k
+    context_windows: dict[str, int] = Field(default_factory=dict)
 
 
 class ProviderCfg(BaseModel):
@@ -61,6 +64,7 @@ class ProviderCfg(BaseModel):
     model: str = ""
     models: list[str] = Field(default_factory=list)
     local: bool = False
+    context_window: int = 0            # tokens; 0 = unknown ([models] context_windows, then 32k)
     # USD per million tokens, keyed by model id. Missing = cost shown as unknown (0).
     prices: dict[str, list[float]] = Field(default_factory=dict)
 
@@ -92,6 +96,10 @@ class ClaudeCodeCfg(BaseModel):
 
 class MemoryCfg(BaseModel):
     auto_accept: bool = True          # False = observed memories wait as "proposed" until you approve them
+    trust_level: str = ""             # gated | review | auto (M57 trust ladder); "" = from auto_accept (true=auto, false=gated)
+    observe: bool = True              # False = pause picking memories up from chat; "remember …" still works (M56)
+    recency_decay: bool = False       # M59: rank recalled memories by relevance x freshness (half-life by kind) x helped/hurt
+    confirm_after_days: int = 180     # M60: facts unconfirmed this long are asked about ("Still true?"); 0 = never ask
     recall_budget_tokens: int = 600
     recall_min_coverage: float = 0.34    # a keyword match must share this share of the request's key terms; none do → abstain
     llm_admission: str = "non_english"   # the rules only read English: other languages ask the cheap model ([wiki] provider) · "off"
@@ -106,6 +114,7 @@ class KnowledgeCfg(BaseModel):
     chunk_chars: int = 1200
     evidence_budget_tokens: int = 2500
     min_coverage: float = 0.5        # share of the question's key terms the best passage must contain
+    semantic_strong: float = 0.78    # cosine at which a semantic match alone counts as covering the question
     top_k: int = 6
     obsidian_vault: str = ""
     sync: list[SyncSource] = Field(default_factory=list)   # folders `kbos sync` re-imports (new/changed files only)
@@ -199,7 +208,8 @@ class ConnectorCfg(BaseModel):
     enabled: bool = True
     local: bool | None = None            # None = stdio is local, http is not (privacy level 'local' turns non-local off)
     approval: str = "auto"               # auto = read-only tools run, others wait for you · all = every call waits
-    desktop: bool = False                # controls mouse/keyboard/apps: only with [computer] access = "full", every call approved
+    desktop: bool = False
+    needs_grant: bool = False            # M65: hidden unless you granted it for one job (money, banking, anything you'd regret)                # controls mouse/keyboard/apps: only with [computer] access = "full", every call approved
     description: str = ""
     sync_resources: list[str] = Field(default_factory=list)   # ["*"] or URI prefixes: read into knowledge on sync
     sync_tools: list[dict] = Field(default_factory=list)      # [{"tool": "open_deals", "args": {}, "title": "Open deals"}]
@@ -259,6 +269,11 @@ class ComputerCfg(BaseModel):
     access: str = "read"                 # read | commands | full
     command_timeout: int = 60
     max_output: int = 8000
+
+
+class PhoneCfg(BaseModel):
+    """What KBOS may take from your iPhone and suggest back (phone/, M63). Shortcuts send it over your tailnet."""
+    access: str = "capture"              # off | capture | sync | act
 
 
 class BoardCfg(BaseModel):
@@ -374,6 +389,24 @@ class NotifyCfg(BaseModel):
     finished: bool = True              # also tell me when a team, loop or run finishes
 
 
+class ObserverCfg(BaseModel):
+    """The session observer (observer/, M67): watches a Claude Code session for a change of topic or a loop and prepares
+    one short offer. Starts log-only: it prints nothing until `kbos observer speak` (50 labelled offers, 70% useful)."""
+    on: bool = False
+    interval_s: int = 10                # how often the background loop reads new turns
+    idle_minutes: int = 30              # a session with no prompt for this long is no longer watched
+    drift: float = 0.55                 # cosine to the session's topic below this = a new topic
+    stall: float = 0.90                 # the last `stall_turns` prompts this alike = going in circles
+    stall_turns: int = 3
+    cooldown_turns: int = 3             # turns between two prepared offers
+    floor: float = 0.45                 # an offer below this confidence is never shown
+    max_offers: int = 5                 # per session
+    min_gap: int = 4                    # turns between two shown offers
+    ttl_turns: int = 2                  # an offer older than this (turns or seconds) is dropped, never shown late
+    ttl_s: int = 600
+    max_tokens: int = 120               # the whole offer block
+
+
 class ProactiveCfg(BaseModel):
     """KBOS speaks up on its own (proactive/, M47): promises coming due, work waiting on you, meeting prep, patterns."""
     on: bool = True
@@ -439,8 +472,10 @@ class Settings(BaseModel):
     remote: RemoteCfg = Field(default_factory=RemoteCfg)
     notify: NotifyCfg = Field(default_factory=NotifyCfg)
     proactive: ProactiveCfg = Field(default_factory=ProactiveCfg)
+    observer: ObserverCfg = Field(default_factory=ObserverCfg)
     voice: VoiceCfg = Field(default_factory=VoiceCfg)
     computer: ComputerCfg = Field(default_factory=ComputerCfg)
+    phone: PhoneCfg = Field(default_factory=PhoneCfg)
     budget: BudgetCfg = Field(default_factory=BudgetCfg)
     review: ReviewCfg = Field(default_factory=ReviewCfg)
     cache: CacheCfg = Field(default_factory=CacheCfg)
@@ -448,6 +483,9 @@ class Settings(BaseModel):
     observability: ObservabilityCfg = Field(default_factory=ObservabilityCfg)
     connectors: list[ConnectorCfg] = Field(default_factory=list)   # hand-written ones; `kbos connect` keeps data/connectors.json
     roles: dict[str, RoleCfg] = Field(default_factory=dict)
+    # [routes] shape = "provider/model": which model owns a task shape (a team seat's `shape:`), M67. A seat's own model
+    # still wins; a route beats [roles.<role>].
+    routes: dict[str, str] = Field(default_factory=dict)
 
     # ---- derived helpers -------------------------------------------------
     @property
@@ -469,6 +507,10 @@ class Settings(BaseModel):
         return self.data_dir / "kbos.sqlite"
 
     @property
+    def observer_dir(self) -> Path:
+        return self.data_dir / "observer"       # offer cache, session state, soak.jsonl, KILL / SPEAK switches (M67)
+
+    @property
     def plan_cache_dir(self) -> Path:
         return self.data_dir / "plan-cache"     # one JSON per sync folder: folder listings, so re-plans skip unchanged folders
 
@@ -487,6 +529,10 @@ class Settings(BaseModel):
     @property
     def next_yes_dir(self) -> Path:
         return self.data_dir / "next-yes"       # your proof folder: claims, evidence, pitches (M55, kbos pitch)
+
+    @property
+    def playbooks_dir(self) -> Path:
+        return self.data_dir / "playbooks"      # your troubleshooting playbooks (M58, kbos troubleshoot)
 
     @property
     def teams_dir(self) -> Path:
@@ -528,8 +574,37 @@ def save_section(path, section: str, values: dict, comment: str = "") -> None:
     path.write_text(text, encoding="utf-8")
 
 
+_env_file = {"mtime": None, "keys": set()}    # .env as last applied: its modified time and the keys it set
+
+
+def refresh_env() -> None:
+    """Apply .env to the environment again whenever the file changed, so a key you add (a plugin's, a provider's,
+    Telegram's) works without restarting KBOS. A variable set in the shell still wins, as it does at startup; a key
+    removed from .env is removed again."""
+    if os.environ.get("KBOS_NO_DOTENV") == "1":   # tests set this so the owner's real keys are never loaded
+        return
+    try:
+        mtime = ENV_FILE.stat().st_mtime
+    except OSError:
+        return
+    if mtime == _env_file["mtime"]:
+        return
+    from dotenv import dotenv_values
+    values = {k: v for k, v in dotenv_values(ENV_FILE).items() if v is not None}
+    for key, value in values.items():
+        if key in os.environ and key not in _env_file["keys"]:
+            continue                                  # set by the shell, not by .env
+        os.environ[key] = value
+        _env_file["keys"].add(key)
+    for key in _env_file["keys"] - set(values):
+        os.environ.pop(key, None)
+    _env_file["keys"] &= set(values)
+    _env_file["mtime"] = mtime
+
+
 def secret(env_name: str) -> str:
     """Read a secret by env-var name. Returns '' when unset. Never log the result."""
+    refresh_env()
     return os.environ.get(env_name, "").strip() if env_name else ""
 
 
@@ -561,8 +636,7 @@ def _coerce(value: str) -> Any:
 
 
 def load_settings(path: Path | None = None) -> Settings:
-    if os.environ.get("KBOS_NO_DOTENV") != "1":  # tests set this so the owner's real keys are never loaded
-        load_dotenv(ENV_FILE, override=False)
+    refresh_env()                                 # .env into the environment (skipped under KBOS_NO_DOTENV=1)
     if path is None:
         env_path = os.environ.get("KBOS_SETTINGS")
         candidates = [Path(env_path)] if env_path else [settings_file(), SETTINGS_EXAMPLE]

@@ -10,6 +10,8 @@ import { useResearch } from "../store/research";
 import { Markdown } from "../components/Markdown";
 import { toast, pressable } from "../components/ui";
 import { InboxPanel, Roster, type InboxItem } from "./Workers";
+import { MemoryToCheck } from "../components/TrustReview";
+import { ThisPhone } from "../components/ThisPhone";
 
 type Team = { key: string; name: string; vars: Record<string, { help: string; required: boolean }> };
 // worker chatter that changes nothing on this screen; everything else refreshes it
@@ -121,6 +123,8 @@ export function Pocket() {
       )}
       {inbox.length === 0 && <div className="card card-tight small muted">Nothing is waiting on you.</div>}
       <InboxPanel items={inbox} reload={load} openRun={openRun} />
+      <MemoryToCheck />
+      <ThisPhone compact />
       {tasks.length > 0 && <Roster tasks={tasks} only={only} setOnly={(a) => { setOnly(a); nav("/workers"); }} />}
 
       <BrainMap compact />
@@ -129,7 +133,8 @@ export function Pocket() {
         <b><InboxIcon size={15} /> Capture</b>
         <textarea className="input" rows={2} placeholder='A note, a link, or "Remember that…"' value={note} onChange={(e) => setNote(e.target.value)} />
         <button className="btn btn-primary" disabled={!note.trim()} onClick={capture}>Save to KBOS</button>
-        <span className="small muted">Or share from any app: Share → KBOS (once it's on your home screen).</span>
+        <span className="small muted">Or share from any app: on Android, Share → KBOS (once it's on your home screen); on iPhone, the
+          "Save to KBOS" Shortcut (Connections → This phone).</span>
       </div>
 
       <div className="card col pocket-card">

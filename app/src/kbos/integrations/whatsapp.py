@@ -45,6 +45,10 @@ def extract_messages(payload: dict) -> list[dict]:
 
 
 async def send_text(svc, to: str, text: str) -> None:
+    from ..privacy import outbound
+    if why := outbound(svc.settings, "whatsapp"):          # privacy "local" (M64): nothing is sent
+        log.warning("whatsapp reply not sent: %s", why)
+        return
     i = svc.settings.integrations
     url = f"https://graph.facebook.com/{i.whatsapp_graph_version}/{secret(i.whatsapp_phone_number_id_env)}/messages"
     async with httpx.AsyncClient(transport=svc.transport, timeout=20) as c:
@@ -122,7 +126,8 @@ def _capture(svc, sender: str, text: str) -> str:
 
 async def handle_webhook(svc, raw_body: bytes, signature: str | None) -> int:
     i = svc.settings.integrations
-    if not i.whatsapp_enabled or svc.settings.public:
+    from ..privacy import outbound
+    if not i.whatsapp_enabled or svc.settings.public or outbound(svc.settings, "whatsapp"):
         return 404
     if not verify_signature(secret(i.whatsapp_app_secret_env), raw_body, signature):
         return 401

@@ -31,6 +31,9 @@ def configured(settings: Settings) -> bool:
 
 async def access_token(svc) -> str:
     s = svc.settings
+    from ..privacy import outbound
+    if why := outbound(s, "google"):                       # privacy "local" (M64): no Google call at all
+        raise GoogleNotConfigured(why)
     if not configured(s):
         raise GoogleNotConfigured("Google isn't connected — run `kbos google-auth` (see docs in integrations/CONTEXT.md)")
     tok, exp = _cache.get("token", ("", 0.0))

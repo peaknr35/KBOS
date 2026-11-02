@@ -11,6 +11,9 @@ In a run (`**Rubrics:** publish-safety`) a triggered gate is never rewritten aut
 3. **Real numbers only.** Every figure, price and claim traces to a source. An invented or misremembered number: HOLD.
 4. **Commitments.** Nothing that promises the owner's time, money or a date they didn't set.
 5. **Identity.** Nothing published as the owner (their voice, their accounts) that they haven't read.
+6. **Silhouette.** After the names are removed or swapped, could the remaining details (industry, size, dates,
+   numbers, an unusual setup) still identify the client, employer, project or person? If yes: HOLD. Public facts
+   about a platform or tool can stay; private internals cannot.
 
 ## Output contract
 

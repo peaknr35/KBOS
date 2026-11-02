@@ -1,0 +1,8 @@
+id: memory-heldout-2
+area: memory
+description: Batch 2 of the held-out wordings (heldout/memory-phrasings-2.yaml), written after the rules were fixed and never used for tuning. The honest number; the floor is its measured score (21/25 at first, 20/25 after the recall-relevance change, which no longer pads answers with unrelated preferences), so a regression fails while the gap stays visible.
+input:
+  type: memory_heldout
+  file: heldout/memory-phrasings-2.yaml
+expect:
+  at_least: { score: 0.80 }

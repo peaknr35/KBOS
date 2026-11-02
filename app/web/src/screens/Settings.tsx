@@ -48,6 +48,7 @@ export function Settings() {
             <span className={`badge ${cfg?.privacy === "local" ? "badge-ok" : ""}`}>privacy: {cfg?.privacy}</span>
             <span className="badge">web search {cfg?.web_search ? "on" : "off"}</span>
           </div>
+          {cfg?.privacy_notice && <pre className="note-box small" style={{ whiteSpace: "pre-wrap", margin: 0 }} aria-label="What leaves this computer">{cfg.privacy_notice}</pre>}
           <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
             <label className="field">Server URL (blank = this site)
               <input className="input" placeholder="https://kbos.example.com" value={s.serverUrl} onChange={(e) => s.set({ serverUrl: e.target.value })}

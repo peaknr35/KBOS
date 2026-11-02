@@ -12,6 +12,7 @@ Rules and rationale: `docs/runtime.md`. Stage contracts: `factory/workflows/deep
 ## File map
 | File | Owns |
 |---|---|
+| `grants.py` | access that ends (M65): more computer or connector access for one written job; ends at its time limit, when its run finishes, or when you end it; `effective` level checked by `ToolRegistry.computer_ok` |
 | `ctx.py` | `TaskCtx` (durable vs ephemeral backing), `NeedsInput` |
 | `roles.py` | director / researcher / coder / analyst / writer / verifier task text + post-checks; `merge_evidence`; dependent workers start from teammates' evidence (`_with_teammates`) |
 | `schemas.py` | validate against `factory/contracts/`, coerce near-misses, spec markdown ⇄ dict (`**Done when:**`, `**Rubrics:**`), `delegatable()` dispatch gate |
@@ -30,8 +31,20 @@ Rules and rationale: `docs/runtime.md`. Stage contracts: `factory/workflows/deep
 | `designcheck.py` | the design gate (M44): .ts/.tsx/.jsx/.html/.css an agent writes are checked (alt text, clickable divs, icon-only buttons, removed focus, text under 11px, UI built from HTML text such as innerHTML); `kbos design check` |
 | `director.py` | `brainstorm()` — idea → spec markdown, no run |
 | `claude_code.py` | optional researcher executor (`[runtime] executor = "claude-code"`): headless `claude -p` in `data/runs/<id>/`, no Bash |
-| `events.py` / `artifacts.py` | event log (SSE source) / stage outputs as files in `data/runs/<id>/` |
+| `events.py` / `artifacts.py` | event log (SSE source) / stage outputs as files in `data/runs/<id>/`; each artifact records its `inputs` (id + hash, M67), `supersede` marks what was made from a replaced one stale (kept, never deleted or rerun), `relationship` checks inputs are still current, `stale(run_id)` |
 | `monitor.py` | `kbos monitor` terminal view |
+
+## M67 in the runtime
+- **Checks by tier** (`check` events): structure (`turn_loop` validate), relationship (`scheduler._relationship`: inputs
+  replaced mid-task → the result is kept but stale), outcome (the verifier). A rerun of a task, or a repair naming the
+  task it `replaces`, supersedes the old result; `artifact_stale` events; `run_detail()["stale"]`.
+- **Verifier**: issue types `scope` (the parent check against the spec and its out-of-scope list) and `missing_output`;
+  an optional honest `close` (observed / inferred / residual binned `verification` or `irreducible`); `_rests_on` writes
+  residuals into the report as "Not yet checked".
+- **Context packs**: writer, verifier and `_with_teammates` get evidence whole, or a pack past half the model's window
+  (`context/pack.fit`).
+- **Routing by task shape**: seat model → `[routes]` (a seat's `shape:`) → `[roles.<role>]` → run → persona → default.
+- **Council**: options that lost become counterfactual notes after the council artifact is saved (`_counterfactuals`).
 
 ## Crew (M12)
 An approved spec's `## Crew` (`- label [role] (after: a, b): brief`, ≤ `runtime.max_workers`) becomes one task per

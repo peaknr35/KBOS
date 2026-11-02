@@ -1,4 +1,4 @@
-# docs/concepts/ — how each part of the second brain works
+# docs/concepts/ — how each part of KBOS works
 
 Plain-language explanations for people; each links to the code folder whose `CONTEXT.md` holds the exact rules.
 
@@ -9,9 +9,14 @@ Plain-language explanations for people; each links to the code folder whose `CON
 | [proactive.md](proactive.md) | KBOS speaks up on its own: what it says, how much and where, what it does by itself, how it learns | `app/src/kbos/proactive/` |
 | [safety-nets.md](safety-nets.md) | the mistake log and rules from repeats, `kbos review` that fails closed, client data stays local, model licenses | `app/src/kbos/memory/procedural/failures.py`, `review/`, `privacy.py` |
 | [voice.md](voice.md) | talk to KBOS: three ways in, what you can say, how the task ledger decides, setup | `app/src/kbos/voice/` |
+| [brain-inspired-voice-review.md](brain-inspired-voice-review.md) | research note: which brain-computing claims hold up, what a voice partner needs (versions, playback, receipts), and how to test it commercially | `app/src/kbos/voice/` |
 | [second-brain.md](second-brain.md) | context layer vs graveyard, start from pain, the layer ladder, scope and verify (dispatch gate, rubrics, revise) | `factory/rubrics/`, `app/src/kbos/runtime/` |
 | [knowledge.md](knowledge.md) | importing files, smart import, projects, collections, cited answers | `app/src/kbos/knowledge/` |
 | [memory.md](memory.md) | the five kinds of memory, the loop, admission, provenance, recall (and abstaining), learning from outcomes | `app/src/kbos/memory/` |
+| [agent-access.md](agent-access.md) | access that ends: one written job, approval before acting, access that switches itself off (M65) | `runtime/grants.py` |
+| [trust-you-can-check.md](trust-you-can-check.md) | where a memory came from, the review inbox (keep / edit & keep / reject), "Still true?", how an answer was made, export, trust health (M60) | `memory/semantic/origins.py`, `memory/metamemory/{confirm,health}.py`, `knowledge/provenance.py`, `memory/export.py` |
+| [troubleshooting.md](troubleshooting.md) | guided troubleshooting playbooks: checks, causes, the next check, when a cause is named (M58) | `app/src/kbos/troubleshoot/` |
+| [proof.md](proof.md) | approved answers, time saved (timed), with vs without KBOS, the memory trust ladder (M57) | `app/src/kbos/proof/`, `knowledge/approved.py`, `onboard.py` |
 | [learning.md](learning.md) | how KBOS learns: the ladder, what happens when an answer is wrong, lessons with evidence, when training is allowed | `app/src/kbos/memory/episodic/`, `app/src/kbos/memory/metamemory/` |
 | [trust-and-claims.md](trust-and-claims.md) | trust levels, claims, releases and rollback, true delete | `app/src/kbos/memory/semantic/claims.py` |
 | [decisions.md](decisions.md) | decision records, the verifier's reasoning check, premise-flip evals | `app/src/kbos/memory/semantic/decisions.py`, `app/src/kbos/runtime/roles.py` |
@@ -26,6 +31,7 @@ Plain-language explanations for people; each links to the code folder whose `CON
 | [build-workflow.md](build-workflow.md) | ten open-source building ideas in KBOS: `kbos spec`, the task graph, the security crew, the simplicity ladder and debt, the design gate, diff impact, symbols, `--ship` reviews; credits | `app/src/kbos/runtime/spec.py`, `app/src/kbos/security/`, `app/src/kbos/graphify/query.py` |
 | [wiki.md](wiki.md) | the LLM-maintained wiki of your projects | `app/src/kbos/wiki/` |
 | [graph.md](graph.md) | project graphs: map a folder, explain / path / ask, EXTRACTED vs INFERRED | `app/src/kbos/graphify/` |
+| [observer.md](observer.md) | the session observer (drift, stalls, one outside offer, log-only until it earns speaking) and counterfactual notes from council options that lost (M67) | `app/src/kbos/observer/`, `memory/semantic/counterfactual.py` |
 | [research.md](research.md) | director + crew research runs, approvals, tools and plugins | `app/src/kbos/runtime/`, `app/src/kbos/tools/` |
 
 Read one page for the idea, then the code folder's `CONTEXT.md` if you are changing it.

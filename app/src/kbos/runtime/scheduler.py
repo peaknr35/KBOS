@@ -69,6 +69,7 @@ def run_detail(svc, run_id: str) -> dict | None:
     for t in run["tasks"]:
         t["input"] = {k: v for k, v in (t["input"] or {}).items() if k in ("question", "goal", "feedback")}  # keep payload small
     run["artifacts"] = svc.artifacts.for_run(run_id)
+    run["stale"] = svc.artifacts.stale(run_id)            # replaced or made from something replaced (M67)
     run["approvals"] = rows(svc.db.conn.execute("SELECT * FROM approvals WHERE run_id=? ORDER BY created_at", (run_id,)).fetchall(), ("request",))
     report = svc.artifacts.latest(run_id, "report")
     run["report"] = svc.artifacts.read_json(report["id"]) if report else None
@@ -100,7 +101,7 @@ def plan_tasks(svc, run_id: str, spec_md: str, crew_meta: dict | None = None, ma
                                                  {"question": w["brief"], "label": w["label"],
                                                   **({"specialist": w["specialist"]} if w.get("specialist") else {}),
                                                   **{k: v for k, v in crew_meta.get(w["label"], {}).items()
-                                                     if k in ("model", "outputs", "tools") and v}}, deps)
+                                                     if k in ("model", "outputs", "tools", "shape") and v}}, deps)
             workers = list(by_label.values())
         else:
             workers = [_add_task(svc, run_id, "researcher", f"Research: {q[:80]}", {"question": q}) for q in spec["questions"][:4]]
@@ -176,6 +177,8 @@ def _finish_run(svc, run_id: str, status: str, message: str, error: str | None =
         _lesson(svc, run_id, status)
     svc.db.conn.execute("UPDATE runs SET status=?, stage=?, error=?, finished_at=?, updated_at=? WHERE id=?",
                         (status, "final_report" if status == "done" else get_run(svc, run_id)["stage"], error, now(), now(), run_id))
+    from .grants import end_for_run
+    end_for_run(svc.db.conn, run_id, f"the job's run finished ({status})")     # M65: access ends with the job
     if status == "done" and not svc.settings.public:   # finished work becomes searchable experience (M37)
         try:
             from ..memory.episodic import work
@@ -293,15 +296,20 @@ async def execute_task(svc, task: dict, worker_id: str = "inline") -> None:
     role_cfg = svc.settings.roles.get(task["role"])
     cp = svc.db.conn.execute("SELECT state FROM checkpoints WHERE task_id=?", (task["id"],)).fetchone()
     inp, art_ids = _build_input(svc, task, run)
+    used = svc.artifacts.snapshot(art_ids)                # what this task read, hashed now (M67 relationship check)
     provider_name = ((role_cfg.provider if role_cfg and role_cfg.provider else None) or run["provider"]
                      or (persona.provider if persona.provider != "default" else None))
     model = ((role_cfg.model if role_cfg and role_cfg.model else "") or (persona.model if persona.model != "default" else "")
              or ((run.get("model") or "") if run["provider"] and provider_name == run["provider"] else ""))  # the run's chosen model
     source = ("role setting" if role_cfg and (role_cfg.provider or role_cfg.model) else "run" if run["provider"]
               else "persona" if persona.provider != "default" else "default")
+    # precedence (M67): seat model → [routes] shape → [roles.<role>] → run → persona → default
     seat = str(inp.get("model") or "")                    # a team seat's "provider/model" (cheap to draft, strong to review)
+    route = str(svc.settings.routes.get(str(inp.get("shape") or ""), "")) if inp.get("shape") else ""
     if "/" in seat and seat.split("/", 1)[0] in svc.settings.providers:
         provider_name, model, source = seat.split("/", 1)[0], seat.split("/", 1)[1], "seat model"
+    elif "/" in route and route.split("/", 1)[0] in svc.settings.providers:
+        provider_name, model, source = route.split("/", 1)[0], route.split("/", 1)[1], f"route {inp['shape']}"
     from ..providers import health
     wanted = provider_name or svc.settings.models.default
     chosen, why = health.pick(svc.settings, wanted)
@@ -377,12 +385,40 @@ async def execute_task(svc, task: dict, worker_id: str = "inline") -> None:
                      f"{', '.join(missing)}")
     kind = {"director": "spec", "researcher": "evidence", "coder": "evidence", "analyst": "evidence", "writer": "report",
             "verifier": "verification", "council": "report", "loop": "report"}[task["role"]]
-    art = ctx.save_artifact(kind, task["title"], output)
+    prior = [r[0] for r in svc.db.conn.execute("SELECT output_artifact_id FROM tasks WHERE id IN (?, ?)",
+                                                (task["id"], str(inp.get("replaces") or ""))) if r[0]]
+    art = ctx.save_artifact(kind, task["title"], output, inputs=used)
     svc.db.conn.execute("UPDATE tasks SET status='done', output_artifact_id=?, lease_owner=NULL, error=NULL, updated_at=? WHERE id=?",
                         (art["id"], now(), task["id"]))
     ctx.emit("artifact", f"Saved {kind}", artifact_id=art["id"], kind=kind, input_artifact_ids=art_ids)
+    _relationship(svc, run["id"], task, art, used, prior)
     _advance(svc, run["id"], task, output)
     refresh_run(svc, run["id"])
+
+
+def check_event(svc, run_id: str, task_id: str | None, tier: str, passed: bool, detail: str = "") -> None:
+    """One acceptance check, by tier (M67): structure (it parses, the declared shape), relationship (made from the current
+    accepted inputs), outcome (it serves the brief: the verifier, then you)."""
+    svc.events.emit(run_id, "check", f"{tier} check {'passed' if passed else 'failed'}" + (f": {detail[:300]}" if detail else ""),
+                    task_id=task_id, data={"tier": tier, "passed": passed, "detail": detail[:1000]})
+
+
+def _relationship(svc, run_id: str, task: dict, art: dict, used: list[dict], prior: list[str]) -> None:
+    """After a task saves its result: (1) the relationship check, were its inputs replaced while it worked? then its
+    result is stale, kept but flagged; (2) the result replaces this task's earlier one (a rerun) or the task it names in
+    `replaces` (a rewrite), and everything made from that is marked stale (M67)."""
+    try:
+        problems = svc.artifacts.relationship(used)
+        if used:
+            check_event(svc, run_id, task["id"], "relationship", not problems, "; ".join(problems))
+        if problems:
+            svc.db.conn.execute("UPDATE artifacts SET stale_reason=? WHERE id=?", ("; ".join(problems)[:500], art["id"]))
+        for old in prior:
+            for aid in svc.artifacts.supersede(old, art["id"]):
+                svc.events.emit(run_id, "artifact_stale", f"{aid} is stale: made from {old}, which {art['id']} replaced",
+                                task_id=task["id"], data={"artifact_id": aid, "replaced": old, "by": art["id"]})
+    except Exception:  # noqa: BLE001 - before migration 0042 the checks are skipped, never the run
+        log.debug("relationship check skipped", exc_info=True)
 
 
 def _route_line(svc, task: dict, provider: str, model: str, source: str, specialist: str | None,
@@ -443,6 +479,8 @@ def _advance(svc, run_id: str, task: dict, output: dict) -> None:
                                 data={"lesson_id": p["id"]})
         except Exception:  # noqa: BLE001 - learning must never break finishing a run (e.g. before migration 0018)
             log.debug("lesson signals skipped", exc_info=True)
+        check_event(svc, run_id, task["id"], "outcome", bool(output.get("passed")),
+                    "; ".join(f"({i['type']}) {i['detail']}" for i in output.get("issues") or [])[:1000])
         missing = _missing_deliverables(svc, run_id)
         if missing:
             issue = {"type": "missing_output", "detail": "Deliverables never written: " + ", ".join(missing)}
@@ -485,10 +523,11 @@ def _missing_deliverables(svc, run_id: str) -> list[str]:
 
 def _rests_on(svc, run_id: str, verification: dict) -> dict | None:
     """A passed report gets its reasoning made inspectable: the conclusion, the assumptions it needs, and what would flip
-    it (from the verifier's logic check). Saved as a new report version, so the old one stays as written."""
+    it (from the verifier's logic check) and what is still unchecked (the honest close, M67). Saved as a new report version, so the old one stays as written."""
     assumptions = [i["detail"] for i in verification.get("issues", []) if i["type"] == "assumption"]
     flips = verification.get("flips_if") or []
-    if not (assumptions or flips):
+    residual = (verification.get("close") or {}).get("residual") or []
+    if not (assumptions or flips or residual):
         return None
     latest = svc.artifacts.latest(run_id, "report")
     if not latest:
@@ -498,6 +537,7 @@ def _rests_on(svc, run_id: str, verification: dict) -> dict | None:
     if verification.get("conclusion"):
         lines.append(f"**Conclusion:** {verification['conclusion']}")
     lines += [f"- Assumes: {a}" for a in assumptions] + [f"- Would change if: {f}" for f in flips]
+    lines += [f"- Not yet checked ({r['bin']}): {r['item']}" for r in residual]
     body, sep, sources = report["markdown"].partition("\n## Sources")
     report["markdown"] = body.rstrip() + "\n\n" + "\n".join(lines) + "\n" + (sep + sources if sep else "")
     return svc.artifacts.save(run_id, latest["task_id"], "report", latest["title"], report)
@@ -532,9 +572,10 @@ def _repair(svc, run: dict, verifier_task: dict, issues: list[dict]) -> None:
         models = {r: (json.loads(raw or "{}").get("model") or "") for r, raw in conn.execute(
             "SELECT role, input FROM tasks WHERE run_id=? AND role IN ('writer','verifier') ORDER BY created_at", (run["id"],))}
         w = _add_task(svc, run["id"], "writer", "Rewrite the report",
-                      {"issues": issues, **({"model": models["writer"]} if models.get("writer") else {})}, researchers + extra)
+                      {"issues": issues, "replaces": writer_id, **({"model": models["writer"]} if models.get("writer") else {})},
+                      researchers + extra)
         _add_task(svc, run["id"], "verifier", "Re-verify the report",
-                  {"model": models["verifier"]} if models.get("verifier") else {}, [w])
+                  {"replaces": verifier_task["id"], **({"model": models["verifier"]} if models.get("verifier") else {})}, [w])
     svc.events.emit(run["id"], "status", f"Repairing: {len(issues)} issue(s), {len(extra)} extra research task(s)", stage="writing")
 
 
@@ -652,6 +693,8 @@ def cancel_run(svc, run_id: str) -> None:
     with tx(conn):
         conn.execute("UPDATE tasks SET status='canceled', lease_owner=NULL, updated_at=? WHERE run_id=? AND status NOT IN ('done','failed')", (now(), run_id))
         conn.execute("UPDATE runs SET status='canceled', finished_at=?, updated_at=? WHERE id=?", (now(), now(), run_id))
+    from .grants import end_for_run
+    end_for_run(conn, run_id, "the job's run was canceled")
     svc.events.emit(run_id, "status", "Run canceled", data={"status": "canceled"})
 
 

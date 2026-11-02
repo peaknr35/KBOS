@@ -1,0 +1,11 @@
+id: memory-export-roundtrip
+area: trust
+description: Memory exports to JSON and Markdown and comes back into an empty install with the same memories, sources and history (M60).
+input:
+  type: trust
+  check: export_roundtrip
+  observe: ["I live in Lisbon.", "I moved to Berlin."]
+  tool_says: "I live in Porto"
+expect:
+  equals: { same: true }
+  contains: ["json:", "md:"]

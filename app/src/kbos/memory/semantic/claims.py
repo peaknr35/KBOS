@@ -25,6 +25,7 @@ from ...storage import activity, new_id, now, rows
 from ..metamemory import admission as policy
 
 CLAIM_KINDS = ("fact", "decision", "preference", "note", "lesson")
+EXCEPTION_LINK = 0.25   # an exception is only attached beside a claim (never merged or counted), so a looser bar than _links
 LINK_MIN = 0.3          # synapse weight (neuro/) or shared-terms overlap that puts two memories in one cluster
 MAX_CLUSTER = 8
 KEEP_RELEASES = 50
@@ -84,7 +85,8 @@ def _links(conn: sqlite3.Connection, mems: list[dict]) -> dict[tuple[str, str], 
 
 def clusters(conn: sqlite3.Connection, limit: int = 1000) -> list[list[dict]]:
     mems = rows(conn.execute(
-        f"SELECT * FROM memories WHERE status='active' AND scope='global' AND kind IN ({','.join('?' * len(CLAIM_KINDS))}) "
+        f"SELECT * FROM memories WHERE status='active' AND scope='global' AND COALESCE(subject,'') != 'counterfactual' "
+        f"AND kind IN ({','.join('?' * len(CLAIM_KINDS))}) "
         "ORDER BY updated_at DESC LIMIT ?", (*CLAIM_KINDS, limit)).fetchall())   # claims are global: a scoped memory stays raw
     parent = {m["id"]: m["id"] for m in mems}
 
@@ -101,6 +103,26 @@ def clusters(conn: sqlite3.Connection, limit: int = 1000) -> list[list[dict]]:
     for m in mems:
         groups.setdefault(find(m["id"]), []).append(m)
     return [g[:MAX_CLUSTER] for g in groups.values() if len(g) >= 2]
+
+
+def is_exception(m: dict) -> bool:
+    """A one-off exception note (M66) or a memory scoped to one project or client: it qualifies a claim, never breaks it."""
+    return m.get("subject") == "exception" or (m.get("scope") or "global") != "global"
+
+
+def _exceptions(conn: sqlite3.Connection, core: list[dict], inside: list[dict]) -> list[dict]:
+    """The exceptions that belong with a claim: exception notes in its cluster, plus scoped memories about the same thing."""
+    out = [{"text": m["content"], "scope": m.get("scope") or "global", "source_id": m["id"]} for m in inside]
+    seen = {e["source_id"] for e in out}
+    scoped = rows(conn.execute(
+        f"SELECT id, content, scope FROM memories WHERE status='active' AND (scope != 'global' OR subject='exception') "
+        f"AND COALESCE(subject,'') != 'counterfactual' "
+        f"AND kind IN ({','.join('?' * len(CLAIM_KINDS))}) LIMIT 2000", CLAIM_KINDS).fetchall())
+    for m in scoped:
+        if m["id"] not in seen and any(policy.similar(m["content"], c["content"]) >= EXCEPTION_LINK for c in core):
+            out.append({"text": m["content"], "scope": m["scope"], "source_id": m["id"]})
+            seen.add(m["id"])
+    return out
 
 
 def lexical_conflicts(group: list[dict]) -> list[tuple[dict, dict]]:
@@ -136,8 +158,12 @@ def consolidate(conn: sqlite3.Connection, contradicts=None) -> dict:
     stats = {"clusters": 0, "claims_created": 0, "claims_revised": 0, "unchanged": 0, "contradictions": 0, "too_few_sources": 0}
     existing = rows(conn.execute("SELECT * FROM claims WHERE status != 'superseded'").fetchall())
     by_sources = {frozenset(json.loads(c["source_ids"])): c for c in existing}
-    for group in clusters(conn):
+    for whole in clusters(conn):
         stats["clusters"] += 1
+        group = [m for m in whole if not is_exception(m)]           # M66: exceptions qualify the claim, never break it
+        if len(group) < 2:
+            continue
+        excs = _exceptions(conn, group, [m for m in whole if is_exception(m)])
         conflicts = []
         for x, y in combinations(group, 2):
             if not lexical_conflicts([x, y]):          # cheap filter first: only possible conflicts go further
@@ -158,16 +184,18 @@ def consolidate(conn: sqlite3.Connection, contradicts=None) -> dict:
         sources = frozenset(m["id"] for m in (agreeing if len(agreeing) >= 2 else group))
         if sources in by_sources:
             stats["unchanged"] += 1
+            if "id" in by_sources[sources]:
+                conn.execute("UPDATE claims SET exceptions=? WHERE id=?", (json.dumps(excs), by_sources[sources]["id"]))
             continue
         older = next((c for s, c in by_sources.items() if s < sources), None)   # grown cluster → new revision
         ids = sorted(sources)
         status, reason = _gate(conn, agreeing, ids, bool(conflicts))
         cid = new_id("clm")
         conn.execute("""INSERT INTO claims (id, statement, status, source_ids, snapshot, min_trust, revision, supersedes, reason,
-                        created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                        created_at, updated_at, exceptions) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                      (cid, _statement(agreeing or group), status, json.dumps(ids), _snapshot(conn, ids) or "",
                       _min_trust(agreeing or group), (older["revision"] + 1) if older else 1, older["id"] if older else None,
-                      reason, now(), now()))
+                      reason, now(), now(), json.dumps(excs)))
         if older:
             conn.execute("UPDATE claims SET status='superseded', updated_at=? WHERE id=?", (now(), older["id"]))
             stats["claims_revised"] += 1
@@ -278,13 +306,15 @@ def list_claims(conn: sqlite3.Connection, status: str | None = None, claim_id: s
         ids = json.loads(c["source_ids"])
         c["sources"] = rows(conn.execute(f"SELECT id, kind, content, trust FROM memories WHERE id IN ({','.join('?' * len(ids))})",
                                          ids).fetchall()) if ids else []
+        c["exceptions"] = json.loads(c.get("exceptions") or "[]")
         out.append(c)
     return out
 
 
 # --------------------------------------------------------------------------- releases
 def _manifest(conn: sqlite3.Connection) -> tuple[list[dict], str]:
-    items = [{"id": c["id"], "statement": c["statement"], "sources": json.loads(c["source_ids"])}
+    items = [{"id": c["id"], "statement": c["statement"], "sources": json.loads(c["source_ids"]),
+              "exceptions": json.loads(c.get("exceptions") or "[]")}
              for c in rows(conn.execute("SELECT * FROM claims WHERE status='approved' ORDER BY id").fetchall())]
     return items, hashlib.sha1(json.dumps(items, sort_keys=True).encode()).hexdigest()
 
@@ -350,6 +380,12 @@ def forget_memory(conn: sqlite3.Connection, memory_id: str) -> dict:
     ins = [r[0] for r in conn.execute("SELECT id, memory_ids FROM insights").fetchall() if memory_id in json.loads(r[1] or "[]")]
     conn.executemany("DELETE FROM insights WHERE id=?", [(i,) for i in ins])
     out["insights"] = len(ins)
+    for cid, excs in conn.execute("SELECT id, exceptions FROM claims").fetchall():      # M66: an exception it was
+        kept = [e for e in json.loads(excs or "[]") if e.get("source_id") != memory_id]
+        if len(kept) != len(json.loads(excs or "[]")):
+            conn.execute("UPDATE claims SET exceptions=? WHERE id=?", (json.dumps(kept), cid))
+    from .standing import forget_memory as _standing_forget
+    out["standing"] = _standing_forget(conn, memory_id)                            # …and any standing answer it backed
     cl = [r[0] for r in conn.execute("SELECT id, source_ids FROM claims").fetchall() if memory_id in json.loads(r[1])]
     conn.execute(f"UPDATE claims SET supersedes=NULL WHERE supersedes IN ({','.join('?' * len(cl))})", cl) if cl else None
     conn.executemany("DELETE FROM claims WHERE id=?", [(c,) for c in cl])
@@ -357,8 +393,9 @@ def forget_memory(conn: sqlite3.Connection, memory_id: str) -> dict:
     redacted = 0
     for version, manifest in conn.execute("SELECT version, manifest FROM releases").fetchall():
         items = json.loads(manifest)
-        kept = [i for i in items if memory_id not in i["sources"]]
-        if len(kept) != len(items):
+        kept = [{**i, "exceptions": [e for e in i.get("exceptions", []) if e.get("source_id") != memory_id]}
+                if "exceptions" in i else i for i in items if memory_id not in i["sources"]]
+        if kept != items:
             conn.execute("UPDATE releases SET manifest=?, hash=? WHERE version=?",
                          (json.dumps(kept), hashlib.sha1(json.dumps(kept, sort_keys=True).encode()).hexdigest(), version))
             redacted += 1

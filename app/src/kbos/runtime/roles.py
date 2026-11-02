@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 
+from ..context.pack import fit
 from .ctx import TaskCtx
 from .rubrics import verifier_section
 from .schemas import parse_spec, render_spec
@@ -23,14 +24,19 @@ EVIDENCE_SHAPE = ('{"summary": str, "findings": [{"claim": str, "sources": ["S1"
                   '"gaps": [things you could not find]}')
 REPORT_SHAPE = '{"title": str, "markdown": "full report in markdown with [S#] citations, no Sources section"}'
 VERIFY_SHAPE = ('{"passed": bool, "issues": [{"type": "missing_evidence"|"unsupported_claim"|"citation"|"requirement"'
-                '|"logic"|"causal"|"assumption", "detail": str}], "conclusion": "the report\'s main conclusion in one sentence", '
+                '|"logic"|"causal"|"assumption"|"scope", "detail": str}], "conclusion": "the report\'s main conclusion in one sentence", '
                 '"flips_if": [up to 3 uncertainties that would change that conclusion], "hold": "" (only for the publish-safety rubric), '
-                '"notes": str}')
+                '"close": {"observed": [what the cited evidence shows], "inferred": [what the report concludes beyond it], '
+                '"residual": [{"item": str, "bin": "verification"|"irreducible"}]}, "notes": str}')
 LOGIC_CHECK = """## Also check the reasoning, not just the citations
 - logic: a conclusion or recommendation that does not follow from the cited findings (or goes past them).
 - causal: correlation, co-occurrence or a single case presented as cause and effect.
 - assumption: an unstated premise the conclusion needs (record it; it does not fail the report on its own).
-Then name the report's main conclusion and up to 3 uncertainties that would flip it (flips_if)."""
+- scope (parent check): anything in the report the spec didn't ask for, or that its "Out of scope" list excludes.
+  Justify it against a line of the spec, or record it as a scope issue. No third option.
+Then name the report's main conclusion and up to 3 uncertainties that would flip it (flips_if).
+Close honestly: what was observed (in the cited evidence) apart from what was inferred, and the residuals still
+unchecked, binned "verification" (a check exists but wasn't run) or "irreducible" (no way to check it here)."""
 RECAP_RULES = """## This deliverable is a recap
 - Four sections: Decisions, Actions (owner + date only when the notes give them), Conditions, Open questions.
 - Every factual claim and commitment carries its source id. Proposals and questions are never written as decisions.
@@ -67,7 +73,7 @@ def _with_teammates(ctx: TaskCtx) -> None:
         lines = [f"- {f['claim']} {' '.join('[' + s + ']' for s in f.get('sources', []))}" for f in inp.get("prior_findings", [])]
         ctx.checkpoint = {"step": 0, "evidence": [dict(i) for i in items], "observations": [{
             "label": "Your teammates' results (cite their S# when you use them)",
-            "content": ("\n".join(lines) + "\n" if lines else "") + render_evidence(items)}]}
+            "content": ("\n".join(lines) + "\n" if lines else "") + fit(ctx, inp.get("question", ""), items, render_evidence)[0]}]}
 
 
 def _finish_evidence(ctx: TaskCtx, out: dict, evidence: list[dict], question: str) -> dict:
@@ -148,7 +154,8 @@ async def run_writer(ctx: TaskCtx) -> dict:
             ctx.emit("status", f"Judge: deliverable is {'a presentation / web page' if wants_html else 'a written report'}")
     if wants_html is None:
         wants_html = bool(PRESENTATION.search(inp["spec_md"]))
-    text = f"Approved spec:\n{inp['spec_md']}\n\n## Evidence packet\n<evidence>\n{render_evidence(items)}\n</evidence>\n"
+    packet, _ = fit(ctx, inp["spec_md"], items, render_evidence)      # whole, or a context pack past half the window
+    text = f"Approved spec:\n{inp['spec_md']}\n\n## Evidence packet\n<evidence>\n{packet}\n</evidence>\n"
     if findings:
         text += "\n## Researchers' findings\n" + "\n".join(f"- {f['claim']} {''.join(f'[{s}]' for s in f['sources'])}" for f in findings)
     if inp.get("issues"):
@@ -211,7 +218,7 @@ async def run_verifier(ctx: TaskCtx) -> dict:
             det = det + jev
     cited = set(re.findall(r"\[(S\d+)\]", report))
     text = (f"Approved spec:\n{inp['spec_md']}\n\n## Report\n{report.split(chr(10) + '## Sources')[0]}\n\n## Cited evidence\n<evidence>\n"
-            f"{render_evidence([i for i in items if i['id'] in cited])}\n</evidence>\n\n"
+            f"{fit(ctx, inp['spec_md'] + report, [i for i in items if i['id'] in cited], render_evidence)[0]}\n</evidence>\n\n"
             f"## Python's citation check\n{json.dumps(det) if det else 'All citations resolve.'}\n\n{LOGIC_CHECK}\n{DONE_CHECK}")
     rubrics = parse_spec(inp["spec_md"]).get("rubrics") or []
     if rubrics and (section := verifier_section(rubrics)):

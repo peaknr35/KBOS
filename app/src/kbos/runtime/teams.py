@@ -150,8 +150,10 @@ def render(settings, team: dict, vars_: dict) -> tuple[dict, dict]:
             if bad:
                 raise TeamError(f"seat '{label}': a {role} can't use {', '.join(bad)} (a seat's tools only narrow what "
                                 f"its role may use: {', '.join(allowed)})")
+        shape = re.sub(r"[^a-z0-9\-]", "", str(s.get("shape") or "").lower())   # a task shape [routes] may own (M67)
         meta[label] = {"model": _model(settings, s.get("model", "")),
-                       "outputs": [_fill(o, vars_) for o in (s.get("outputs") or [])], **({"tools": grants} if grants else {})}
+                       "outputs": [_fill(o, vars_) for o in (s.get("outputs") or [])], **({"tools": grants} if grants else {}),
+                       **({"shape": shape} if shape else {})}
         labels.add(label)
     review = team.get("review") or {}
     meta["_review"] = {"model": _model(settings, review.get("model", "")),
@@ -239,7 +241,7 @@ def team_from_run(svc, key: str, run_id: str) -> Path:
         label = re.sub(r"[^a-z0-9\-]+", "-", str(inp.get("label") or f"seat-{i + 1}").lower()).strip("-")
         labels[t["id"]] = label
         seat = {"label": label, "role": t["role"], "brief": str(inp.get("question", ""))[:600]}
-        for k in ("specialist", "model"):
+        for k in ("specialist", "model", "shape"):
             if inp.get(k):
                 seat[k] = inp[k]
         if inp.get("outputs"):

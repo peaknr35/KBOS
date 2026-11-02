@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from ..storage.db import DBOperationalError
 
 STOPWORDS = set("""a an and are as at be been but by can could did do does for from had has have how i if in into is it its
 me my of on or our should so than that the their them then there these they this to too was we were what when where which
@@ -42,6 +43,8 @@ class Hit:
     coverage: float = 0.0
     collection: str = "main"     # main = your own projects/notes · reference = kept for ideas/upgrades
     project: str = ""            # project folder label (set at import)
+    dated: str = ""              # the date it mentions that matches the time the question asks about (M56)
+    similarity: float = 0.0      # cosine to the question from the semantic list (0 = not in it)
 
 
 def key_terms(query: str) -> list[str]:
@@ -88,7 +91,8 @@ def warm(db_path, full_index: bool = False) -> None:
     """Before the first question (the server calls this at start): build the collection map for a big library and read
     the full-text term index and passage-size table into the OS cache. A cold term costs seconds on a slow disk, a warm one milliseconds.
     full_index ([cache] preload_fts) also reads every posting list: the whole index once (GBs on a big library)."""
-    conn = sqlite3.connect(f"file:{os.path.abspath(db_path)}?mode=ro", uri=True, timeout=60)
+    from ..storage.db import open_file
+    conn = open_file(os.path.abspath(db_path))
     try:
         top = conn.execute("SELECT max(rowid) FROM chunks").fetchone()[0] or 0
         if top >= LARGE:
@@ -203,7 +207,7 @@ def _ranked_large(conn: sqlite3.Connection, terms: list[str], op: str, limit: in
         try:
             pool = [r[0] for r in conn.execute("SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? "
                                                "ORDER BY bm25(chunks_fts, 4.0, 2.0, 1.0) LIMIT ?", (match, POOL))]
-        except sqlite3.OperationalError:
+        except DBOperationalError:
             return []                                     # a malformed MATCH expression = no hits, as before
         if len(_pools) > 64:
             _pools.clear()
@@ -232,7 +236,7 @@ def _ranked(conn: sqlite3.Connection, match: str, limit: int, source: str | None
     for hints in (FAST, {"ci": "", "di": ""}):            # without the indexes (a database not yet migrated): plain joins
         try:
             return [r[0] for r in conn.execute(RANKED_SQL.format(src=src, **hints), params + [limit])]
-        except sqlite3.OperationalError as exc:
+        except DBOperationalError as exc:
             if "no such index" not in str(exc):
                 return []                                 # a malformed MATCH expression = no hits, as before
     return []
@@ -258,12 +262,18 @@ def _timing(stage: str, t0: float) -> None:
         d[stage] = d.get(stage, 0.0) + time.perf_counter() - t0
 
 
+# Embedding models give unrelated text a cosine of 0.4-0.6, so similarity counts as "covers the question" only from
+# here up (it still helps ranking below it). [knowledge] semantic_strong overrides it per install.
+SEMANTIC_STRONG = 0.78
+
+
 def search(conn: sqlite3.Connection, query: str, limit: int = 8, source: str | None = None,
-           collection: str | None = None, semantic: list[tuple[int, float]] | None = None) -> list[Hit]:
+           collection: str | None = None, semantic: list[tuple[int, float]] | None = None,
+           semantic_strong: float = SEMANTIC_STRONG) -> list[Hit]:
     """BM25 (OR + AND lists) fused with RRF; `semantic` = [(chunk_id, cosine)] from the embedder joins as one more list."""
     _stages.d, t0 = {}, time.perf_counter()
     try:
-        return _search(conn, query, limit, source, collection, semantic)
+        return _search(conn, query, limit, source, collection, semantic, semantic_strong)
     finally:
         took = time.perf_counter() - t0
         if took > SLOW_SEARCH_S:
@@ -273,7 +283,7 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 8, source: str | N
         _stages.d = None
 
 
-def _search(conn, query, limit, source, collection, semantic) -> list[Hit]:
+def _search(conn, query, limit, source, collection, semantic, semantic_strong: float = SEMANTIC_STRONG) -> list[Hit]:
     terms = key_terms(query)
     if not terms and not semantic:
         return []
@@ -306,9 +316,11 @@ def _search(conn, query, limit, source, collection, semantic) -> list[Hit]:
         h = Hit(r[0], r[1], r[4], r[2], r[3], r[5], r[6], r[7], collection=r[8], project=r[9] or "")
         haystack = f"{h.title} {h.project} {h.heading} {h.text}".lower()
         h.coverage = sum(1 for t in terms if t in haystack) / len(terms)
-        if h.chunk_id in sims:                   # semantically close counts as covering the question
-            h.coverage = max(h.coverage, min(1.0, sims[h.chunk_id]))
-        h.score = fused[h.chunk_id] * (0.85 + 0.15 * _recency(h.ts)) * (0.5 + 0.5 * h.coverage)
+        sim = min(1.0, sims.get(h.chunk_id, 0.0))
+        h.similarity = round(sim, 4)
+        if sim >= semantic_strong:               # only a really close meaning counts as covering the question
+            h.coverage = max(h.coverage, sim)
+        h.score = fused[h.chunk_id] * (0.85 + 0.15 * _recency(h.ts)) * (0.5 + 0.5 * max(h.coverage, sim))
         hits.append(h)
     _timing("rows", t0)
     hits.sort(key=lambda h: h.score, reverse=True)

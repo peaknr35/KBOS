@@ -1,0 +1,11 @@
+id: memory-preference-agree
+area: memory
+description: Two wordings that agree ("prefer short" / "don't like long") are not a conflict (M56).
+input:
+  type: memory_script
+  steps:
+    - observe: "I prefer short emails."
+    - observe: "I don't like long emails."
+  ask: how long should my emails be
+expect:
+  equals: { actions: "accept accept", disputed: 0 }

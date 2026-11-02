@@ -496,7 +496,8 @@ async def run_council(ctx: TaskCtx) -> dict:
     md = render_verdict(question, verdict, state["rounds"][last], seats)
     decision_id = _record_decision(ctx, question, verdict, state["rounds"][last])
     verdict["decision_id"] = decision_id
-    ctx.save_artifact("council", "Council", {"verdict": verdict, "rounds": state["rounds"], "seats": {k: seats[k] for k in board}})
+    art = ctx.save_artifact("council", "Council", {"verdict": verdict, "rounds": state["rounds"], "seats": {k: seats[k] for k in board}})
+    _counterfactuals(ctx, question, verdict, state["rounds"][last], art.get("id"))
     ctx.emit("status", f"Verdict: {verdict['label']} on {verdict['recommended']} ({verdict['score']}/10, spread {verdict['spread']})",
              verdict=verdict["label"])
     return {"title": f"Council: {question[:80]}", "markdown": md, "verdict": verdict}
@@ -518,6 +519,18 @@ def _code_cruxes(cards: dict[str, dict], options: list[str], unanimous_r1: bool)
             out.append({"crux": f"Unanimous round 1: argue '{alt[1]}' at full strength before agreeing.",
                         "sides": {"for": [k for k in cards if k in ("devils-advocate", "money")], "against": []}})
     return out
+
+
+def _counterfactuals(ctx: TaskCtx, question: str, verdict: dict, cards: dict[str, dict], art_id: str | None) -> None:
+    """The options that lost become labelled counterfactual notes, sourced to the saved council artifact (M67)."""
+    if not art_id or ctx.ephemeral:
+        return
+    try:
+        from ..memory.semantic.counterfactual import distil
+        if made := distil(ctx.svc, question, verdict, cards, art_id):
+            ctx.emit("status", f"Kept {len(made)} losing option(s) as counterfactual notes (labelled, never facts)")
+    except Exception:  # noqa: BLE001 - the verdict must never fail on memory
+        pass
 
 
 def _record_decision(ctx: TaskCtx, question: str, verdict: dict, cards: dict[str, dict]) -> str | None:

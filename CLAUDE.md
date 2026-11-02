@@ -1,5 +1,5 @@
 # KBOS — Knowledgebase Operation System
-Self-hosted second brain: grounded chat over your notes/PDFs/Notion/code, selective memory with trust and claims,
+One trusted memory for every AI tool, self-hosted: grounded chat over your notes/PDFs/Notion/code, selective memory with trust and claims,
 a director + worker research crew, an LLM wiki, a live brain dashboard, and evals. Python + React. MIT.
 
 ## Where things live
@@ -20,7 +20,7 @@ a director + worker research crew, an LLM wiki, a live brain dashboard, and eval
 |---|---|---|
 | First time here (human or agent) | `docs/START-HERE.md` | everything else |
 | Orient / pick a task | `CONTEXT.md` | — |
-| Find something in your second brain | `KB OS/AGENTS.md`, then search (`kbos ask`, MCP `search_knowledge`) | `KB OS/index.md`, `_index/` |
+| Find something in your knowledge | `KB OS/AGENTS.md`, then search (`kbos ask`, MCP `search_knowledge`) | `KB OS/index.md`, `_index/` |
 | Change backend subsystem X | `app/src/kbos/CONTEXT.md` → `app/src/kbos/<x>/CONTEXT.md` | `app/web/`, `docs/references/`, `references-private/` |
 | Change the dashboard | `app/web/CONTEXT.md` | `app/src/kbos/` internals |
 | Change models, personas, tool rules | `factory/config/CONTEXT.md` | code |

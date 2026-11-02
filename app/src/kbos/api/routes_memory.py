@@ -52,9 +52,45 @@ def observe(body: ObserveIn, request: Request, _: Caller = Depends(caller)):
 
 
 @router.get("/recall")
-def recall(q: str, request: Request, _: Caller = Depends(caller), profile: Literal["answer", "act"] = "answer", budget: int = 600):
-    p = _mem(request).recall(q, profile=profile, budget_tokens=min(budget, 4000))
-    return {"text": p.text, "ids": p.ids, "items": p.items, "tokens": p.tokens}
+def recall(q: str, request: Request, _: Caller = Depends(caller), profile: Literal["answer", "act"] = "answer", budget: int = 600,
+           as_of: str | None = None, as_known: bool = False):
+    try:
+        p = _mem(request).recall(q, profile=profile, budget_tokens=min(budget, 4000), as_of=as_of, as_known=as_known)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"text": p.text, "ids": p.ids, "items": p.items, "tokens": p.tokens, "disputed": p.disputed}
+
+
+@router.get("/review")
+def review(request: Request, _: Caller = Depends(caller), limit: int = 100):
+    """What waits for you: proposals and conflicts, with source and rival (M56)."""
+    return _mem(request).review_queue(limit=min(limit, 500))
+
+
+@router.get("/still-true")
+def still_true(request: Request, _: Caller = Depends(caller), limit: int = 50):
+    """Facts not confirmed in [memory] confirm_after_days (M60): still true? Confirm, or correct what changed."""
+    from ..memory.metamemory.confirm import due
+    m = _mem(request)
+    return due(m.db.conn, m.settings.memory.confirm_after_days, limit=min(limit, 500))
+
+
+@router.get("/health")
+def health(request: Request, _: Caller = Depends(caller)):
+    """Trust health (M60): read-only counts of what weakens trust in memory right now."""
+    from ..memory.metamemory.health import report
+    m = _mem(request)
+    return report(m.db.conn, m.settings.memory.confirm_after_days)
+
+
+@router.get("/export")
+def export(request: Request, _: Caller = Depends(caller), format: Literal["json"] = "json"):
+    """Everything memory holds, with sources and history, as one JSON file you own (M60). Markdown: kbos memory export."""
+    from fastapi.responses import JSONResponse
+
+    from ..memory.export import to_json
+    return JSONResponse(to_json(_mem(request).db.conn),
+                        headers={"Content-Disposition": 'attachment; filename="kbos-memory.json"'})
 
 
 @router.get("/today")
@@ -73,7 +109,50 @@ def get(memory_id: str, request: Request, _: Caller = Depends(caller)):
     item = m.get(memory_id)
     if not item:
         raise HTTPException(404, "memory not found")
+    from ..memory.semantic.origins import with_origins
+    item["sources"] = with_origins(m.db.conn, item["sources"])        # each source in words, with its link (M60)
     return {**item, "lineage": [x["id"] for x in m.lineage(memory_id)]}
+
+
+@router.get("/{memory_id}/why")
+def why(memory_id: str, request: Request, _: Caller = Depends(caller)):
+    """Who said it, where (with a link to the original), and every decision about it since (M56, M60)."""
+    w = _mem(request).why(memory_id)
+    if w is None:
+        raise HTTPException(404, "memory not found")
+    return w
+
+
+@router.post("/{memory_id}/edit")
+def edit_and_keep(memory_id: str, body: CorrectIn, request: Request, _: Caller = Depends(caller)):
+    """The review inbox's "Edit & keep" (M60): your wording of something waiting for you is kept instead."""
+    try:
+        return _mem(request).edit_and_approve(memory_id, body.text).as_dict()
+    except KeyError:
+        raise HTTPException(404, "memory not found")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/{memory_id}/reject")
+def reject(memory_id: str, request: Request, _: Caller = Depends(caller)):
+    try:
+        _mem(request).reject(memory_id)
+    except KeyError:
+        raise HTTPException(404, "memory not found")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True}
+
+
+@router.post("/{memory_id}/confirm")
+def confirm(memory_id: str, request: Request, _: Caller = Depends(caller)):
+    """Still true: resets its confirmation clock (M60)."""
+    try:
+        _mem(request).confirm(memory_id)
+    except KeyError:
+        raise HTTPException(404, "memory not found or not in use")
+    return {"ok": True}
 
 
 @router.post("/{memory_id}/correct")

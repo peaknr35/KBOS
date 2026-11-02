@@ -137,7 +137,7 @@ async def run_turn_loop(ctx: TaskCtx, task_text: str, output_shape: str, memory_
             ctx.save_checkpoint(state)
             raise NeedsInput(str(action["ask"]))
         tool, args = action.get("tool"), action.get("args") or {}
-        ok, reason = svc.tools.check(str(tool), ctx.persona.allowed_tools)
+        ok, reason = svc.tools.check(str(tool), ctx.persona.allowed_tools, run_id=(ctx.run or {}).get("id"))
         if not ok:
             state["observations"].append({"label": "tool refused", "content": reason})
             ctx.emit("status", f"Refused: {reason}")
@@ -156,6 +156,8 @@ async def run_turn_loop(ctx: TaskCtx, task_text: str, output_shape: str, memory_
     err = validate(ctx.role, output)
     if err:
         ctx.emit("status", f"Output needed repair: {err}")
+    ctx.emit("check", f"structure check {'failed' if err else 'passed'}" + (f": {err}" if err else ""),
+             tier="structure", passed=not err, detail=err or "")
     return output, state["evidence"]
 
 

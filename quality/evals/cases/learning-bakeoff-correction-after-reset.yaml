@@ -1,0 +1,25 @@
+id: learning-bakeoff-correction-after-reset
+area: memory
+description: >
+  Learning bake-off (M66), behaviour after a reset: a correction told once ("the Harbor app must run without an
+  internet connection") reaches a brand-new session's brief for the Harbor folder with no prompting, and another
+  project's memory stays out. The memory-off variant (the correction never told) shows the difference.
+input:
+  type: memory
+  steps:
+    - { remember: "The Harbor app must run without an internet connection", kind: fact, scope: "project:Harbor" }
+    - { remember: "The Globex portal ships every Tuesday", kind: fact, scope: "project:Globex" }
+    - { new_session: true }
+  recall: "propose a database for the Harbor app"
+  scope: "project:Harbor"
+  brief_cwd: "E:/Harbor/src"
+expect:
+  contains: ["without an internet connection", "(project:Harbor)"]
+  not_contains: ["Globex"]
+variants:
+  - name: memory-off
+    input:
+      steps:
+        - { remember: "The Globex portal ships every Tuesday", kind: fact, scope: "project:Globex" }
+        - { new_session: true }
+    expect: { not_contains: ["internet connection", "Globex"] }

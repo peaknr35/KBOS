@@ -91,6 +91,9 @@ def build_briefing(mem) -> dict:
     except Exception:  # noqa: BLE001 - database from before migration 0014
         board_waiting, board_done = [], 0
 
+    from ..metamemory.confirm import due as _due   # facts nobody confirmed in a long time (M60): still true?
+    still_true = _due(conn, mem.settings.memory.confirm_after_days, limit=10)
+
     if questions:
         focus = f"Answer the {questions[0]['role']}'s question on \"{questions[0]['goal'][:60]}\" so the run can continue."
     elif board_waiting:
@@ -121,6 +124,7 @@ def build_briefing(mem) -> dict:
         "open_threads": threads,
         "pending_questions": questions,
         "needs_review": conflicts,
+        "still_true": still_true,
         "blocked_runs": stuck,
         "active_runs": running,
         "finished_last_24h": finished,
@@ -169,6 +173,8 @@ def render_briefing(b: dict) -> str:
     section("Running:", b["active_runs"], lambda r: f"{r['id']}  {r['goal'][:70]} ({r['stage']})")
     section("Finished since yesterday:", b["finished_last_24h"], lambda r: f"{r['id']}  {r['goal'][:70]}")
     section("Needs your review (memory):", b["needs_review"], lambda m: f"{m['id']}  [{m['status']}] {m['content']}")
+    section("Still true? (not confirmed in a long time; kbos memory confirm <id>, or kbos correct <id> \"…\"):",
+            b.get("still_true", []), lambda m: f"{m['id']}  [{m['kind']}] {m['content'][:90]} (last confirmed {m['last_confirmed'][:10]})")
     section("Recently remembered:", b["recent_memories"], lambda m: f"[{m['kind']}] {m['content']}")
     return "\n".join(out).rstrip()
 

@@ -51,6 +51,72 @@ def check(settings: Settings, cfg: ConnectorCfg) -> str:
     return f"{sum(1 for _ in root.rglob('*.jsonl'))} session files in {root}"
 
 
+# ---------------- the session-start hook (M66): KBOS memory arrives before you type ----------------
+HOOK_MARK = "kbos context --for-hook"
+OBSERVE_MARK = "kbos observe --for-hook"          # M67: the per-prompt observer (silent until it earns speaking)
+HOOKS = {"SessionStart": HOOK_MARK, "UserPromptSubmit": OBSERVE_MARK}
+
+
+def hook_command(mark: str = HOOK_MARK) -> str:
+    import sys
+    return f'"{sys.executable}" -m {mark}'
+
+
+def hook_entry() -> dict:
+    """What `kbos connect claude-code --hook` adds to ~/.claude/settings.json (shown to you before it is written)."""
+    return {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": hook_command(HOOK_MARK), "timeout": 10}]}],
+                      "UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook_command(OBSERVE_MARK), "timeout": 5}]}]}}
+
+
+def _load(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8") or "{}") if path.is_file() else {}
+
+
+def _without_hook(groups: list, mark: str = HOOK_MARK) -> list:
+    out = []
+    for g in groups:
+        kept = [h for h in g.get("hooks", []) if mark not in str(h.get("command", ""))]
+        if kept:
+            out.append({**g, "hooks": kept})
+        elif not g.get("hooks"):
+            out.append(g)
+    return out
+
+
+def install_hook(path: Path | None = None) -> Path:
+    """Add the hook, keeping everything else in settings.json (an older KBOS hook is replaced, never doubled)."""
+    path = path or CLAUDE_HOME / "settings.json"
+    data = _load(path)
+    hooks = data.setdefault("hooks", {})
+    for event, mark in HOOKS.items():
+        hooks[event] = _without_hook(hooks.get(event, []), mark) + hook_entry()["hooks"][event]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return path
+
+
+def remove_hook(path: Path | None = None) -> bool:
+    path = path or CLAUDE_HOME / "settings.json"
+    data = _load(path)
+    changed = False
+    for event, mark in HOOKS.items():
+        groups = data.get("hooks", {}).get(event, [])
+        kept = _without_hook(groups, mark)
+        if kept == groups:
+            continue
+        changed = True
+        if kept:
+            data["hooks"][event] = kept
+        else:
+            data["hooks"].pop(event)
+    if not changed:
+        return False
+    if not data.get("hooks", True):
+        data.pop("hooks")
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return True
+
+
 # ---------------- one session as text ----------------
 def _clean(text: str) -> str:
     return _HARNESS.sub("", text or "").strip()

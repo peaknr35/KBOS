@@ -11,6 +11,7 @@ import { ms, usd } from "../lib/format";
 import { api } from "../lib/api";
 import { toast } from "../components/ui";
 import { useBrainUI } from "../brain/bus";
+import { HowMade } from "../components/TrustReview";
 
 const SUGGESTIONS = [
   "What did I decide about the project database?",
@@ -192,6 +193,7 @@ function Answer({ m, question }: { m: ChatMessage; question: string }) {
       {m.status === "done" && (m.excluded?.length || 0) > 0 && (
         <div className="small muted"><Brain size={11} style={{ verticalAlign: -1 }} /> Left out: {leftOut(m.excluded!)}</div>
       )}
+      {m.status === "done" && !chat && m.provenance && <HowMade p={m.provenance} />}
       {m.status === "done" && m.answerId && <AnswerFeedback message={m} />}
     </div>
   );

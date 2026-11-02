@@ -1,0 +1,10 @@
+id: memory-attribution-waits
+area: memory
+description: Someone else's words ("My boss said I love spreadsheets") wait for review and are never recalled as yours (M56).
+input:
+  type: memory_script
+  steps:
+    - observe: "My boss said I love spreadsheets."
+  ask: do I love spreadsheets
+expect:
+  equals: { actions: "propose", recalled: 0 }

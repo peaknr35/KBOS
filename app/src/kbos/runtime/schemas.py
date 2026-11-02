@@ -13,8 +13,11 @@ from ..paths import CONTRACTS_DIR
 ROLE_SCHEMA = {"director": "spec", "researcher": "evidence", "coder": "evidence", "analyst": "evidence", "writer": "report",
                "verifier": "verification"}
 WORKER_ROLES = ("researcher", "coder", "analyst")
-# verifier issue types: the first four are about evidence, the last three about reasoning ("assumption" never fails a report)
-ISSUE_TYPES = ("missing_evidence", "unsupported_claim", "citation", "requirement", "logic", "causal", "assumption")
+# verifier issue types: the first four are about evidence, the next three about reasoning ("assumption" never fails a report),
+# then work nobody asked for (M67) and a team seat's declared file that was never written (the scheduler adds it)
+ISSUE_TYPES = ("missing_evidence", "unsupported_claim", "citation", "requirement", "logic", "causal", "assumption", "scope",
+               "missing_output")
+RESIDUAL_BINS = ("verification", "irreducible")
 CREW_LINE = re.compile(r"^(?P<label>[\w\-]+)\s*\[(?P<role>\w+)(?:\s+@(?P<specialist>[\w\-]+))?\](?:\s*\(after:\s*(?P<after>[^)]*)\))?\s*:\s*(?P<brief>.+)$")
 
 
@@ -94,10 +97,30 @@ def coerce(role: str, out, goal: str = "") -> dict:
                   if isinstance(i, dict) and i.get("type") in ISSUE_TYPES]
         passed = out.get("passed")
         flips = out.get("flips_if") or []
-        return {"passed": bool(passed) if passed is not None else not issues, "issues": issues, "notes": str(out.get("notes") or ""),
-                "conclusion": str(out.get("conclusion") or ""), "hold": str(out.get("hold") or ""),
-                "flips_if": [str(f) for f in (flips if isinstance(flips, list) else [flips]) if str(f).strip()][:3]}
+        ver = {"passed": bool(passed) if passed is not None else not issues, "issues": issues, "notes": str(out.get("notes") or ""),
+               "conclusion": str(out.get("conclusion") or ""), "hold": str(out.get("hold") or ""),
+               "flips_if": [str(f) for f in (flips if isinstance(flips, list) else [flips]) if str(f).strip()][:3]}
+        close = coerce_close(out.get("close"))
+        if close:
+            ver["close"] = close
+        return ver
     return out
+
+
+def coerce_close(close) -> dict:
+    """The honest close (M67): observed, inferred, and residuals binned `verification` (a check wasn't run) or `irreducible`
+    (the capability to check is missing). An unknown bin counts as `verification`: not yet checked either way."""
+    if not isinstance(close, dict):
+        return {}
+    out = {k: [str(x) for x in close.get(k) or [] if str(x).strip()][:12] for k in ("observed", "inferred")}
+    res = []
+    for r in close.get("residual") or []:
+        item = r.get("item") if isinstance(r, dict) else r
+        if str(item or "").strip():
+            b = r.get("bin") if isinstance(r, dict) else ""
+            res.append({"item": str(item)[:300], "bin": b if b in RESIDUAL_BINS else "verification"})
+    out["residual"] = res[:12]
+    return {k: v for k, v in out.items() if v}
 
 
 def render_spec(spec: dict) -> str:

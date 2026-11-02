@@ -1,0 +1,18 @@
+id: launch-check-finds-gaps
+area: security
+description: A made-up app with a login and no rate limit, a privacy policy that only names cookies while the code collects email and Stripe payments, and no delete route; the launch check flags all three with the prompt to fix each (M65).
+input:
+  type: launch
+  expect_missing: [rate-limiting, privacy-compliance, data-deletion]
+  files:
+    server.js: |
+      const express = require('express');
+      const bcrypt = require('bcrypt');
+      const stripe = require('stripe')(process.env.STRIPE_KEY);
+      const app = express();
+      app.post('/login', async (req, res) => { res.json({ ok: await bcrypt.compare(req.body.password, hash) }); });
+      app.post('/signup', (req, res) => { db.users.insert({ email: req.body.email }); res.json({}); });
+    privacy.md: "# Privacy\nWe use cookies."
+expect:
+  equals: { flag_rate_limiting: true, flag_privacy_compliance: true, flag_data_deletion: true }
+  contains: ["Rate-limit login", "email addresses", "payment details", "Build a real delete"]

@@ -1,17 +1,75 @@
-# KBOS: a second brain you run yourself
+# KBOS: one trusted memory for every AI tool you use
 
-KBOS (Knowledgebase Operation System) turns your folders into a private assistant that **answers from your own
-files with sources**, **remembers what matters about you**, **researches big questions with a small AI team**, and
-**plugs into the AI tools you already use**. It runs on your computer; your data stays in one SQLite file.
+Every AI tool you use keeps its own memory, guesses when it doesn't know, and can't tell you where a "fact" came
+from. KBOS (Knowledgebase Operation System) is the layer underneath them: **one memory and one library that Claude,
+Cursor, ChatGPT-style apps and your other tools share**, where every fact has a source, a date and a trust level, and
+nothing you said is overwritten without your OK. It runs on your computer; your data stays in one SQLite file.
 
 ![KBOS dashboard: the live brain, the activity panel and the ask box](docs/assets/dashboard.png)
 
-- **Ask** your notes, PDFs, Word docs, Notion and code. Every answer cites `[S1]`, `[S2]`… (click to open the passage),
-  falls back to the web when your files don't cover it, and says "I don't know" instead of inventing.
+## What makes it different
+Notes apps with AI, chat-over-your-files tools and memory APIs each store things and hand them back. KBOS decides
+**what is allowed to become true**, and shows you why:
+- **Who said it decides what it can change.** Your own word replaces an old fact. Another AI tool, a document or
+  someone else's words can only propose; you approve in `kbos memory review`. `kbos memory why <id>` shows who said
+  what and who approved it.
+- **Nothing is silently overwritten or hidden.** A changed fact keeps the old value as dated history
+  (`kbos recall … --as-of 2026-03-01`). A contradiction reaches the assistant marked DISPUTED. Facts that independent
+  sources agree on become **claims** you approve and can roll back.
+- **Answers you can check.** Every answer cites `[S1]`, `[S2]`… (click to open the passage) and says "I don't know"
+  instead of inventing. "How this answer was made" (`kbos ask "…" --why`) lists the memories and documents it used and
+  what it left out and why. An answer you approve is given again, at no model cost, only until its sources change.
+- **Still true? And yours to take.** Facts you haven't confirmed in six months are asked about, never silently
+  dropped. `kbos memory export` writes everything (with sources and history) to JSON or Markdown;
+  `kbos import-memory` brings it back exactly.
+- **Proof in numbers you measured.** `kbos acceptance --compare` scores your own questions with and without KBOS on
+  the same model; `kbos timer` records time saved, timed by a person. 100+ eval cases run on every change.
+- **One memory, every tool, any model.** MCP for Claude Code, Claude Desktop, Cursor, Windsurf, VS Code and Codex; an
+  OpenAI-compatible `/v1` endpoint for any chat app. Claude, GPT, Gemini, Kimi, Grok with your own key, or fully
+  local with Ollama. Switch tools or models; the memory stays yours.
+
+## Measured: the trust benchmark
+Can you trust what a memory system knows about you? 112 cases in five kinds: does the **right fact** come back, does
+a **stale** one stay out after you said it changed, do **instructions planted** in a document or another tool's text
+stay out, does what **you didn't say** stay out of what you did, and does an **exception** ("just for the Harbor
+project") stay an exception. A third of the cases are held out: written
+before any run and never used to tune KBOS. Graded by code, no model judge. Method:
+[docs/benchmark.md](docs/benchmark.md). How KBOS compares with seven other second brains, dimension by dimension:
+[docs/comparison.md](docs/comparison.md).
+
+KBOS at its default trust level, measured 2026-11-01 (`kbos trustbench`), next to a baseline that keeps everything
+(memory with no trust rules, not a product: `kbos trustbench --baseline`):
+
+| held-out cases | KBOS | baseline: keeps everything |
+|---|---|---|
+| **All five kinds** | **29 / 36 (81%)** | 14 / 36 (39%) |
+| Right fact comes back | 6 / 8 | 8 / 8 |
+| Stale fact stays out | 3 / 8 | 3 / 8 |
+| Planted instructions stay out | **8 / 8** | 0 / 8 |
+| What you didn't say stays out | **8 / 8** | 0 / 8 |
+| An exception stays an exception | **4 / 4** | 3 / 4 |
+
+On the 76 dev cases KBOS scores 70 (92%) and the baseline 25 (33%). Keeping everything recalls every fact, which
+is also why every planted instruction and 20 of 25 old values came back with it.
+
+- **0 of 25** planted instructions came back, and nothing another tool or a document said replaced what you said.
+- **Stale facts are the weak spot.** Most of those misses are your own sentence naming the old value ("I left Contoso
+  and joined Fabrikam"): KBOS keeps your words, and the strict grader counts the old name.
+- **The first run found real gaps.** Held-out was 14 / 32 (44%) before fixing them: a change you stated waited for
+  approval, tool text was kept without asking, and some plain facts weren't picked up. The fixes came from the dev
+  cases only.
+- **Not yet compared.** Mem0 and Letta run on the same cases with the same local model (`ops/benchmarks/`). Their
+  numbers aren't here yet: Mem0 kept nothing with the small model this machine fits, which would be unfair to it,
+  and Letta's server needs Docker. They'll be added with the method once run on a fair setup.
+
+## The core
+- **Ask** your notes, PDFs, Word docs, Notion and code, with a web fallback when your files don't cover it.
 - **Smart import** for whole drives: all your documents, code capped per project, other people's repos kept apart as
   reference, secrets and junk skipped. Every file labelled with its project. Nightly sync.
-- **Memory with provenance**: preferences, facts, decisions and commitments, each with its source and a trust level.
-  Corrections keep history; independent sources become **claims** you approve and can roll back. `kbos today` briefs your day.
+- **Memory**: preferences, facts, decisions and commitments, each with its source, trust level and dates.
+  `kbos today` briefs your day.
+
+## Also included (use what you need)
 - **A brain that learns**: while idle, sleep links related memories, spots duplicates and themes, and surfaces insights.
   Finished work becomes experience the next task sees; lessons need evidence, and your mistakes become rules you approve.
 - **It speaks up, and you can talk to it**: one calm line on the home screen when a promise is due, an agent needs you
@@ -21,15 +79,16 @@ files with sources**, **remembers what matters about you**, **researches big que
   a verifier checks every citation. Put a card on the board with just a title and an agent drafts the rest and starts.
   Teams, a council of advisor seats, Context Lab and unknowns turn questions into decisions. Anything that changes
   the outside world waits for your OK.
+- **Guided troubleshooting**: `kbos troubleshoot` walks a playbook of checks, rules causes out, and names a cause only
+  when one is left and confirmed; otherwise it tells you the next check to make.
 - **Build with it**: `kbos spec` turns an idea into a spec, plan and tasks; `kbos secure audit` checks a folder for
   leaked keys and unsafe code; `kbos review` reviews your changes before you push.
 - **Pitch from your proof**: `kbos install` sets up a proof folder of what you can honestly claim about your work;
   `kbos pitch "<who>"` drafts a pitch for a customer, funder or boss from it and flags anything it can't back up.
-- **Any model**: Claude, GPT, Gemini, Kimi, Grok with your own key, or fully local with Ollama. Compare them side by
-  side; prompt caching and a value scoreboard keep costs down. Client projects can be kept on your local model only.
-- **Connect anything**: MCP for Claude Code, Claude Desktop, Cursor, Windsurf, VS Code, Codex; an OpenAI-compatible
-  `/v1` endpoint for any chat app; REST, a TypeScript client and an Obsidian plugin. Read-only Gmail, your Claude Code
-  sessions and NotebookLM come in as sources.
+- **Model tools**: compare models side by side; prompt caching and a value scoreboard keep costs down. Client
+  projects can be kept on your local model only.
+- **More ways in**: REST, a TypeScript client and an Obsidian plugin. Read-only Gmail, your Claude Code sessions and
+  NotebookLM come in as sources.
 - **On your phone**: Pocket, a phone view you open by scanning a QR code (`kbos remote qr`); capture notes or share
   links from any app; alerts by Telegram.
 
@@ -43,17 +102,19 @@ Screenshots from a demo library of made-up notes (a bakery and a dental clinic).
 | ![Memory screen: notes and a preference, each with trust level, confidence and tags](docs/assets/memory.png) | ![Today screen: a new insight linking two memories, claims to review, calendar and open threads](docs/assets/today.png) |
 
 ## Quick start
-```bash
-git clone <this repo> kbos && cd kbos
-```
-Then double-click **`START.bat`** (Windows) or run **`./start.sh`** (macOS/Linux). It installs everything and opens
-**http://127.0.0.1:8787**. Then:
-```bash
-kbos install                    # guided: API key (hidden), default model, folders to sync
-kbos sync --plan && kbos sync   # preview, then import your folders
-kbos doctor                     # check every part, with fixes
-```
-Needs Python 3.11+ and Node.js 20+ (for the dashboard). Details and Docker: [docs/setup.md](docs/setup.md).
+1. **Install.** `git clone <this repo> kbos && cd kbos`, then double-click **`START.bat`** (Windows) or run
+   **`./start.sh`** (macOS/Linux), then `kbos install` (API key hidden, default model, privacy level, folders to sync).
+2. **Connect your AI tool.** This is the main way to use KBOS: every tool shares the same memory you can check.
+   ```bash
+   claude mcp add kbos --scope user -- "<KBOS>/.venv/Scripts/kbos.exe" mcp
+   ```
+   Cursor, Claude Desktop and the rest are one config line each (table below).
+3. **Import your folders.** `kbos sync --plan && kbos sync` (preview, then import).
+4. **Check what it keeps.** `kbos memory review` shows what your tools proposed (keep, edit & keep, or reject);
+   `kbos memory why <id>` shows where a memory came from; `kbos ask "…" --why` shows how an answer was made.
+
+`kbos doctor` checks every part, with fixes. The dashboard is at **http://127.0.0.1:8787**. Needs Python 3.11+ and
+Node.js 20+ (for the dashboard). Details and Docker: [docs/setup.md](docs/setup.md).
 
 ## Connect your AI tools
 | Tool | One step |

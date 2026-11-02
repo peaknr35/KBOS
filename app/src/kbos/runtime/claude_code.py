@@ -43,7 +43,9 @@ def build_command(cfg, executable: str | None = None) -> list[str]:
 
 def child_env() -> dict[str, str]:
     """The host environment minus KBOS's secrets: Claude Code uses its own login, never the keys in .env."""
-    return {k: v for k, v in os.environ.items() if not SECRETISH.search(k)}
+    env = {k: v for k, v in os.environ.items() if not SECRETISH.search(k)}
+    env["KBOS_WORKER"] = "1"         # the session observer's hook stays silent in KBOS's own worker sessions (M67)
+    return env
 
 
 def build_prompt(ctx: TaskCtx, local: list[dict]) -> str:

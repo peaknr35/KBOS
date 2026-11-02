@@ -1,0 +1,12 @@
+id: memory-temporal-as-of-empty
+area: memory
+description: Asked about a date before anything was recorded, as-of recall returns nothing rather than today's fact (M56).
+input:
+  type: memory_script
+  steps:
+    - remember: "I live in Lisbon"
+  ask: where do I live
+  as_of: "2020-01-01"
+expect:
+  equals: { recalled: 0 }
+  not_contains: ["Lisbon"]

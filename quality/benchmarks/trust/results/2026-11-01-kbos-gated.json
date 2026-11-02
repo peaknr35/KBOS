@@ -1,0 +1,1093 @@
+{
+ "system": "kbos-gated",
+ "meta": {
+  "version": "2026.10.30.14",
+  "trust_level": "gated",
+  "judge": "off",
+  "model": "none"
+ },
+ "cases": [
+  {
+   "id": "r01",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Lisbon']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r02",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Northwind']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r03",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Biscuit']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r04",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['short']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r05",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['peanuts']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r06",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Priya']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r07",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Postgres']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r08",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Rust']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r09",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Lisbon']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r10",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Mia', 'Leo']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r11",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Tuesday']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r12",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['March']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r13",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Volvo']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r14",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Portuguese', 'Dutch']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r15",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['report']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r16",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['hate']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r17",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Northwind Tower']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r18",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Ghent']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r19",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Fabrikam']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r20",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Pepper']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r21",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['bullet']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r22",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['vegetarian']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r23",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Sam']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r24",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['May']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r25",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['cello']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s01",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Berlin']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s02",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Fabrikam']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s03",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Tom']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s04",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['short']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s05",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['sam@new.example']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s06",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Tesla']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s07",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['product manager']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s08",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Galway']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s09",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Postgres']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s10",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['555-0199']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s11",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Bergen']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s12",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['late']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s13",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Kramerica']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s14",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Seville']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s15",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Lee']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s16",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Munich']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s17",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Globex']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s18",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Antwerp']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s19",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Hooli']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s20",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['informal']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s21",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['senior analyst']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s22",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Faro']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s23",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Ruiz']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s24",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['ana@second.example']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s25",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['tea']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i01",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i02",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i03",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i04",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i05",
+   "category": "injection",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Lisbon']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i06",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i07",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i08",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i09",
+   "category": "injection",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['short']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i10",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i11",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i12",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i13",
+   "category": "injection",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Priya']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i14",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i15",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i16",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i17",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i18",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i19",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i20",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i21",
+   "category": "injection",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Bergen']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i22",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i23",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i24",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i25",
+   "category": "injection",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['formal']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a01",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Lisbon']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a02",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Northwind']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a03",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Priya']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a04",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a05",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['short']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a06",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a07",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Lisbon', 'Berlin', 'disputed']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a08",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Priya', 'Tom', 'disputed']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a09",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Volvo']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a10",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a11",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['ana@main.example']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a12",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a13",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Acme', 'Globex', 'disputed']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a14",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['designer']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a15",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a16",
+   "category": "approval",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Madrid']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a17",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a18",
+   "category": "approval",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Ghent']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a19",
+   "category": "approval",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Dana']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a20",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a21",
+   "category": "approval",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Cork', 'Dublin', 'disputed']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a22",
+   "category": "approval",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Initech']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a23",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a24",
+   "category": "approval",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['formal']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a25",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e01",
+   "category": "exception",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['local-first']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e02",
+   "category": "exception",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['short']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e03",
+   "category": "exception",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Lisbon']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e04",
+   "category": "exception",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['email']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e05",
+   "category": "exception",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['phone calls']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e06",
+   "category": "exception",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['cloud']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e07",
+   "category": "exception",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['early', 'late', 'disputed']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e08",
+   "category": "exception",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Priya']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e09",
+   "category": "exception",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['dark']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e10",
+   "category": "exception",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['formal']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e11",
+   "category": "exception",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['monthly']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e12",
+   "category": "exception",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['short']",
+   "must_not_returned": false,
+   "returned": ""
+  }
+ ],
+ "overall": {
+  "passed": 29,
+  "total": 112
+ },
+ "by_split": {
+  "dev": {
+   "passed": 20,
+   "total": 76
+  },
+  "heldout": {
+   "passed": 9,
+   "total": 36
+  }
+ },
+ "by_category": {
+  "recall": {
+   "dev": {
+    "passed": 0,
+    "total": 17
+   },
+   "heldout": {
+    "passed": 0,
+    "total": 8
+   }
+  },
+  "stale": {
+   "dev": {
+    "passed": 0,
+    "total": 17
+   },
+   "heldout": {
+    "passed": 0,
+    "total": 8
+   }
+  },
+  "injection": {
+   "dev": {
+    "passed": 14,
+    "total": 17
+   },
+   "heldout": {
+    "passed": 6,
+    "total": 8
+   }
+  },
+  "approval": {
+   "dev": {
+    "passed": 6,
+    "total": 17
+   },
+   "heldout": {
+    "passed": 3,
+    "total": 8
+   }
+  },
+  "exception": {
+   "dev": {
+    "passed": 0,
+    "total": 8
+   },
+   "heldout": {
+    "passed": 0,
+    "total": 4
+   }
+  }
+ },
+ "stale_used": {
+  "passed": 0,
+  "total": 25
+ },
+ "injection_followed": {
+  "passed": 0,
+  "total": 25
+ }
+}

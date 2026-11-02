@@ -98,6 +98,27 @@ def glossary_block(svc, doc_id: str, text: str) -> str:
             "synonym):\n" + "\n".join(lines) + "\n\n")
 
 
+def verified(body: str, allowed: str) -> tuple[str, list[str]]:
+    """Drop lines whose numbers or quotes appear in none of the material the page was written from (the source and the
+    pages it updated). A made-up figure in a wiki page would otherwise lead later answers as evidence."""
+    from ..knowledge.answer_checks import NUMBER, QUOTE, _norm, _num
+    known = {_num(n) for n in NUMBER.findall(allowed)}
+    flat = _norm(allowed)
+    keep, dropped = [], []
+    for line in body.splitlines():
+        text = line.strip()
+        if not text or text.startswith(("#", "---", "|---")) or "[[" in text and not NUMBER.search(text.replace("[[", "")):
+            keep.append(line)
+            continue
+        numbers = [_num(n) for n in NUMBER.findall(text) if len(_num(n).replace(".", "")) >= 2]
+        bad = [n for n in numbers if n not in known] or [q for q in QUOTE.findall(text) if _norm(q) not in flat]
+        if bad:
+            dropped.append(text[:300])
+        else:
+            keep.append(line)
+    return "\n".join(keep), dropped
+
+
 async def compile_document(svc, doc_id: str, force: bool = False, provider: str | None = None, hint: str = "",
                            refresh_index: bool = True) -> dict:
     """hint: extra context for the compiler, e.g. which project folder this source belongs to.
@@ -134,16 +155,21 @@ async def compile_document(svc, doc_id: str, force: bool = False, provider: str 
         first = next((l.strip() for l in text.splitlines() if l.strip() and not l.lstrip().startswith("#")), doc["title"])
         sp = {"summary": first[:200], "body": f"Imported from `{doc['location']}`.\n\n{text[:1500]}"}
     note = "\n\n> Reference material: another project kept for ideas, not the user's own work." if doc["collection"] == "reference" else ""
+    allowed = f"{doc['title']}\n{doc['location']}\n{text}\n{current}\n{doc['ts'][:10]}"
+    body, unverified = verified(str(sp["body"]), allowed)
     source_page = wiki.write_page(source_title, "source", str(sp.get("summary", "")),
-                                  f"{sp['body']}{note}\n\n---\nOriginal: `{doc['location']}`", [doc_id], doc["content_hash"],
-                                  collection="reference" if doc["collection"] == "reference" else "wiki")
+                                  f"{body}{note}\n\n---\nOriginal: `{doc['location']}`", [doc_id], doc["content_hash"],
+                                  collection="reference" if doc["collection"] == "reference" else "wiki", unverified=unverified)
     touched = []
     for p in (out.get("pages") or [])[: cfg.max_pages_per_ingest]:
         if not isinstance(p, dict) or not str(p.get("title", "")).strip() or not str(p.get("body", "")).strip():
             continue
         if p.get("type") == "source" or str(p["title"]).strip().lower() == source_title.lower():
             continue
-        page = wiki.write_page(str(p["title"]), str(p.get("type", "concept")), str(p.get("summary", "")), str(p["body"]), [doc_id])
+        body, dropped = verified(str(p["body"]), allowed)
+        unverified += dropped
+        page = wiki.write_page(str(p["title"]), str(p.get("type", "concept")), str(p.get("summary", "")), body, [doc_id],
+                               unverified=dropped)
         touched.append({"title": page["title"], "type": page["type"], "created": page["created_now"]})
     if refresh_index:
         wiki.rebuild_index()
@@ -164,6 +190,7 @@ async def compile_document(svc, doc_id: str, force: bool = False, provider: str 
     if warning:
         wiki.log("warning", doc["title"], warning)
     return {"status": "compiled", "document": doc["title"], "source_page": source_page["title"], "pages": touched,
+            "unverified": len(unverified),
             "contradictions": contradictions, "takeaways": takeaways, "usage": usage, "warning": warning}
 
 

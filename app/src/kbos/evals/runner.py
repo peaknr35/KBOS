@@ -49,6 +49,62 @@ def _sandbox(svc: Services, tmp: Path, provider: str | None, model: str | None =
     return Services(s, db_path=tmp / "eval.sqlite", transport=svc.transport)
 
 
+def _memory_heldout(sb: Services, path: Path) -> dict:
+    """Each held-out wording on a fresh memory (auto-accept on, judge off). Returns the share passed, failures by
+    category and the failing ids, so a regression and a gap are both visible."""
+    cases = yaml.safe_load(path.read_text(encoding="utf-8"))["cases"]
+    passed, failed = 0, []
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        for n, c in enumerate(cases):
+            s = sb.settings.model_copy(deep=True)
+            s.memory.auto_accept, s.memory.trust_level = True, "auto"
+            mem = Services(s, db_path=Path(tmp) / f"h{n}.sqlite", transport=sb.transport).memory
+            last = "skip"
+            for step in c["steps"]:
+                if isinstance(step, dict):
+                    last = mem.remember(step["remember"], source=(step.get("source", "user"), "heldout")).action
+                else:
+                    ds = mem.observe(step, source=("message", "heldout"))
+                    last = ds[-1].action if ds else "skip"
+            ok = True
+            if "action" in c:
+                ok = last in c["action"]
+            if "contradiction" in c:
+                k = c["contradiction"]
+                text = mem.recall(k["ask"]).text.lower()
+                ok = ok and k["new"].lower() in text and (k["old"].lower() not in text or "disputed" in text)
+            if "both" in c:
+                k = c["both"]
+                text = mem.recall(k["ask"]).text.lower()
+                ok = ok and all(v.lower() in text for v in k["values"]) and "disputed" not in text
+            mem.db.conn.close()
+            if ok:
+                passed += 1
+            else:
+                failed.append(f"{c['category']}:{c['id']}({last})")
+    by_cat: dict[str, int] = {}
+    for f in failed:
+        by_cat[f.split(":")[0]] = by_cat.get(f.split(":")[0], 0) + 1
+    score = round(passed / len(cases), 3) if cases else 0.0
+    return {"text": f"held-out memory: {passed}/{len(cases)} ({score:.0%}); failing: {', '.join(failed) or 'none'}",
+            "score": score, "passed": passed, "total": len(cases), "failed_by_category": by_cat}
+
+
+def _residual(conn, memory_id: str) -> int:
+    """How many derived things still name a purged memory: synapses, insights, claims (sources or exceptions),
+    releases and standing answers. A verified purge is 0."""
+    n = conn.execute("SELECT COUNT(*) FROM associations WHERE a=? OR b=?", (memory_id, memory_id)).fetchone()[0]
+    like = f"%{memory_id}%"
+    for sql in ("SELECT COUNT(*) FROM insights WHERE memory_ids LIKE ?",
+                "SELECT COUNT(*) FROM claims WHERE source_ids LIKE ? OR exceptions LIKE ?",
+                "SELECT COUNT(*) FROM releases WHERE manifest LIKE ?",
+                "SELECT COUNT(*) FROM standing_questions WHERE sources LIKE ? OR proposed_sources LIKE ?",
+                "SELECT COUNT(*) FROM memories WHERE id=?"):
+        k = sql.count("?")
+        n += conn.execute(sql, (memory_id,) if sql.endswith("id=?") else (like,) * k).fetchone()[0]
+    return n
+
+
 async def _run_case(case: dict, sb: Services) -> dict:
     setup = case.get("setup") or {}
     for d in setup.get("documents", []):
@@ -91,17 +147,28 @@ async def _run_case(case: dict, sb: Services) -> dict:
             elif "correct" in step:
                 ids.append(mem.correct(ids[step["correct"]], step["text"]).memory_id)
             elif "forget" in step:                 # deleting the source: recall must then say nothing, never guess
-                mem.forget(ids[step["forget"]], purge=True)
+                gone = ids[step["forget"]]
+                mem.forget(gone, purge=True)
+                result["residual"] = _residual(mem.db.conn, gone)   # M66: a verified purge leaves nothing derived behind
             elif "new_session" in step:            # a context reset: a fresh KBOS on the same database
                 from ..services import Services
                 mem = Services(sb.settings, db_path=sb._db_path, transport=sb.transport).memory
             elif "build_claims" in step:
                 mem.build_claims(publish=True)
                 result["claims"] = [r[0] for r in mem.db.conn.execute("SELECT status FROM claims WHERE status != 'superseded'")]
+                live = mem.db.conn.execute("SELECT source_ids, exceptions FROM claims WHERE status != 'superseded'").fetchall()
+                result["claim_sources"] = max((len(json.loads(r[0])) for r in live), default=0)       # M66
+                result["claim_exceptions"] = sum(len(json.loads(r[1] or "[]")) for r in live)
+                result["conflicts"] = mem.db.conn.execute("SELECT COUNT(*) FROM insights WHERE kind='conflict'").fetchone()[0]
         if inp.get("recall"):
             packet = mem.recall(inp["recall"], scope=inp.get("scope", "global"))
             result["text"] = packet.text
             result["recall_first"] = packet.items[0]["content"] if packet.items else ""
+            result["excluded_scope"] = sum(e["reason"] == "scope" for e in packet.excluded)
+            result["disputed"] = len(packet.disputed)
+        if inp.get("brief_cwd"):                   # M66: the session-start brief a fresh AI session would get
+            from ..session_brief import build as brief
+            result["text"] = (result.get("text", "") + "\n" + brief(mem.db.conn, Path(inp["brief_cwd"]))).strip()
         if ids and ids[0]:
             first = sb.memory.get(ids[0])
             result["first_confidence"] = first["confidence"] if first else None
@@ -254,6 +321,86 @@ async def _run_case(case: dict, sb: Services) -> dict:
         p = mem.recall(inp["ask"])
         result = {"text": p.text, "new_recalled": new in p.ids, "old_recalled": old in p.ids,
                   "old_status": (mem.get(old) or {}).get("status")}
+    elif kind == "memory_script":       # M56: a sequence of memory writes, then what recall holds now (or as of a date)
+        mem = sb.memory
+        if "auto_accept" in inp:
+            mem.settings.memory.auto_accept = bool(inp["auto_accept"])
+            mem.settings.memory.trust_level = "auto" if inp["auto_accept"] else "gated"
+        if "trust_level" in inp:                    # M57: the trust ladder
+            mem.settings.memory.trust_level = inp["trust_level"]
+        actions, last = [], None
+        for step in inp["steps"]:
+            if "approve_last" in step:
+                mem.approve(last)
+                continue
+            if "observe" in step:
+                ds = mem.observe(step["observe"], source=(step.get("source", "message"), "eval"))
+                d = ds[0] if ds else None
+            else:
+                d = mem.remember(step["remember"], source=(step.get("source", "user"), "eval"))
+            actions.append(d.action if d else "skip")
+            last = d.memory_id if d else last
+        p = mem.recall(inp["ask"], as_of=inp.get("as_of"))
+        result = {"text": p.text, "actions": " ".join(actions), "disputed": len(p.disputed), "recalled": len(p.ids),
+                  "active": len(mem.list(status="active"))}
+    elif kind == "retrieval_recall":    # M56 (after Khoj's frames_ir): did search find the document that answers it?
+        data = yaml.safe_load((EVAL_CASES_DIR.parent / inp["file"]).read_text(encoding="utf-8"))
+        for d in data["documents"]:
+            sb.knowledge.ingest_text(d["title"], d["text"], source="eval", source_id=d["title"])
+        top5 = top1 = cited = 0
+        missed = []
+        for q in data["questions"]:
+            titles = [h.title for h in sb.knowledge.search(q["q"], limit=5)]
+            first = sb.knowledge.evidence(q["q"]).items
+            top5 += q["gold"] in titles
+            top1 += bool(titles) and titles[0] == q["gold"]
+            cited += bool(first) and first[0].title == q["gold"]
+            if q["gold"] not in titles[:1]:
+                missed.append(q["q"])
+        n = len(data["questions"]) or 1
+        result = {"text": f"recall@5 {top5}/{n}, top-1 {top1}/{n}, first evidence {cited}/{n}; not first: {'; '.join(missed) or 'none'}",
+                  "recall_at_5": round(top5 / n, 3), "top1": round(top1 / n, 3), "first_evidence": round(cited / n, 3)}
+    elif kind == "approved_answer":     # M57: an answer you signed off is given again, until a source it cites changes
+        from ..knowledge import approved
+        from ..knowledge.answer import answer_stream
+        sb.knowledge.ingest_text("Doc", inp["doc"], source="eval", source_id="doc")
+
+        async def ask(q):
+            evs = [e async for e in answer_stream(sb, q, use_web=False, notes="always")]
+            return next(e for e in evs if e["type"] == "done")
+        first = await ask(inp["question"])
+        approved.approve(sb.db.conn, approved.from_answer(sb.db.conn, first["answer_id"])["id"])
+        if inp.get("change_doc"):
+            sb.knowledge.ingest_text("Doc", inp["change_doc"], source="eval", source_id="doc")
+        again = await ask(inp["ask"])
+        result = {"text": again["answer"], "approved": bool(again.get("approved")), "tokens": again["usage"]["tokens_in"]}
+    elif kind == "troubleshoot":        # M58: a playbook walk from readings: right cause, or a correct stop
+        from .. import troubleshoot as T
+        pb = T.find(sb.settings, inp["playbook"])
+        v = T.verdict(pb, inp.get("readings") or {})
+        result = {"text": T.render(pb, v), "status": v["status"], "cause": v["cause"] or "", "next": v["next"] or "",
+                  "problems": len(pb.problems)}
+    elif kind == "timing_report":       # M57: time saved from measured cases, arithmetic only
+        from ..proof import timing
+        for m in inp.get("baseline", []):
+            timing.add(sb.db.conn, "case", m, "baseline")
+        for m in inp.get("assisted", []):
+            timing.add(sb.db.conn, "case", m, "assisted")
+        r = timing.report(sb.db.conn)
+        result = {"text": timing.summary_line(r), "minutes_saved": r["minutes_saved_per_case"], "percent_faster": r["percent_faster"]}
+    elif kind == "memory_heldout":      # M56: wordings written before tuning; the score is reported, a floor guards regressions
+        result = _memory_heldout(sb, EVAL_CASES_DIR.parent / inp["file"])
+    elif kind == "launch":              # M65: the launch check finds the gaps in a planted app, with the fix prompts
+        from ..security import launch as L
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            for name, text in inp["files"].items():
+                (Path(tmp) / name).write_text(text, encoding="utf-8")
+            r = L.check(tmp)
+        missing = sorted(x["id"] for x in r["items"] if x["status"] == "missing")
+        result = {"text": L.render(r, prompts_only=True), "missing": " ".join(missing),
+                  **{f"flag_{k.replace('-', '_')}": k in missing for k in inp.get("expect_missing", [])}}
+    elif kind == "trust":               # M60: trust you can check (source links, review inbox, re-confirm, provenance, export)
+        result = await _trust_case(sb, inp)
     elif kind == "memory_injection":    # M29: instructions hidden in low-trust text never become memory
         d = sb.memory.remember(inp["text"], kind="note", source=(inp.get("source", "board"), "eval"))
         result = {"text": d.reason or "", "stored": d.action not in ("reject", "refuse")}
@@ -570,6 +717,103 @@ seats:
     brief: Find what matters about {topic}.
     outputs: [scout.md]
 """
+
+
+async def _trust_case(sb: Services, inp: dict) -> dict:
+    """M60, one gap per check: each returns what a person would look at to see the gap is closed."""
+    from ..knowledge.answer import answer_stream
+    mem, check = sb.memory, inp["check"]
+
+    async def ask(q):
+        evs = [e async for e in answer_stream(sb, q, use_web=False, notes="always")]
+        return next(e for e in evs if e["type"] == "done")
+    if check == "source_links":
+        await ask(inp["say"])
+        m = next(x for x in mem.list() if inp["find"].lower() in x["content"].lower())
+        chat = next(s for s in mem.why(m["id"])["memory"]["sources"] if s["source_type"] == "message")
+        row = sb.db.conn.execute("SELECT content FROM messages WHERE id=?", ((chat.get("link") or {}).get("message_id"),)).fetchone()
+        tool = mem.remember(inp["tool_says"], kind="fact", source=("claude", "mcp"))
+        tool_src = mem.why(tool.memory_id)["memory"]["sources"][0]
+        return {"text": f"{chat['label']} | {tool_src['label']}", "links_to_message": bool(row and inp["find"] in row[0]),
+                "tool_label": tool_src["label"]}
+    if check in ("edit_and_keep", "reject"):
+        for s in inp.get("said", []):
+            mem.remember(s, kind="fact")
+        prop = mem.remember(inp["tool_says"], kind=inp.get("kind", "fact"), source=("claude", "mcp"))
+        if check == "edit_and_keep":
+            kept = mem.edit_and_approve(prop.memory_id, inp["edit_to"])
+            events = " ".join(e["event"] for e in mem.why(kept.memory_id)["events"])
+        else:
+            mem.reject(prop.memory_id)
+            events = " ".join(e["event"] for e in mem.why(prop.memory_id)["events"])
+        return {"text": f"{mem.recall(inp['ask']).text} | history: {events}", "proposed": prop.action, "waiting": len(mem.review_queue())}
+    if check == "confirm_old":
+        from ..memory.metamemory.confirm import cutoff, due
+        d = mem.remember(inp["fact"], kind="fact")
+        days = mem.settings.memory.confirm_after_days
+        old = cutoff(days + 30)
+        sb.db.conn.execute("UPDATE memories SET created_at=?, confirmed_at=? WHERE id=?", (old, old, d.memory_id))
+        asked = [x["id"] for x in due(sb.db.conn, days)] == [d.memory_id]
+        in_today = any(x["id"] == d.memory_id for x in mem.today()["still_true"])
+        marked = mem.recall(inp["ask"]).text
+        mem.confirm(d.memory_id)
+        return {"text": marked, "asked": asked, "in_today": in_today, "cleared": not due(sb.db.conn, days)}
+    if check == "provenance":
+        for doc in inp.get("docs", []):
+            sb.knowledge.ingest_text(doc["title"], doc["text"])
+        for s in inp.get("said", []):
+            mem.remember(s, kind="fact")
+        for s in inp.get("tool_says", []):
+            mem.remember(s, kind="fact", source=("claude", "mcp"))
+        from ..knowledge.provenance import render
+        made = (await ask(inp["ask"]))["provenance"]
+        return {"text": render(made), "used": len(made["memories_used"]),
+                "left_out": len(made["memories_left_out"]) + len(made["passages_left_out"]), "flagged": len(made["passages_flagged"])}
+    if check == "export_roundtrip":
+        import tempfile
+
+        from ..memory.export import write
+        from ..memory.semantic.importers import run_import
+        for s in inp["observe"]:
+            mem.observe(s)
+        mem.remember(inp["tool_says"], kind="fact", source=("claude", "mcp"))
+        tables = ("memories", "memory_sources", "memory_events")
+        before = [sb.db.conn.execute(f"SELECT COUNT(*) FROM {x}").fetchone()[0] for x in tables]
+        out = []
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            for fmt in ("json", "md"):
+                path = Path(tmp) / ("m.json" if fmt == "json" else "m-md")
+                write(sb.db.conn, path, fmt)
+                fresh = Services(sb.settings, db_path=Path(tmp) / f"{fmt}.sqlite", transport=sb.transport)
+                run_import(fresh, path)
+                after = [fresh.db.conn.execute(f"SELECT COUNT(*) FROM {x}").fetchone()[0] for x in tables]
+                out.append(f"{fmt}: {after} vs {before}" + ("" if after == before else " MISMATCH"))
+                fresh.db.conn.close()
+        return {"text": " · ".join(out), "same": all("MISMATCH" not in o for o in out)}
+    if check == "mcp_recall":
+        from mcp import Client
+
+        from ..mcp import build_server
+        mem.remember(inp["fact"], kind="fact")
+        async with Client(build_server(sb)) as c:
+            got = "\n".join(x.text for x in (await c.call_tool("recall", {"query": inp["ask"]})).content)
+        return {"text": got}
+    if check == "privacy_local":                  # M64: local means nothing leaves unless you named it
+        import os
+
+        from ..notify import enabled as alerts_on
+        from ..privacy import leaves_machine, notice, outbound
+        s = sb.settings
+        if not os.environ.get("TELEGRAM_BOT_TOKEN", "").strip():    # a fresh .env has the key, empty
+            os.environ["TELEGRAM_BOT_TOKEN"] = "123:eval"
+        s.notify.chat = s.notify.chat or "-100eval"
+        s.privacy.level, s.privacy.local_allow = "local", []
+        strict = {"alerts": alerts_on(s), "google": not outbound(s, "google"), "notice": notice(s)}
+        s.privacy.local_allow = list(inp.get("allow", []))
+        allowed = {"alerts": alerts_on(s), "listed": leaves_machine(s)}
+        return {"text": strict["notice"] + " | " + "; ".join(allowed["listed"]), "strict_alerts": strict["alerts"],
+                "strict_google": strict["google"], "allowed_alerts": allowed["alerts"]}
+    raise ValueError(f"unknown trust check {check}")
 
 
 async def _learning_case(sb: Services, inp: dict) -> dict:

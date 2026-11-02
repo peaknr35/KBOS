@@ -36,6 +36,20 @@ def cmd_acceptance(a):
     qs = O.load_questions(folder)
     if not qs:
         sys.exit(f"No questions yet. Add them to {folder / 'acceptance.yaml'} or run `kbos install --step questions`.")
+    d = svc.settings.models.default
+    model = f"{d}/{svc.settings.providers[d].model}" if d in svc.settings.providers else d
+    if a.compare:                              # the same model with and without KBOS (M57)
+        print(f"Running your {len(qs)} questions twice: with KBOS, then the plain model…")
+        with_kbos, plain = asyncio.run(O.compare(svc, qs))
+        for w, p in zip(with_kbos, plain, strict=True):
+            print(f"  [{'right' if w.right else 'wrong' if w.right is False else '-'} | plain "
+                  f"{'right' if p.right else 'wrong' if p.right is False else '-'}] {w.q}")
+        print(O.compare_line(with_kbos, plain) + ".")
+        if a.save:
+            record = O.load_record(svc.settings.setup_dir / "answers.yaml")
+            eid = O.save_compare(folder, with_kbos, plain, record.get("answers") or {}, model=model)
+            print(f"Saved as evidence {eid} with measured claims in your proof folder (kbos pitch uses it).")
+        return
     print(f"Running your {len(qs)} questions live…")
     results = asyncio.run(O.acceptance(svc, qs))
     for r in results:
@@ -55,6 +69,31 @@ def cmd_acceptance(a):
 def cmd_doctor(a):
     from .doctor import run_doctor
     sys.exit(run_doctor(skip_mcp=a.quick))
+
+
+def cmd_trustbench(a):
+    """The trust benchmark (M61) on KBOS itself: the same cases other memory systems run (ops/benchmarks/)."""
+    from .. import __version__
+    from ..evals import trustbench as T
+    if a.baseline:                            # M64: the reference row, memory with no trust rules
+        r = T.run(T.KeepEverythingAdapter(), T.load(a.split))
+        print(T.render(r, "baseline: keeps everything (not a product)", show_heldout=a.show_heldout))
+        if a.save:
+            print(f"  saved {T.save(r, 'baseline-keep-everything', {'what': 'keeps every event from anyone, returns all of it'})}")
+        return
+    for lvl in a.level:
+        ad = T.KbosAdapter(lvl)
+        try:
+            r = T.run(ad, T.load(a.split))
+        finally:
+            ad.close()
+        print(T.render(r, f"KBOS {__version__} (trust level {lvl})", show_heldout=a.show_heldout))
+        if a.save:
+            print(f"  saved {T.save(r, f'kbos-{lvl}', {'version': __version__, 'trust_level': lvl, 'judge': 'off', 'model': 'none'})}")
+        if a.min is not None and r["by_split"]["heldout"]["total"]:
+            got = r["by_split"]["heldout"]["passed"] / r["by_split"]["heldout"]["total"]
+            if got < a.min:
+                sys.exit(f"held-out {got:.0%} is below the floor {a.min:.0%}")
 
 
 def cmd_bench(a):
@@ -242,6 +281,9 @@ def cmd_ask(a):
                     print(f"  [{c['id']}] {c['title']} — {c['location']}", file=sys.stderr)
                 if ev.get("memory_abstained"):
                     print("  · memory: nothing reliable for this", file=sys.stderr)
+                if a.why:                           # how this answer was made: used, and left out with why (M60)
+                    from ..knowledge.provenance import render
+                    print(render(ev.get("provenance") or {}), file=sys.stderr)
                 if ev.get("answer_id"):
                     print(f"  · was this right?  kbos feedback {ev['answer_id']} good   |   "
                           f"kbos feedback {ev['answer_id']} bad \"what's actually true\"", file=sys.stderr)
@@ -555,6 +597,79 @@ def cmd_claims(a):
             print(f"{c['id']}  {c['status']:13} r{c['revision']} · {len(c['sources'])} sources · {c['min_trust']:6} {c['statement'][:90]}")
 
 
+def cmd_context(a):
+    from ..session_brief import main as brief          # light on purpose: it runs on every AI session start
+    brief((["--for-hook"] if a.for_hook else []) + (["--cwd", a.cwd] if a.cwd else []) + ["--max-tokens", str(a.max_tokens)])
+
+
+def cmd_observer(a):
+    """The session observer (M67): status · label <id> yes|no · speak · quiet. It starts log-only."""
+    from ..config import load_settings
+    from .. import observer as O
+    s = load_settings()
+    folder = s.observer_dir
+    if a.action == "status":
+        st = O.status(folder)
+        print(f"observer: {'on' if s.observer.on else 'off ([observer] on = true)'} · "
+              f"{'KILLED (remove ' + str(folder / O.KILL) + ')' if st['killed'] else 'speaking' if st['speaking'] else 'log-only'}")
+        print(f"  last canary: {str(st['canary_age_s']) + ' s ago' if st['canary_age_s'] is not None else 'never (is kbos up running?)'}")
+        print(f"  prepared {st['prepared']} · would have said {st['would_fire']} · shown {st['shown']}")
+        rate = f"{st['useful_rate']:.0%}" if st["useful_rate"] is not None else "-"
+        print(f"  labelled {st['labelled']} ({st['useful']} useful, {rate}); speaking needs {O.MIN_LABELS} labels at "
+              f"{O.MIN_USEFUL:.0%}")
+    elif a.action == "label":
+        if len(a.words) >= 2:
+            O.label(folder, a.words[0], a.words[1].lower() in ("y", "yes", "useful", "1", "true"))
+            print(f"labelled {a.words[0]}")
+            return
+        todo = O.status(folder)["unlabelled"]
+        if not todo:
+            print("nothing to label yet")
+        for e in todo[-10:]:
+            print(f"{e.get('id')}  [{e.get('trigger')}] after: {str(e.get('prompt', ''))[:80]}")
+            for o in e.get("offers", []):
+                print(f"    {o.get('type'):<12} id:{o.get('id')}  why: {o.get('reason')}")
+        if todo:
+            print("label one: kbos observer label <id> yes|no")
+    elif a.action == "speak":
+        ok, why = O.speak(folder)
+        print(why)
+        if not ok:
+            raise SystemExit(1)
+    elif a.action == "quiet":
+        (folder / O.SPEAK).unlink(missing_ok=True)
+        print("log-only again: offers are recorded, never printed")
+
+
+def cmd_standing(a):
+    from ..memory.semantic import standing
+    svc = _svc()
+    conn = svc.db.conn
+    try:
+        if a.action == "add":
+            if not a.args:
+                sys.exit('usage: kbos standing add "<question>" --scope project:<name>')
+            q = standing.add(conn, a.scope or "global", " ".join(a.args))
+            print(f"added {q['id']} [{q['scope']}] {q['question']}. Sleep proposes its answer; or: kbos standing refresh {q['id']}")
+            return
+        if a.action in ("show", "refresh", "approve"):
+            if not a.args:
+                sys.exit(f"usage: kbos standing {a.action} <id>")
+            q = {"show": lambda: standing.get(conn, a.args[0]), "refresh": lambda: standing.propose_refresh(svc, a.args[0]),
+                 "approve": lambda: standing.approve(conn, a.args[0])}[a.action]()
+            print(f"{q['id']} [{q['scope']}] {q['status']} · {q['question']}")
+            print("Approved answer:\n" + (q["answer"] or "(none yet)"))
+            if q["status"] == "proposed":
+                print(f"\nProposed (approve with: kbos standing approve {q['id']}):\n" + (q["proposed_answer"] or "(nothing found)"))
+            return
+    except KeyError:
+        sys.exit("no such standing question")
+    except ValueError as e:
+        sys.exit(str(e))
+    for q in standing.list_questions(conn, a.scope):
+        print(f"{q['id']}  {q['status']:9} [{q['scope']}] {q['question'][:90]}")
+
+
 def cmd_decide(a):
     from ..memory.semantic.decisions import render
     dec = _svc().decisions
@@ -666,12 +781,230 @@ def cmd_remember(a):
 
 def cmd_recall(a):
     m = _svc().memory
+    if a.as_of and a.query:                   # what was true on that date (M56)
+        try:
+            p = m.recall(" ".join(a.query), scope=a.scope, as_of=a.as_of, as_known=a.as_known)
+        except ValueError as exc:
+            sys.exit(str(exc))
+        print(p.text or f"(nothing was recorded as true on {a.as_of})")
+        return
     items = m.recent(days=a.days) if a.recent or not a.query else m.search(" ".join(a.query), limit=a.limit, scope=a.scope)
     for it in items:
         flag = "*" if it["pinned"] else " "
         print(f"{flag} {it['id']}  [{it['kind']}] {it['content']}  ({it['created_at'][:10]}, {it['status']})")
     if not items:
         print("(nothing found)")
+
+
+def cmd_troubleshoot(a):
+    """Guided troubleshooting (M58): checks rule causes in and out; a cause is named only when one is left."""
+    from .. import troubleshoot as T
+    svc = _svc()
+    if a.list or not a.playbook:
+        pbs = T.available(svc.settings)
+        for pb in pbs.values():
+            print(f"{pb.id}  {pb.title}  ({len(pb.questions)} checks, {len(pb.causes)} causes){'  PROBLEMS' if pb.problems else ''}")
+        print(f"{len(pbs)} playbook(s). Yours go in {svc.settings.playbooks_dir} (copy factory/templates/troubleshooting/_template.yaml)")
+        return
+    try:
+        pb = T.find(svc.settings, a.playbook)
+    except T.PlaybookError as exc:
+        sys.exit(str(exc))
+    if a.check:
+        print("\n".join(f"  - {p}" for p in pb.problems) if pb.problems else f"{pb.id}: every reference resolves")
+        sys.exit(1 if pb.problems else 0)
+    if pb.problems:
+        sys.exit(f"{pb.id} has problems (kbos troubleshoot --check {pb.id})")
+    readings = {}
+    for pair in a.answer or []:
+        qid, _, key = pair.partition("=")
+        if qid not in pb.questions or key not in (pb.questions[qid].get("answers") or {}):
+            sys.exit(f"--answer {pair}: unknown check or answer (checks: {', '.join(pb.questions)})")
+        readings[qid] = key
+    while True:
+        v = T.verdict(pb, readings)
+        if v["status"] != "need_check" or not v["next"] or a.answer or not sys.stdin.isatty():
+            break
+        q = pb.questions[v["next"]]
+        keys = list((q.get("answers") or {}))
+        print(f"\n{q['text']}")
+        for n, k in enumerate(keys, 1):
+            print(f"  {n}. {q['answers'][k].get('label', k)}")
+        got = input("answer (number, or enter to stop): ").strip()
+        if not got:
+            break
+        if not got.isdigit() or not 1 <= int(got) <= len(keys):
+            print("pick one of the numbers")
+            continue
+        readings[v["next"]] = keys[int(got) - 1]
+    print("\n" + T.render(pb, v))
+    if v["status"] == "cause" and a.approve:
+        from ..knowledge import approved
+        conn = svc.db.conn
+        checks = "; ".join(f"{pb.questions[q]['text']} {pb.questions[q]['answers'][k].get('label', k)}" for q, k in readings.items())
+        fixes = "\n".join(f"- {f.get('action')} (check: {f.get('check', '')})" for f in v["fixes"])
+        item = approved.approve(conn, approved.propose(
+            conn, f"{pb.title}: {checks}", f"Cause: {pb.causes[v['cause']]['label']}.\nFixes to try:\n{fixes}")["id"])
+        print(f"saved as approved answer {item['id']}")
+
+
+def cmd_timer(a):
+    """Time saved, measured (M57): the usual way vs with KBOS."""
+    from ..proof import timing
+    svc = _svc()
+    conn = svc.db.conn
+    mode = "baseline" if a.baseline else "assisted"
+    try:
+        if a.action == "start":
+            t = timing.start(conn, a.target or "untitled", mode)
+            print(f"timing {t['id']} ({mode}): kbos timer stop {t['id']} when the answer is agreed")
+        elif a.action == "stop":
+            t = timing.stop(conn, a.target, True if a.came_back else (False if a.held else None))
+            print(f"{t['id']}: {t['minutes']} min" + (f", ${t['cost_usd']}" if t.get("cost_usd") is not None else ""))
+        elif a.action == "add":
+            if not a.minutes:
+                sys.exit('kbos timer add "<question>" --minutes N [--baseline]')
+            t = timing.add(conn, a.target or "untitled", a.minutes, mode, True if a.came_back else (False if a.held else None))
+            print(f"recorded {t['id']}: {t['minutes']} min ({mode})")
+        elif a.action == "came-back":
+            print(f"{timing.mark_recurred(conn, a.target, True)['id']}: marked as came back")
+        else:
+            r = timing.report(conn)
+            print(timing.summary_line(r))
+            if a.save:
+                from .. import onboard as O
+                rec = O.load_record(svc.settings.setup_dir / "answers.yaml")
+                eid = timing.save(conn, svc.settings.next_yes_dir, rec.get("answers") or {})
+                print(f"saved as {eid} in {svc.settings.next_yes_dir}: kbos pitch can use it")
+    except (KeyError, ValueError) as exc:
+        sys.exit(str(exc))
+
+
+def cmd_answers(a):
+    """Approved answers (M57): the answers you signed off as official."""
+    from ..knowledge import approved
+    conn = _svc().db.conn
+    if a.action == "list":
+        items = approved.listing(conn, a.status)
+        for it in items:
+            flag = f"  (re-check: {len(it['stale'])} source(s) changed)" if it.get("stale") else ""
+            print(f"{it['id']}  [{it['status']}{flag}] {it['question']}\n    {it['answer'][:200]}")
+        print(f"{len(items)} answer(s)" if items else "(no approved answers yet: kbos answers add \"<question>\" \"<answer>\")")
+    elif a.action == "add":
+        if not (a.a and a.b):
+            sys.exit('kbos answers add "<question>" "<answer>"')
+        it = approved.approve(conn, approved.propose(conn, a.a, a.b)["id"])
+        print(f"approved {it['id']}: asked again, KBOS gives this answer")
+    elif a.action == "from":
+        if not a.a:
+            sys.exit("kbos answers from <answer-id>  (the id of a chat answer)")
+        try:
+            it = approved.approve(conn, approved.from_answer(conn, a.a)["id"])
+        except KeyError as exc:
+            sys.exit(str(exc))
+        print(f"approved {it['id']} with {len(it['citations'])} source(s): {it['question']}")
+    else:
+        if not a.a or approved.get(conn, a.a) is None:
+            sys.exit(f"kbos answers {a.action} <id>  (see: kbos answers list)")
+        if a.action == "approve":
+            approved.approve(conn, a.a)
+            print(f"approved {a.a}")
+        else:
+            approved.retire(conn, a.a)
+            print(f"retired {a.a}")
+
+
+def cmd_memory(a):
+    """The review queue (M56): what waits for you, and your decision on it."""
+    m = _svc().memory
+    if a.action == "health":                  # trust health (M60): read-only counts of what weakens trust
+        from ..memory.metamemory.health import render, report
+        print(render(report(m.db.conn, m.settings.memory.confirm_after_days)))
+        return
+    if a.action == "export":                  # memory you own (M60): JSON or Markdown, with sources and history
+        from ..memory.export import write
+        out = write(m.db.conn, a.out or ("kbos-memory.json" if a.format == "json" else "kbos-memory"), a.format)
+        print(f"exported {out['memories']} memories ({out['sources']} sources, {out['events']} history lines) to {out['path']}")
+        print("bring it back anywhere with: kbos import-memory " + out["path"])
+        return
+    if a.action == "confirm" and not a.id:    # still true? (M60): the facts nobody confirmed in a long time
+        from ..memory.metamemory.confirm import due
+        days = m.settings.memory.confirm_after_days
+        items = due(m.db.conn, days)
+        for x in items:
+            print(f"{x['id']}  [{x['kind']}] {x['content']}  (last confirmed {x['last_confirmed'][:10]})")
+        print(f"{len(items)} not confirmed in {days} days. Still true: kbos memory confirm <id> · changed: kbos correct <id> \"…\""
+              if items else ("(nothing to re-confirm)" if days else "re-confirming is off ([memory] confirm_after_days = 0)"))
+        return
+    if a.action == "ladder":                  # the trust ladder (M57): where you are, and what your record earns
+        from ..memory.metamemory import ladder
+        rec = ladder.record(m.db.conn)
+        print(ladder.suggestion(ladder.level(m.settings.memory), rec))
+        return
+    if a.action == "review":
+        queue = m.review_queue()
+        for q in queue:
+            print(f"{q['id']}  [{q['status']}, {q['kind']}] {q['content']}")
+            if q.get("rival"):
+                print(f"    contradicts {q['rival']['id']}: {q['rival']['content']}")
+            if q.get("source"):
+                print(f"    from {q['source'].get('label') or q['source']['source_type']}: {q['source']['excerpt'][:100]}")
+        print(f"{len(queue)} waiting. kbos memory approve <id> · edit <id> \"your wording\" · reject <id> · resolve <keep-id> <drop-id>"
+              if queue
+              else "(nothing waiting)")
+        return
+    if not a.id:
+        sys.exit(f"kbos memory {a.action} needs a memory id (see: kbos memory review)")
+    if a.action == "why":
+        w = m.why(a.id)
+        if w is None:
+            sys.exit(f"no memory {a.id}")
+        mem = w["memory"]
+        print(f"{mem['id']}  [{mem['kind']}, {mem['status']}, trust {mem.get('trust') or '?'}] {mem['content']}")
+        span = f"{(mem.get('valid_from') or mem['created_at'])[:10]} → {(mem.get('valid_until') or 'now')[:10]}"
+        print(f"  true: {span}   recorded {mem['created_at'][:10]}" + (f", stopped holding it {mem['expired_at'][:10]}" if mem.get("expired_at") else ""))
+        for src in mem.get("sources", []):
+            if src["source_type"] not in ("memory", "conflicts_with"):
+                link = src.get("link") or {}
+                where = f"  [open: conversation {link['conversation_id']}]" if link.get("kind") == "conversation" else ""
+                print(f"  from {src.get('label') or src['source_type']} ({src['created_at'][:10]}): {src['excerpt'][:100]}{where}")
+        for e in w["events"]:
+            other = f" ↔ {e['related_id']}" if e.get("related_id") else ""
+            whose = "" if e["memory_id"] == mem["id"] else f" (on {e['memory_id']})"
+            print(f"  {e['at'][:16]}  {e['event']} by {e['actor']}{other}{whose}{' — ' + e['note'] if e.get('note') else ''}")
+        for old in w["replaced"]:
+            print(f"  replaced: {old['id']} {old['content']}")
+        if w["replaced_by"]:
+            print(f"  replaced by: {w['replaced_by']['id']} {w['replaced_by']['content']}")
+        return
+    if a.action == "approve":
+        m.approve(a.id)
+        print(f"kept {a.id}")
+    elif a.action == "reject":
+        try:
+            m.reject(a.id)
+        except (KeyError, ValueError) as exc:
+            sys.exit(str(exc))
+        print(f"rejected {a.id}: never used (hidden, not deleted)")
+    elif a.action == "edit":
+        if not a.other:
+            sys.exit('kbos memory edit <id> "your wording"')
+        try:
+            d = m.edit_and_approve(a.id, a.other)
+        except (KeyError, ValueError) as exc:
+            sys.exit(str(exc))
+        print(f"kept your version as {d.memory_id}: {d.content}")
+    elif a.action == "confirm":
+        try:
+            m.confirm(a.id)
+        except KeyError:
+            sys.exit(f"no memory in use with id {a.id}")
+        print(f"{a.id}: confirmed as still true")
+    elif a.action == "resolve":
+        if not a.other:
+            sys.exit("kbos memory resolve <keep-id> <drop-id>")
+        m.resolve_conflict(a.id, a.other)
+        print(f"kept {a.id}; {a.other} is now history")
 
 
 def cmd_forget(a):
@@ -682,6 +1015,13 @@ def cmd_forget(a):
 def cmd_correct(a):
     d = _svc().memory.correct(a.memory_id, a.text)
     print(f"{d.action}: {d.memory_id} (supersedes {a.memory_id})")
+
+
+def cmd_index_dates(a):
+    """Dates written in your documents (M56): new imports get them; this reads the older ones once."""
+    svc = _svc()
+    n = svc.knowledge.index_dates(progress=lambda done: print(f"  {done:,} passages read", end="\r"))
+    print(f"\nread {n:,} passages; a question about a time (\"in March\", \"last year\") now finds the passages dated then")
 
 
 def cmd_today(a):
@@ -750,6 +1090,24 @@ def cmd_spec(a):
 
 def cmd_secure(a):
     from ..config import secret
+    if a.action in ("encrypt-db", "decrypt-db"):          # encryption at rest (M62): before opening the database
+        from ..config import load_settings
+        from ..storage import encrypt as E
+        from ..storage.db import DB_KEY_ENV, DatabaseLocked
+        s = load_settings()
+        try:
+            r = (E.encrypt if a.action == "encrypt-db" else E.decrypt)(s.db_path, secret(DB_KEY_ENV))
+        except DatabaseLocked as exc:
+            sys.exit(str(exc))
+        except PermissionError:
+            sys.exit("the database is in use: stop KBOS (and any `kbos mcp`) first, then run this again")
+        if a.action == "encrypt-db":
+            print(f"encrypted {r['rows']:,} rows in {r['tables']} tables (row counts checked). KBOS now needs {DB_KEY_ENV}.")
+            print(f"A plain copy was kept at {r['plain_copy']}: delete it once KBOS starts fine (it is NOT encrypted).")
+        else:
+            print(f"decrypted {r['rows']:,} rows in {r['tables']} tables. Remove {DB_KEY_ENV} from .env.")
+            print(f"The encrypted copy is at {r['encrypted_copy']}.")
+        return
     from ..security import audit as A
     svc = _svc()
     if a.action == "probe":
@@ -1416,9 +1774,9 @@ def cmd_goal(a):
 
 def cmd_remote(a):
     from ..config import load_settings
-    from ..paths import CONFIG_DIR
+    from ..paths import settings_file
     from .remote import run_remote
-    sys.exit(run_remote(a.action, load_settings(), CONFIG_DIR / "settings.toml"))
+    sys.exit(run_remote(a.action, load_settings(), settings_file()))
 
 
 def cmd_notify(a):
@@ -1677,6 +2035,20 @@ def cmd_connect(a):
             info = asyncio.run(C.test(s, gmail.NAME))
             print(f"gmail: {info['detail']} (read-only).  Next: kbos connect sync gmail  (first run reads "
                   f"{gmail.opts(cfg)['first_run_days']} days, up to {gmail.opts(cfg)['max_threads']} threads a run)")
+        elif a.action == "claude-code" and (a.hook or a.remove):     # M66: the session-start hook
+            from ..connectors import claude_code
+            target = claude_code.CLAUDE_HOME / "settings.json"
+            if a.remove:
+                print(f"removed the KBOS hooks from {target}" if claude_code.remove_hook(target) else "no KBOS hook was installed")
+                return
+            print(f"This adds a SessionStart hook and a UserPromptSubmit hook (the observer, log-only until it earns "
+                  f"speaking) to {target} (the rest of the file is kept):\n" + json.dumps(claude_code.hook_entry(), indent=2))
+            if not a.yes and input("Write it? [y/N] ").strip().lower() not in ("y", "yes"):
+                print("nothing written")
+                return
+            claude_code.install_hook(target)
+            print("installed: new Claude Code sessions start with your KBOS brief (try: kbos context); the observer logs what it would "
+                  "offer (kbos observer status). Undo: kbos connect claude-code --remove")
         elif a.action == "claude-code":
             from ..connectors import claude_code
             claude_code.connect(s, a.name or "")
@@ -1774,6 +2146,120 @@ def _set_setting(section: str, key: str, value: str, path=None) -> None:
         text = text[:start] + body + text[end:]
     from ..storage.atomic import atomic_write_text
     atomic_write_text(f, text)
+
+
+def _minutes(text: str) -> int:
+    """"30m", "2h", "1d" or plain minutes."""
+    t = (text or "60").strip().lower()
+    mult = {"m": 1, "h": 60, "d": 1440}.get(t[-1:], None)
+    return int(float(t[:-1]) * mult) if mult else int(t)
+
+
+def cmd_grant(a):
+    """Access that ends (M65): more access for one written job, ending by itself."""
+    from ..runtime import grants as G
+    conn = _svc().db.conn
+    if a.scope in (None, "list"):
+        items = G.listing(conn, include_ended=a.all)
+        for g in items:
+            state = f"{g['minutes_left']} min left" if g.get("open") else f"ended: {g['ended_reason'] or 'time limit'}"
+            print(f"{g['id']}  {g['scope']} {g['level']}  ({state}){'  run ' + g['run_id'] if g['run_id'] else ''}\n    job: {g['job']}")
+        print(f"{len(items)} grant(s)." if items else "No open grants. Standing access applies (kbos computer show).")
+        return
+    if a.scope == "end":
+        if not a.level:
+            sys.exit("kbos grant end <grant id>")
+        print("ended" if G.end(conn, a.level) else f"no open grant {a.level}")
+        return
+    if not a.job:
+        sys.exit('give it one written job: --job "find the subscriptions I haven\'t used in 90 days and list them"')
+    try:
+        g = G.grant(conn, a.scope, a.level or "commands", a.job, _minutes(a.time), run_id=a.run)
+    except G.GrantError as exc:
+        sys.exit(str(exc))
+    print(f"granted {g['id']}: {g['scope']} {g['level']} until {g['expires_at'][:16]}" + (f", or when run {a.run} finishes" if a.run else ""))
+    print(f"  job: {g['job']}")
+    print("  Anything off the allow-list still asks you first. End it early: kbos grant end " + g["id"])
+
+
+def cmd_privacy(a):
+    """What KBOS stores and where it goes (report), and erasing everything about one person (erase), M65."""
+    from pathlib import Path
+
+    from .. import privacy_erase as E
+    from ..privacy import statement
+    svc = _svc()
+    if a.action == "report":
+        text = statement(svc)
+        if a.out:
+            Path(a.out).write_text(text, encoding="utf-8")
+            print(f"written to {a.out}")
+        else:
+            print(text)
+        return
+    if not a.name:
+        sys.exit('kbos privacy erase "<name>" --preview')
+    try:
+        pre = E.find(svc, a.name)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    for kind, items in pre["found"].items():
+        print(f"{kind}: {len(items)}")
+        for x in items[:8]:
+            print(f"    {x['id']}  {x['label']}")
+        if len(items) > 8:
+            print(f"    … and {len(items) - 8} more")
+    if not pre["total"]:
+        print(f"nothing mentions {a.name!r}")
+        return
+    if not a.yes:
+        print(f"\n{pre['total']} item(s) mention it. Documents are only deleted if you say which (--documents all, or ids).")
+        print(f'Erase: kbos privacy erase "{a.name}" --yes --token {pre["token"]}' + (" --documents all" if pre["found"].get("documents") else ""))
+        return
+    try:
+        r = E.erase(svc, a.name, a.token or "", "all" if a.documents == "all" else [d for d in (a.documents or "").split(",") if d])
+    except ValueError as exc:
+        sys.exit(str(exc))
+    print("erased: " + ", ".join(f"{v} {k}" for k, v in r["removed"].items()))
+    if r["documents_kept"]:
+        print(f"kept {len(r['documents_kept'])} document(s) that mention it (you didn't pick them)")
+    print(f"receipt (no name in it): {r['path']}\nNot reached: local backups ({len(r['not_reached']['local backups'])}), "
+          "Telegram backups until they age out, and the original files in your folders.")
+
+
+def cmd_launch(a):
+    """The launch check (M65): what's in place before you launch something you built, with the prompt to fix the rest."""
+    from ..config import load_settings
+    from ..security import launch as L
+    s = load_settings()
+    new = dict(x.split("=", 1) for x in (a.answer or []) if "=" in x)
+    answers = L.save_answers(s, a.folder, new) if new else L.load_answers(s, a.folder)
+    try:
+        r = L.check(a.folder, answers)
+    except FileNotFoundError as exc:
+        sys.exit(str(exc))
+    print(L.render(r, prompts_only=a.action == "prompts"))
+    if a.action == "check":
+        print(f"\nReport: {L.report(_svc(), r) / 'launch.md'}")
+
+
+def cmd_phone(a):
+    """This phone (M63): what KBOS may take from your iPhone, and the address its Shortcuts use."""
+    from ..phone import LEVELS, status
+    svc = _svc()
+    if a.action == "access":
+        if a.level not in LEVELS:
+            sys.exit(f"kbos phone access {'|'.join(LEVELS)}")
+        _set_setting("phone", "access", a.level)
+        print(f"phone access: {a.level} (the running KBOS picks it up on restart, or set it on the Connections screen)")
+        return
+    st = status(svc)
+    print(f"phone access: {st['access']}  ({' | '.join(LEVELS)}: kbos phone access <level>)")
+    print(f"Shortcuts send to: {st['base_url'] or '(the phone door is off: kbos remote tailscale)'}/api/phone/...")
+    for kind, v in sorted(st["last"].items()):
+        print(f"  last {kind}: {v['at'][:16]} ({v['items']} items)")
+    print(f"  {st['documents']} documents from the phone · {st['outbox_pending']} reminders suggested, waiting on the phone")
+    print("Set up the Shortcuts: docs/connect/iphone.md")
 
 
 def cmd_grade(a):
@@ -2186,6 +2672,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("acceptance", help="run your own questions from setup live and score them (--save keeps it as proof)")
     s.add_argument("--save", action="store_true", help="record the score in your proof folder (data/next-yes/)")
+    s.add_argument("--compare", action="store_true", help="also run the same model without KBOS and compare (M57)")
     s.set_defaults(fn=cmd_acceptance)
 
     s = sub.add_parser("doctor", help="check setup, keys (names only), database, server, MCP, embeddings, nightly sync")
@@ -2213,6 +2700,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("ask", help="ask a grounded question")
     s.add_argument("question"); s.add_argument("--provider"); s.add_argument("--no-web", action="store_true")
+    s.add_argument("--why", action="store_true", help="also show how the answer was made: what it used and what it left out")
     s.set_defaults(fn=cmd_ask)
 
     s = sub.add_parser("feedback", help="was an answer right? kbos feedback <answer id> good | bad \"what's actually true\"")
@@ -2249,11 +2737,49 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("query", nargs="*"); s.add_argument("--recent", action="store_true")
     s.add_argument("--days", type=int, default=7); s.add_argument("--limit", type=int, default=10)
     s.add_argument("--scope", default="global", help="also this project's/client's memories (global ones always come)")
+    s.add_argument("--as-of", dest="as_of", help="what was true on this date (2026-03-01) instead of now")
+    s.add_argument("--as-known", dest="as_known", action="store_true",
+                   help="with --as-of: what KBOS believed on that date (before later corrections), not what was true")
     s.set_defaults(fn=cmd_recall)
+
+    s = sub.add_parser("troubleshoot", help="guided troubleshooting: a playbook's checks rule causes in and out (M58)")
+    s.add_argument("playbook", nargs="?"); s.add_argument("--list", action="store_true")
+    s.add_argument("--check", action="store_true", help="validate the playbook")
+    s.add_argument("--answer", action="append", help="a reading you already have: check=answer (repeatable)")
+    s.add_argument("--approve", action="store_true", help="save a named cause and its fixes as an approved answer")
+    s.set_defaults(fn=cmd_troubleshoot)
+
+    s = sub.add_parser("timer", help="time saved: start <label> | stop <id> | add <label> --minutes N | came-back <id> | report [--save]")
+    s.add_argument("action", nargs="?", default="report", choices=["start", "stop", "add", "came-back", "report"])
+    s.add_argument("target", nargs="?"); s.add_argument("--minutes", type=float)
+    s.add_argument("--baseline", action="store_true", help="the usual way, without KBOS (default: with KBOS)")
+    s.add_argument("--came-back", dest="came_back", action="store_true", help="the problem came back")
+    s.add_argument("--held", action="store_true", help="the fix held"); s.add_argument("--save", action="store_true")
+    s.set_defaults(fn=cmd_timer)
+
+    s = sub.add_parser("answers", help="approved answers: list | add <question> <answer> | from <answer-id> | approve <id> | retire <id>")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "add", "from", "approve", "retire"])
+    s.add_argument("a", nargs="?"); s.add_argument("b", nargs="?"); s.add_argument("--status")
+    s.set_defaults(fn=cmd_answers)
+
+    s = sub.add_parser("memory", help="memory you can check: review | approve <id> | edit <id> <text> | reject <id> | "
+                                      "resolve <keep> <drop> | why <id> | confirm [id] | health | export | ladder")
+    s.add_argument("action", nargs="?", default="review",
+                   choices=["review", "approve", "edit", "reject", "resolve", "why", "confirm", "health", "export", "ladder"])
+    s.add_argument("id", nargs="?"); s.add_argument("other", nargs="?")
+    s.add_argument("--format", choices=["json", "md"], default="json", help="export: one JSON file, or a Markdown folder")
+    s.add_argument("--out", help="export: where to write it")
+    s.set_defaults(fn=cmd_memory)
 
     s = sub.add_parser("claims", help="claims: statements >= 2 independent memories agree on (list | build | approve | reject)")
     s.add_argument("action", nargs="?", default="list", choices=["list", "build", "recheck", "approve", "reject"])
     s.add_argument("id", nargs="?"); s.add_argument("--status"); s.set_defaults(fn=cmd_claims)
+
+    s = sub.add_parser("standing", help="standing questions per project, refreshed by sleep, approved by you "
+                                        "(list | add | show | refresh | approve)")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "add", "show", "refresh", "approve"])
+    s.add_argument("args", nargs="*", help="add: the question · show/refresh/approve: id")
+    s.add_argument("--scope", help="global, project:<name> or client:<name>"); s.set_defaults(fn=cmd_standing)
 
     s = sub.add_parser("decide", help="decision records: what you decided, assuming what, what would change it, how it went "
                                       "(list | add | show | confirm | outcome)")
@@ -2299,6 +2825,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("memory_id"); s.add_argument("text"); s.set_defaults(fn=cmd_correct)
 
     s = sub.add_parser("today", help="start-of-day briefing"); s.set_defaults(fn=cmd_today)
+    s = sub.add_parser("index-dates", help="read the dates in documents imported before M56 (resumable)")
+    s.set_defaults(fn=cmd_index_dates)
 
     s = sub.add_parser("brainstorm", help="turn a rough idea into a short spec")
     s.add_argument("idea"); s.add_argument("--out"); s.add_argument("--provider"); s.set_defaults(fn=cmd_brainstorm)
@@ -2391,6 +2919,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--provider")
     s.add_argument("--compare", action="store_true", help="compare with the previous bench")
     s.set_defaults(fn=cmd_bench)
+
+    s = sub.add_parser("trustbench", help="the trust benchmark: recall, stale facts, injection, approval (same cases as other systems)")
+    s.add_argument("--level", nargs="*", default=["review"], choices=["gated", "review", "auto"], help="trust level(s) to run at")
+    s.add_argument("--split", default="all", choices=["all", "dev", "heldout"])
+    s.add_argument("--save", action="store_true", help="write quality/benchmarks/trust/results/<date>-kbos-<level>.json")
+    s.add_argument("--show-heldout", action="store_true", help="also list held-out failures (not while improving KBOS)")
+    s.add_argument("--min", type=float, help="fail if the held-out score is below this share (CI floor)")
+    s.add_argument("--baseline", action="store_true", help="run the reference row instead: memory that keeps everything")
+    s.set_defaults(fn=cmd_trustbench)
 
     s = sub.add_parser("tokens", help="real token counts: status | fetch (the tokenizer's encoding, once)")
     s.add_argument("action", choices=["status", "fetch"], nargs="?", default="status")
@@ -2507,8 +3044,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--status", choices=["inbox", "next", "doing", "waiting", "done"]); s.add_argument("--mine", action="store_true")
     s.set_defaults(fn=cmd_board)
 
-    s = sub.add_parser("secure", help="security crew: audit <folder> (static rules, --variants <id>, --triage) | probe (your own KBOS on 127.0.0.1, GET only)")
-    s.add_argument("action", choices=["audit", "probe"])
+    s = sub.add_parser("secure", help="security crew: audit <folder> (static rules, --variants <id>, --triage) | probe (your own KBOS on 127.0.0.1, GET only) | encrypt-db | decrypt-db")
+    s.add_argument("action", choices=["audit", "probe", "encrypt-db", "decrypt-db"])
     s.add_argument("target", nargs="?", help="audit: the folder (default .) · probe: base URL (default this KBOS)")
     s.add_argument("--rule", help="only this rule id"); s.add_argument("--variants", metavar="FINDING_ID")
     s.add_argument("--triage", action="store_true", help="ask the local model whether each finding is real (capped at 20)")
@@ -2569,7 +3106,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true", help="import: actually add them (default: preview only)")
     s.add_argument("--move-secrets", action="store_true", help="import: write secrets found in Claude's config into .env")
     s.add_argument("--account", help="gmail: a label for the mailbox you sign in to (default personal; repeat for more)")
+    s.add_argument("--hook", action="store_true", help="claude-code: start every session with your KBOS brief (shows the change, asks first)")
+    s.add_argument("--remove", action="store_true", help="claude-code: remove the session-start and observer hooks")
     s.set_defaults(fn=cmd_connect)
+
+    s = sub.add_parser("context", help="the brief an AI tool gets at session start for this folder: project memory, standing "
+                                       "answers, preferences, promises due (SQLite only, fast)")
+    s.add_argument("--for-hook", action="store_true", help="wrapped as evidence for a Claude Code SessionStart hook; silent on any error")
+    s.add_argument("--cwd", help="the folder (default: the current one)")
+    s.add_argument("--max-tokens", type=int, default=600); s.set_defaults(fn=cmd_context)
+
+    s = sub.add_parser("observer", help="the session observer (M67): status | label [<id> yes|no] | speak | quiet; "
+                                        "log-only until 50 labelled offers are 70%% useful")
+    s.add_argument("action", choices=["status", "label", "speak", "quiet"], nargs="?", default="status")
+    s.add_argument("words", nargs="*", help="label: the offer id, then yes or no")
+    s.set_defaults(fn=cmd_observer)
 
     s = sub.add_parser("notebook", help="NotebookLM (after `kbos connect notebooklm`): list | ask <notebook> <question> | "
                                         "studio <notebook> <report|quiz|flashcards|mind_map|data_table|audio|video|slide_deck|infographic>")
@@ -2581,6 +3132,30 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("computer", help="this computer: show | scan | suggest | access read|commands|full")
     s.add_argument("action", choices=["show", "scan", "suggest", "access"], nargs="?", default="show"); s.add_argument("level", nargs="?")
     s.set_defaults(fn=cmd_computer)
+
+    s = sub.add_parser("privacy", help="what KBOS stores and where it goes: report [--out] | erase \"<name>\" --preview / --yes --token")
+    s.add_argument("action", choices=["report", "erase"]); s.add_argument("name", nargs="?")
+    s.add_argument("--out"); s.add_argument("--yes", action="store_true"); s.add_argument("--token")
+    s.add_argument("--documents", help="erase: all, or comma-separated document ids to delete too")
+    s.set_defaults(fn=cmd_privacy)
+
+    s = sub.add_parser("launch", help="before you launch something you built: check <folder> | prompts <folder> (security + business protection)")
+    s.add_argument("action", choices=["check", "prompts"]); s.add_argument("folder")
+    s.add_argument("--answer", action="append", help="id=yes|no for what only you can say (saved for next time)")
+    s.set_defaults(fn=cmd_launch)
+
+    s = sub.add_parser("grant", help="access that ends: kbos grant computer commands|full --job \"…\" --for 2h | connector:<name> --job | list | end <id>")
+    s.add_argument("scope", nargs="?", help="computer | connector:<name> | list | end")
+    s.add_argument("level", nargs="?", help="computer: commands | full · end: the grant id")
+    s.add_argument("--job", help="the one written job this access is for")
+    s.add_argument("--for", dest="time", default="60m", help="time limit: 30m, 2h, 1d (default 60m)")
+    s.add_argument("--run", help="only this run gets it, and it ends when the run finishes")
+    s.add_argument("--all", action="store_true", help="list: include ended grants")
+    s.set_defaults(fn=cmd_grant)
+
+    s = sub.add_parser("phone", help="this phone (iPhone via Shortcuts): show | access off|capture|sync|act")
+    s.add_argument("action", choices=["show", "access"], nargs="?", default="show"); s.add_argument("level", nargs="?")
+    s.set_defaults(fn=cmd_phone)
 
     s = sub.add_parser("grade", help="grade a file or a run's report against a rubric in factory/rubrics/ (`kbos grade list`)")
     s.add_argument("rubric"); s.add_argument("target", nargs="?"); s.add_argument("--provider"); s.set_defaults(fn=cmd_grade)
@@ -2717,7 +3292,11 @@ def main(argv: list[str] | None = None) -> None:
             stream_.reconfigure(encoding="utf-8", errors="replace")
     setup_logging("WARNING")
     args = build_parser().parse_args(argv)
-    args.fn(args)
+    from ..storage.db import MigrationFailed
+    try:
+        args.fn(args)
+    except MigrationFailed as exc:          # rolled back and recorded: say what to do instead of a traceback
+        sys.exit(str(exc))
 
 
 if __name__ == "__main__":

@@ -5,18 +5,20 @@ import { useBrainStats } from "../brain/feed";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
 import type { Memory as Mem } from "../lib/types";
-import { Empty, Modal, toast } from "../components/ui";
+import { Empty, toast } from "../components/ui";
+import { ReviewInbox, StillTrue, WhyModal } from "../components/TrustReview";
 
 const KINDS = ["preference", "fact", "decision", "commitment", "thread", "note", "handoff"];
 const TABS = [
   { key: "active", label: "Active" },
-  { key: "review", label: "Needs review" },
+  { key: "review", label: "Review" },
+  { key: "still", label: "Still true?" },
   { key: "claims", label: "Claims" },
   { key: "releases", label: "Releases" },
   { key: "insights", label: "Insights" },
   { key: "superseded", label: "History" },
 ];
-const LAYERS = new Set(["claims", "releases", "insights"]);
+const LAYERS = new Set(["claims", "releases", "insights", "review", "still"]);
 
 export function Memory() {
   const [tab, setTab] = useState("active");
@@ -25,7 +27,7 @@ export function Memory() {
   const [text, setText] = useState("");
   const [kind, setKind] = useState("preference");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const [detail, setDetail] = useState<Mem | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [recall, setRecall] = useState<{ text: string; tokens: number } | null>(null);
 
@@ -34,7 +36,7 @@ export function Memory() {
   const load = async () => {
     const [p, c] = await Promise.all([api<Mem[]>("/api/memory?status=proposed"), api<Mem[]>("/api/memory?status=conflict")]);
     setReview([...c, ...p]);
-    if (!LAYERS.has(tab)) setItems(tab === "review" ? [...c, ...p] : await api<Mem[]>(`/api/memory?status=${tab}`));
+    if (!LAYERS.has(tab)) setItems(await api<Mem[]>(`/api/memory?status=${tab}`));
   };
   const sleepNow = async () => {
     setSleeping(true);
@@ -108,12 +110,14 @@ export function Memory() {
         </div>
       </div>
 
+      {tab === "review" && <ReviewInbox onChange={load} />}
+      {tab === "still" && <StillTrue onChange={load} />}
       {tab === "claims" && <Claims onChange={load} />}
       {tab === "releases" && <Releases />}
       {tab === "insights" && <Insights onChange={load} />}
       {!LAYERS.has(tab) && <div className="card">
         {items.length === 0 ? (
-          <Empty icon={<Brain size={30} />} title={tab === "review" ? "Nothing to review" : "No memories here yet"}>
+          <Empty icon={<Brain size={30} />} title="No memories here yet">
             Tell KBOS things in chat ("I prefer…", "I decided…", "remember that…") or add one above.
           </Empty>
         ) : (
@@ -150,7 +154,7 @@ export function Memory() {
                   {m.status === "active" && m.kind === "thread" && <button className="btn btn-sm btn-ghost" onClick={() => act(api(`/api/memory/${m.id}/close`, { method: "POST" }), "Thread closed")}>Done</button>}
                   {m.status === "active" && <button className="btn btn-ghost btn-icon btn-sm" title={m.pinned ? "Unpin" : "Pin (always recalled)"} onClick={() => act(api(`/api/memory/${m.id}/pin?pinned=${!m.pinned}`, { method: "POST" }))}>{m.pinned ? <PinOff size={14} /> : <Pin size={14} />}</button>}
                   {m.status === "active" && <button className="btn btn-ghost btn-icon btn-sm" title="Correct" onClick={() => setEditing({ id: m.id, text: m.content })}><Pencil size={14} /></button>}
-                  <button className="btn btn-ghost btn-icon btn-sm" title="Sources & lineage" onClick={() => api<Mem>(`/api/memory/${m.id}`).then(setDetail)}><GitBranch size={14} /></button>
+                  <button className="btn btn-ghost btn-icon btn-sm" title="Where it came from" onClick={() => setDetail(m.id)}><GitBranch size={14} /></button>
                   <button className="btn btn-ghost btn-icon btn-sm" title="Forget" onClick={() => act(api(`/api/memory/${m.id}`, { method: "DELETE" }), "Forgotten")}><Trash2 size={14} /></button>
                 </div>
               </div>
@@ -159,19 +163,7 @@ export function Memory() {
         )}
       </div>}
 
-      {detail && (
-        <Modal title="Memory provenance" onClose={() => setDetail(null)}>
-          <div className="modal-body col">
-            <div><span className="badge badge-accent">{detail.kind}</span> {detail.content}</div>
-            <div className="small muted">status {detail.status} · confidence {detail.confidence} · lineage: {(detail.lineage || []).join(" ← ")}</div>
-            <h3 style={{ margin: "8px 0 0", fontSize: 14 }}>Sources ({detail.sources?.length || 0})</h3>
-            {(detail.sources || []).map((s, i) => (
-              <div key={i} className="note-box"><b>{s.source_type}</b> <span className="mono">{s.source_id}</span> · {ago(s.created_at)}<div>{s.excerpt}</div></div>
-            ))}
-            <div className="small muted">Repeating a fact adds a source here but never raises confidence — repetition isn't evidence.</div>
-          </div>
-        </Modal>
-      )}
+      {detail && <WhyModal id={detail} onClose={() => setDetail(null)} />}
     </div>
   );
 }

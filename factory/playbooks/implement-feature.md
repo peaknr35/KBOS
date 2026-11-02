@@ -8,4 +8,5 @@
 5. Implement. Keep modules small; one module docstring saying what it owns.
 6. Add or update an eval case in `quality/evals/cases/` when the change affects answer quality, memory, or safety.
 7. Run `make test` (and `npm run build` in `app/web/` for UI). Paste the actual result.
+   Before handing back, run the ship gate (`factory/playbooks/ship-gate.md`): observed vs inferred, residuals binned.
 8. Update the folder `CONTEXT.md` and the spec's `status:` (`draft → building → review → done`).

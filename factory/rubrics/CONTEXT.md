@@ -11,6 +11,7 @@ model follows exactly. Rubrics grade what KBOS hands back (reports, drafts, spec
 | `completeness.md` | a deliverable against its spec, line by line | DONE / NOT DONE |
 | `principles.md` | the reasoning of a plan or recommendation (edit to how you think) | PASS / FAIL |
 | `voice.md` | writing meant to go out as you (ships generic; make it yours) | PASS / FAIL |
+| `reasoning-gate.md` | any report, plan or fix before it ships: eight questions, residuals binned (M67) | PASS / FAIL |
 | `publish-safety.md` | anything public or sent to people; run last | CLEARED / HOLD |
 
 ## How they are used

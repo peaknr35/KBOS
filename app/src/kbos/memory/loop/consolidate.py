@@ -12,13 +12,13 @@ import asyncio
 import hashlib
 import json
 import re
-import sqlite3
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from itertools import combinations
 
 from ...storage import activity, now, rows
+from ...storage.db import DBOperationalError
 
 STOP = set("""about above after again against also among another because been before being below between both cannot could
 does doing done down during each else even every from further have having here into just like make made many more most much
@@ -85,7 +85,7 @@ def insight(conn, kind: str, title: str, body: str, memory_ids: list[str], key: 
     try:
         conn.execute("INSERT INTO insights (kind, title, body, memory_ids, fingerprint, status, created_at, updated_at, scope) "
                      "VALUES (?,?,?,?,?,?,?,?,?)", (kind, title, body, json.dumps(memory_ids), fp, "new", now(), now(), scope))
-    except sqlite3.OperationalError:                   # before migration 0025
+    except DBOperationalError:                   # before migration 0025
         conn.execute("INSERT INTO insights (kind, title, body, memory_ids, fingerprint, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
                      (kind, title, body, json.dumps(memory_ids), fp, "new", now(), now()))
     activity(conn, "insight", f"insight · {title}", {"kind": kind, "memory_ids": memory_ids, **({"scope": scope} if scope else {})})
@@ -217,11 +217,11 @@ async def consolidate(svc, use_llm: bool | None = None) -> dict:
                            f"(helped {m['helped']}). Last reason: {(m['stale_reason'] or '')[:160]}. Correct it, or forget it.",
                            [m["id"]], f"{m['id']}-{m['hurt']}"):
                     insights += 1
-        except sqlite3.OperationalError:               # database from before migration 0019
+        except DBOperationalError:               # database from before migration 0019
             pass
         try:                                           # decisions due for review (memory/decisions.py)
             due = svc.decisions.due()
-        except sqlite3.OperationalError:               # database from before migration 0013
+        except DBOperationalError:               # database from before migration 0013
             due = []
         for d in due:
             ids = [d["lesson_memory_id"]] if d.get("lesson_memory_id") else []
@@ -239,7 +239,7 @@ async def consolidate(svc, use_llm: bool | None = None) -> dict:
                            f"“{c['title'][:160]}” ({c['id']}) hasn't moved in {days} days. Comment, reassign, or move it on.",
                            [], f"card-{c['id']}-{days // 7}"):
                     insights += 1
-        except sqlite3.OperationalError:               # database from before migration 0014/0015
+        except DBOperationalError:               # database from before migration 0014/0015
             pass
         try:                                           # the learning loop (M38): skills from repeated success, owner model
             from ..procedural import skills
@@ -251,7 +251,7 @@ async def consolidate(svc, use_llm: bool | None = None) -> dict:
                            [], f"skill-{sk['id']}"):
                     insights += 1
             owner_model.reflect(svc)
-        except sqlite3.OperationalError:               # database from before migration 0023/0024
+        except DBOperationalError:               # database from before migration 0023/0024
             pass
         try:                                           # M54: mistakes seen twice (or one bad one) become proposed rules
             from ..procedural import failures
@@ -261,7 +261,17 @@ async def consolidate(svc, use_llm: bool | None = None) -> dict:
                                 + ". Approve the proposed lessons on Today; the draft eval cases are in data/rules/.",
                                 [], "rules-" + "-".join(m["rule_id"] for m in made)):
                 insights += 1
-        except sqlite3.OperationalError:               # database from before migration 0031
+        except DBOperationalError:               # database from before migration 0031
+            pass
+        try:                                           # M66: standing answers whose sources changed get a proposal
+            from ..semantic import standing
+            for q in standing.check(svc):
+                if insight(conn, "standing", f"A standing answer changed: review · {q['question'][:70]}",
+                           f"The sources behind “{q['question'][:120]}” ({q['scope']}) changed. The approved answer is "
+                           f"unchanged until you approve the new one: kbos standing show {q['id']}",
+                           [], f"standing-{q['id']}-{q['updated_at']}"):
+                    insights += 1
+        except DBOperationalError:               # database from before migration 0041
             pass
         job.progress(4, current="themes + stale threads + due decisions + board", force=True)
         took("insights")
@@ -302,6 +312,10 @@ def _semantic_links(svc, by_id: dict) -> int:
     return made
 
 
+# a model's reading of your memories, never something you said: every synthesis insight says so (as brains/reflect.py does)
+SYNTHESIS_TAG = "(Sleep synthesis, not a stated fact. Read: {ids}.)"
+
+
 async def _synthesis(svc, mems: list[dict], counts: Counter, by_id: dict) -> int:
     from ...providers.base import ChatRequest
     cfg = svc.settings.sleep
@@ -323,7 +337,10 @@ async def _synthesis(svc, mems: list[dict], counts: Counter, by_id: dict) -> int
     made = 0
     for it in (_json(comp.text).get("insights") or [])[:3]:
         ids = [i for i in it.get("ids", []) if i in by_id] if isinstance(it, dict) else []
-        if ids and it.get("title") and insight(svc.db.conn, "synthesis", str(it["title"])[:140], str(it.get("body", ""))[:800],
+        if not ids:
+            continue
+        body = f"{str(it.get('body', ''))[:400]}\n\n{SYNTHESIS_TAG.format(ids=', '.join(ids[:4]))}"   # fits a 600-char nudge
+        if it.get("title") and insight(svc.db.conn, "synthesis", str(it["title"])[:140], body,
                                                ids, str(it["title"]).lower()[:80]):
             made += 1
     return made

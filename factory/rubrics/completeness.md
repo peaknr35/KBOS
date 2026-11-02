@@ -13,6 +13,14 @@ spec's `**Done when:**` line; use this rubric for a stricter, line-by-line pass.
 4. **Checkable in two minutes.** The handback gives paths, links and a short summary, so the owner can verify it
    without rebuilding the context.
 5. **Failure honesty.** Anything skipped, partial or flaky is stated plainly at the top, not buried or left out.
+6. **Kill-condition.** Name the observation that would prove the central claim wrong, and say whether anyone looked
+   for it. No kill-condition on a claim that matters = NOT DONE.
+7. **Honest close.** The handback separates what was **observed** (a number, a matrix, a named observation) from what
+   was **inferred**, and lists the **residuals**. Each residual is binned:
+   - `verification`: a check exists but wasn't run;
+   - `irreducible`: the capability to check it is missing.
+   A residual in either bin is "not yet checked", never "closed". Zero residuals on a non-trivial task is a reason
+   to look again. "The fix worked" or "looks correct now" is not evidence on its own.
 
 ## Output contract
 
@@ -20,4 +28,5 @@ spec's `**Done when:**` line; use this rubric for a stricter, line-by-line pass.
 VERDICT: DONE | NOT DONE
 REQUIREMENTS TABLE: [requirement -> ✓/✗ -> evidence]
 UNVERIFIED CLAIMS: [anything asserted but not demonstrated]
+RESIDUALS: [item -> verification | irreducible]
 ```

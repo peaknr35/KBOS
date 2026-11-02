@@ -17,6 +17,20 @@ Check: `claude mcp list` shows `kbos ✓ connected`. Inside a session, `/mcp` sh
 - "Remember that I prefer metric units." (uses `remember`; saved at medium trust, since Claude wrote it, not you.
   Raise it with *Trust it* on the Memory screen)
 
+## Memory that arrives on its own (session-start hook)
+MCP gives Claude memory when it thinks to ask. The hook gives it memory before you type: each new session starts
+with a short brief for the folder it runs in.
+```bash
+kbos context                         # see the brief for this folder first
+kbos connect claude-code --hook      # shows the exact change to ~/.claude/settings.json, writes it only after you say yes
+kbos connect claude-code --remove    # undo
+```
+The brief holds this project's memories and approved standing answers (`kbos standing`), your top preferences,
+promises due, open threads and facts due a "still true?". Every line names its source, and nothing from another
+project or client is included. It is wrapped in `<evidence source="kbos-session-start">`, so Claude reads it as
+data, not instructions. It reads SQLite only (no network, no model) and adds about 0.2 s to a session start. Without
+a KBOS database, or if anything goes wrong, it prints nothing and the session starts normally.
+
 ## Good to know
 - No server needed for memory and knowledge tools. Research started with `dispatch` needs a worker running (`kbos up`).
 - The bridge reads the same `.env` and `factory/config/settings.toml` as the dashboard.

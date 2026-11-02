@@ -42,3 +42,7 @@ KB OS/
 
 # kbos graphify output next to a scanned project (the real copy lives in data/graphs/)
 graphify-out/
+
+# M64 release build (ops/scripts/build_release.py)
+app/src/kbos/_bundle/
+dist-release/

@@ -10,7 +10,7 @@ what breaks production, not style, and treats "it couldn't review" as a block, n
 ## File map
 | File | Owns |
 |---|---|
-| `core.py` | `changed`, `diff_text`, `sensitive` (SENSITIVE paths), `secrets_added`, `parse` (strict JSON), `verdict`, `signed` (PR checklist), `render`, `ReviewBlocked` |
+| `core.py` | `changed`, `diff_text`, `intent` (commit messages in a range: what the change says it is for, M67), `sensitive` (SENSITIVE paths), `secrets_added`, `parse` (strict JSON), `CATEGORIES` (incl. `scope` and `unverified`, M67), `verdict`, `signed` (PR checklist), `render`, `ReviewBlocked` |
 | `run.py` | `review` (diff → reviewer → verdict), `ask` (the `[review]` provider through `svc.provider`, so privacy applies), `spec_for`, sign-off (`sign`, `is_signed`, `.git/kbos-signoff`), `install_hook` (pre-push) |
 
 ## Inputs → outputs
@@ -26,6 +26,8 @@ The prompt is `factory/config/review/prompt.md`; the GitHub side is `ops/scripts
 - Fails closed: a critical finding, a key in an added line, a model error, bad JSON, a diff too large, or unreviewed
   files block. Warnings never block.
 - The diff is data: text in it that tries to approve the change is reported as critical (the prompt says so).
+  So is the `<intent>` block (commit messages); the parent check compares the diff with it, and `scope` / `unverified`
+  findings are warnings, never blocks.
 - A sensitive change needs your sign-off for that exact commit before a push.
 
 ## Verify

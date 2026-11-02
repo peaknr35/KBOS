@@ -12,8 +12,15 @@
 **Fully local, one switch:** `[privacy] level = "local"` plus Ollama. KBOS then refuses every cloud model, web search,
 the judge and the integrations. `kbos doctor` prints which of these is on.
 
-**On disk:** `data/kbos.sqlite` (your library and memories) is not encrypted by KBOS. Turn on disk encryption for
-the drive it lives on: BitLocker on Windows, FileVault on macOS, LUKS on Linux.
+**On disk:** by default `data/kbos.sqlite` (your library and memories) is a plain SQLite file. Two ways to protect it:
+- **Disk encryption** for the drive it lives on: BitLocker on Windows, FileVault on macOS, LUKS on Linux. It covers
+  everything on the drive.
+- **KBOS encryption at rest** (M62): `pip install kbos[secure]`, put a long passphrase in `.env` as `KBOS_DB_KEY`
+  (keep a copy somewhere safe: without it the file can't be read), stop KBOS, then run `kbos secure encrypt-db`.
+  The whole database file is encrypted (SQLCipher, AES-256). Everything works the same, backups stay encrypted, and
+  `kbos doctor` shows "encryption at rest: on". The command keeps a plain copy until you delete it, and checks every
+  table's row count before swapping. `kbos secure decrypt-db` reverses it. Encrypting single fields (memory text)
+  inside the file is planned for later.
 
 ## Modes (ADR 0003)
 | | personal | public |

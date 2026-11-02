@@ -27,7 +27,7 @@ FINISHED = ("done", "failed", "canceled")
 def store_for(svc) -> RemoteStore:
     st = getattr(svc, "_remote_store", None)
     if st is None:
-        st = svc._remote_store = RemoteStore(svc.db, svc.settings.data_dir, transport=getattr(svc, "telegram_transport", None))
+        st = svc._remote_store = RemoteStore(svc.db, svc.settings.data_dir, transport=getattr(svc, "telegram_transport", None), settings=svc.settings)
     return st
 
 
@@ -83,7 +83,7 @@ def runs_to_archive(svc) -> list[str]:
 
 
 def archive_runs(svc, run_ids: list[str] | None = None) -> list[dict]:
-    if not enabled():
+    if not enabled(svc.settings):
         return []
     todo = runs_to_archive(svc) if run_ids is None else run_ids
     if not todo:
@@ -117,11 +117,8 @@ def _snapshot(svc, out: Path) -> None:
     """A consistent copy via SQLite's backup API, gzip-compressed (a text-heavy database shrinks several times)."""
     import gzip
     raw = out.with_name(out.name.removesuffix(".gz") + ".part")
-    dst = sqlite3.connect(raw)
-    try:
-        svc.db.conn.backup(dst)
-    finally:
-        dst.close()
+    from ..storage.db import backup_file
+    backup_file(svc.db.conn, raw)              # an encrypted database's snapshot stays encrypted (M62)
     part = out.with_name(out.name + ".part")
     with raw.open("rb") as src, gzip.open(part, "wb", compresslevel=6) as gz:
         shutil.copyfileobj(src, gz, 4 << 20)
@@ -135,7 +132,7 @@ def backup_db(svc, only_if_due: bool = False) -> dict | None:
     runs beside imports, embedding and sleep instead of holding them up for hours, and a restart carries on from the
     last chunk sent. only_if_due (the scheduler): re-checked once the slot is ours, so a queued pass can't start a
     second backup the moment the first is recorded."""
-    if not enabled():
+    if not enabled(svc.settings):
         return None
     st = store_for(svc)
     snap = pending_backup(svc)
@@ -253,7 +250,7 @@ def runs_to_evict(svc, days: int = EVICT_AFTER_DAYS) -> list[tuple[str, dict]]:
 
 def evict_runs(svc, days: int = EVICT_AFTER_DAYS) -> list[str]:
     """Remove local folders of archived runs finished more than `days` ago. They come back on open."""
-    if not enabled():
+    if not enabled(svc.settings):
         return []
     todo = runs_to_evict(svc, days)
     if not todo:
@@ -306,7 +303,7 @@ def restore_file(svc, file_id: str, out: Path | None = None) -> Path:
 # ---------------------------------------------------------------- one pass (scheduler + `kbos store sync`)
 def sync_pass(svc, backup: bool | None = None) -> dict:
     """Archive → (nightly) backup → evict. Each step only opens a Job when it has work."""
-    if not enabled():
+    if not enabled(svc.settings):
         return {"enabled": False}
     out = {"archived": [r["ref"] for r in archive_runs(svc)]}
     if backup if backup is not None else backup_due(svc):

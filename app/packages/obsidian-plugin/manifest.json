@@ -3,7 +3,7 @@
   "name": "KBOS",
   "version": "0.1.0",
   "minAppVersion": "1.4.0",
-  "description": "Ask your self-hosted KBOS second brain from Obsidian, send notes to it, and save memories.",
+  "description": "Ask KBOS, your self-hosted trusted memory, from Obsidian, send notes to it, and save memories.",
   "author": "KBOS",
   "isDesktopOnly": false
 }

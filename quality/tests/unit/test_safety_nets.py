@@ -209,12 +209,12 @@ def test_review_fails_closed_when_the_reviewer_cannot_run(services, tmp_path, mo
     r = R.review(services)
     assert r["files"] == ["app.py"] and r["blocks"] and "couldn't run" in r["blocks"][0]
 
-    async def says(svc, diff):
+    async def says(svc, diff, *_):
         return core.parse(GOOD.replace('"warning"', '"critical"'))
     monkeypatch.setattr(R, "ask", says)
     assert "critical" in R.review(services)["blocks"][0]
 
-    async def fine(svc, diff):
+    async def fine(svc, diff, *_):
         return core.parse(GOOD)
     monkeypatch.setattr(R, "ask", fine)
     assert R.review(services)["blocks"] == []
@@ -230,7 +230,7 @@ def test_a_sensitive_push_needs_a_sign_off_for_that_commit(services, tmp_path, m
     g("add", ".")
     g("commit", "-qm", "cap")
 
-    async def fine(svc, diff):
+    async def fine(svc, diff, *_):
         return core.parse(GOOD)
     monkeypatch.setattr(R, "ask", fine)
     r = R.review(services, push=True)

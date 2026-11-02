@@ -10,10 +10,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from ..storage import now
+from ..storage.db import DBOperationalError
 
 
 def _norm(question: str) -> str:
@@ -26,12 +26,12 @@ def state_version(conn) -> str:
     mem = conn.execute("SELECT COUNT(*), MAX(updated_at) FROM memories").fetchone()
     try:
         rel = conn.execute("SELECT MAX(version) FROM releases WHERE active=1").fetchone()[0]
-    except sqlite3.OperationalError:
+    except DBOperationalError:
         rel = None
     try:                          # the chat follows your lessons (M29): a new, edited or retired one changes the answer
         les = conn.execute("SELECT COUNT(*), MAX(COALESCE(reviewed_at, created_at)) FROM lessons WHERE status='active' "
                            "AND kind='lesson' AND scope IN ('all','role:chat')").fetchone()
-    except sqlite3.OperationalError:
+    except DBOperationalError:
         les = (None, None)
     return f"{docs[0]}|{docs[1]}|{mem[0]}|{mem[1]}|{rel}|{les[0]}|{les[1]}"
 
@@ -46,7 +46,7 @@ def get(conn, k: str) -> dict | None:
     try:
         r = conn.execute("SELECT answer, citations, provider, model, created_at FROM answer_cache WHERE key=? AND expires_at > ?",
                          (k, now())).fetchone()
-    except sqlite3.OperationalError:          # database before migration 0016
+    except DBOperationalError:          # database before migration 0016
         return None
     if not r:
         return None
@@ -60,7 +60,7 @@ def put(conn, k: str, question: str, answer: str, citations: list[dict], provide
         conn.execute("DELETE FROM answer_cache WHERE expires_at <= ?", (now(),))
         conn.execute("INSERT OR REPLACE INTO answer_cache (key, question, answer, citations, provider, model, hits, created_at, expires_at) "
                      "VALUES (?,?,?,?,?,?,0,?,?)", (k, question[:2000], answer, json.dumps(citations, default=str), provider, model, now(), exp))
-    except sqlite3.OperationalError:
+    except DBOperationalError:
         pass
 
 
@@ -68,7 +68,7 @@ def purge(conn) -> int:
     """Drop expired entries (kbos maintenance)."""
     try:
         return conn.execute("DELETE FROM answer_cache WHERE expires_at <= ?", (now(),)).rowcount
-    except sqlite3.OperationalError:
+    except DBOperationalError:
         return 0
 
 

@@ -56,6 +56,16 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
     if notes == "always" and not s.public:      # "Search my notes" after a plain answer: that intent call was wrong (M52)
         from ..lab.judgments import mark
         mark(svc.db.conn, task="intent", text=question, right=False, correct_label="mine")
+    if not s.public and notes != "never":       # an answer you signed off wins over a new one (M57), while its sources hold
+        from . import approved
+        official, stale = approved.match(svc.db.conn, question)
+        if official:
+            async for ev in _from_approved(svc, question, official, conversation_id, channel, persist):
+                yield ev
+            return
+        if stale:
+            yield {"type": "status", "message": "You approved an answer to this, but a document it cites has changed since: "
+                                                 "answering fresh (re-check it with `kbos answers list`)"}
     if mode in ("chat", "learn"):
         async for ev in _plain(svc, llm, question, history, mode, mode_why, CHAT_SYSTEM if mode == "chat" else LEARN_SYSTEM,
                                conversation_id=conversation_id, channel=channel, persist=persist, explicit=explicit,
@@ -74,12 +84,12 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
                 yield ev
             return
 
-    memory_text, memory_ids, matched_ids, memory_abstained, memory_excluded = "", [], [], None, []
+    memory_text, memory_ids, matched_ids, memory_abstained, memory_excluded, disputed = "", [], [], None, [], []
     if not s.public:
         yield {"type": "status", "message": "Recalling what I know about you"}
         packet = svc.memory.recall(question, profile="answer")
         memory_text, memory_ids, matched_ids = packet.text, packet.ids, packet.matched_ids
-        memory_abstained, memory_excluded = packet.abstain_reason or None, packet.excluded
+        memory_abstained, memory_excluded, disputed = packet.abstain_reason or None, packet.excluded, packet.disputed
         if packet.history:
             yield {"type": "status", "message": "You asked about the past: replaced memories are included, marked OLD"}
 
@@ -97,6 +107,15 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
     else:
         yield {"type": "status", "message": "Searching your notes"}
         evidence = svc.knowledge.evidence(question)
+        try:                                     # a guided troubleshooting playbook fits this question (M58)
+            from ..troubleshoot import match as _playbook_for, next_check as _first
+            if (pb := _playbook_for(s, question)) and not pb.problems and (first := _first(pb, {})):
+                yield {"type": "status", "message": f"There's a troubleshooting guide for this: kbos troubleshoot {pb.id} "
+                                                    f"(first check: {pb.questions[first]['text']})"}
+        except Exception:  # noqa: BLE001 - a broken playbook never stops an answer
+            pass
+        if evidence.empty_library:
+            yield {"type": "status", "message": "No documents are imported yet: add a folder (kbos ingest <folder>, or Import)"}
         if evidence.named:
             yield {"type": "status", "message": f"You named a document — reading the opening of: {'; '.join(t[:70] for t in evidence.named)}"}
         n_ref = sum(1 for i in evidence.items if i.collection == "reference")
@@ -234,6 +253,8 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
         answer = masker.unmask(answer)
     flags = policy_flags(s, answer)
     citations = evidence.cited(answer)
+    from .answer_checks import check as check_answer
+    checks = check_answer(answer, evidence.items, question)   # deterministic: where the answer goes past its sources
     usage = {"provider": llm.name, "model": completion.model if completion else llm.cfg.model,
              "tokens_in": completion.tokens_in if completion else 0, "tokens_out": completion.tokens_out if completion else 0,
              "latency_ms": completion.latency_ms if completion else 0, "cost_usd": completion.cost_usd if completion else 0.0,
@@ -249,16 +270,20 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
     context["policy_flags"] = flags
     context["prompt_file"] = prompt_file
 
+    from .provenance import build as _provenance        # how this answer was made: used, and left out with why (M60)
+    made = _provenance(svc.db.conn, question, memory_ids, memory_excluded, disputed, evidence, citations,
+                       judged.get("left_out")) if not s.public else None
     decisions: list[dict] = []
     answer_id = None
     if persist:
-        trace = {"question": question[:2000], "memory_ids": memory_ids, "matched_ids": matched_ids,
+        trace = {"question": question[:2000], "memory_ids": memory_ids, "matched_ids": matched_ids, "provenance": made,
                  "evidence_ids": [i.id for i in evidence.items], "cited_ids": [c["id"] for c in citations],
                  "evidence_titles": {i.id: i.title for i in evidence.items}, "memory_abstained": memory_abstained,
                  "lesson_ids": lesson_ids, "excluded": memory_excluded + [{**x, "lesson": True} for x in lessons_skipped],
-                 "missing": evidence.missing,
+                 "missing": evidence.missing, "weak_reason": evidence.weak_reason, "checks": checks,
                  "provider": usage["provider"], "model": usage["model"]}
         conversation_id, user_msg_id, answer_id = _archive(svc, conversation_id, question, answer, citations, usage, channel, trace)
+        _summarize_later(svc, conversation_id)
         if notes == "auto":
             from ..lab.judgments import record
             record(svc.db.conn, "intent", question, "mine", mode_source, ref=answer_id)
@@ -278,10 +303,10 @@ async def answer_stream(svc, question: str, *, conversation_id: str | None = Non
 
     yield {"type": "done", "answer": answer, "citations": citations, "usage": usage, "conversation_id": conversation_id,
            "answer_id": answer_id, "memory_abstained": memory_abstained, "excluded": memory_excluded + lessons_skipped,
-           "missing": evidence.missing,
+           "missing": evidence.missing, "checks": checks,
            "memory": decisions, "used_web": evidence.used_web, "abstained": not citations, "context": context,
            "suggest": "research" if route and route[0] == "deep_research" else None, "cached": False, "policy_flags": flags,
-           "mode": "mine", "mode_why": mode_why}
+           "mode": "mine", "mode_why": mode_why, "provenance": made}
 
 
 async def _plain(svc, llm, question: str, history: list[dict], mode: str, why: str, system_rules: str, *,
@@ -332,6 +357,7 @@ async def _plain(svc, llm, question: str, history: list[dict], mode: str, why: s
     if persist:
         trace = {"question": question[:2000], "mode": mode, "provider": usage["provider"], "model": usage["model"]}
         conversation_id, _user_msg_id, answer_id = _archive(svc, conversation_id, question, answer, [], usage, channel, trace)
+        _summarize_later(svc, conversation_id)
         from ..lab.judgments import record
         record(svc.db.conn, "intent", question, mode, source, ref=answer_id)
         activity(svc.db.conn, "usage", f"Answered with {usage['provider']}: {usage['tokens_in']} in / {usage['tokens_out']} out",
@@ -340,7 +366,39 @@ async def _plain(svc, llm, question: str, history: list[dict], mode: str, why: s
     yield {"type": "done", "answer": answer, "citations": [], "usage": usage, "conversation_id": conversation_id,
            "answer_id": answer_id, "memory_abstained": None, "excluded": [], "missing": [], "memory": [], "used_web": False,
            "abstained": False, "context": {"mode": mode}, "suggest": None, "cached": False, "policy_flags": [],
-           "mode": mode, "mode_why": why}
+           "mode": mode, "mode_why": why,
+           "provenance": _simple("small talk: your memory and documents were not used" if mode == "chat"
+                                 else "general knowledge: your memory and documents were not used")}
+
+
+def _simple(note: str) -> dict:
+    from .provenance import simple
+    return simple(note)
+
+
+async def _from_approved(svc, question: str, item: dict, conversation_id, channel: str, persist: bool):
+    """Give the answer you approved, labelled as yours, with its sources. Nothing is sent to a model."""
+    import asyncio
+    when = (item.get("approved_at") or "")[:10]
+    yield {"type": "status", "message": f"Approved answer (you signed it off on {when})"}
+    yield {"type": "sources", "items": item["citations"]}
+    text = f"{item['answer']}\n\n_Approved by {item.get('approved_by') or 'you'} on {when}._"
+    yield {"type": "delta", "text": text}
+    usage = {"provider": "approved", "model": "", "tokens_in": 0, "tokens_out": 0, "latency_ms": 0, "cost_usd": 0.0}
+    answer_id, decisions = None, []
+    if persist:
+        conversation_id, user_msg_id, answer_id = _archive(svc, conversation_id, question, text, item["citations"], usage, channel,
+                                                           {"question": question[:2000], "approved_answer": item["id"],
+                                                            "memory_ids": [], "matched_ids": [],
+                                                            "cited_ids": [c.get("id") for c in item["citations"]]})
+        decisions = [d.as_dict() for d in await asyncio.to_thread(svc.memory.observe, question, ("message", user_msg_id))]
+        activity(svc.db.conn, "usage", "Answered from an approved answer", {"role": "writer", "persona": "chat", "channel": channel,
+                                                                            **usage, "approved_answer": item["id"]})
+    yield {"type": "done", "answer": text, "citations": item["citations"], "usage": usage, "conversation_id": conversation_id,
+           "answer_id": answer_id, "memory": decisions, "used_web": False, "abstained": False,
+           "context": {"approved_answer": item["id"]}, "suggest": None, "cached": False, "approved": True, "policy_flags": [],
+           "provenance": _simple(f"your approved answer {item['id']} (approved {when}), given as you signed it off; its sources "
+                                 "are unchanged since")}
 
 
 async def _from_cache(svc, question: str, hit: dict, conversation_id, channel: str):
@@ -360,7 +418,8 @@ async def _from_cache(svc, question: str, hit: dict, conversation_id, channel: s
                                                                "cached": True, "request_id": current_request_id()})
     yield {"type": "done", "answer": hit["answer"], "citations": hit["citations"], "usage": usage, "conversation_id": conversation_id,
            "answer_id": answer_id, "memory": decisions, "used_web": False, "abstained": not hit["citations"], "context": {"cached": True},
-           "suggest": None, "cached": True, "policy_flags": []}
+           "suggest": None, "cached": True, "policy_flags": [],
+           "provenance": _simple("the cache: the same question was answered before and nothing has changed since")}
 
 
 async def _judge_filter(judge, question: str, packet: EvidencePacket, judged: dict):
@@ -373,6 +432,7 @@ async def _judge_filter(judge, question: str, packet: EvidencePacket, judged: di
         return
     judged["saved_tokens"] += stats.saved_tokens
     judged["dropped"] += stats.sent - stats.kept
+    judged.setdefault("left_out", []).extend(stats.dropped)
     msg = f"Judge kept {stats.kept} of {stats.sent} passages"
     if stats.sent - stats.kept:
         msg += f" (dropped {stats.dropped_irrelevant} irrelevant, {stats.dropped_injection} injection · ~{stats.saved_tokens} tokens saved)"
@@ -434,10 +494,33 @@ def context_ledger(system: str, memory_text: str, evidence, history: list[dict],
     }
 
 
-def _history(svc, conversation_id: str, max_messages: int = 6) -> list[dict]:
+HISTORY_MESSAGES = 6
+
+
+def _history(svc, conversation_id: str, max_messages: int = HISTORY_MESSAGES) -> list[dict]:
+    """The last messages, with a summary of everything before them in front (M59, knowledge/summary.py)."""
+    from .summary import with_summary
     rs = svc.db.conn.execute("SELECT role, content FROM messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT ?",
                              (conversation_id, max_messages)).fetchall()
-    return [{"role": r["role"], "content": r["content"]} for r in reversed(rs)]
+    return with_summary(svc.db.conn, conversation_id, [{"role": r["role"], "content": r["content"]} for r in reversed(rs)])
+
+
+def _summarize_later(svc, conversation_id: str) -> None:
+    """After the answer: fold turns that just left the window into the summary, in the background (never delays)."""
+    import asyncio
+    try:
+        n = svc.db.conn.execute("SELECT COUNT(*) FROM messages WHERE conversation_id=?", (conversation_id,)).fetchone()[0]
+        if n <= HISTORY_MESSAGES:
+            return
+        from .summary import refresh
+        task = asyncio.get_running_loop().create_task(refresh(svc, conversation_id, HISTORY_MESSAGES))
+        _BACKGROUND.add(task)
+        task.add_done_callback(_BACKGROUND.discard)
+    except Exception:  # noqa: BLE001 - a summary is a nicety: never break an answer for it
+        pass
+
+
+_BACKGROUND: set = set()     # keeps background summary tasks alive until they finish
 
 
 def _archive(svc, conversation_id, question, answer, citations, usage, channel, trace: dict | None = None) -> tuple[str, str, str]:

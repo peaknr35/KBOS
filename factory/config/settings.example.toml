@@ -18,6 +18,7 @@ heavy_per_min = 20           # chat / research / ask / grade / import per caller
 #   hybrid = your question + the passages and memories it needs go to your chosen model and to the judge (TypeSafe)
 #   cloud  = as hybrid, and cloud models may be the default for background work too
 level = "hybrid"             # local | hybrid | cloud
+local_allow = []             # under "local", connections that may still send (they're listed in the notice): telegram, whatsapp, google, calendar
 mask_pii = "off"             # cloud (or all: local models too) = emails, phones, IBANs, card and ID numbers become placeholders before a cloud model
                              # (restored in the answer you see); recommended when KBOS works with other people's data
 # Route by kind of data (docs/concepts/safety-nets.md): client data only ever reaches a local model.
@@ -42,6 +43,9 @@ router = "auto"              # auto | off
 # Fallback: a provider out of quota, missing a model, down or refusing its key hands the work to the next one
 # (runs and chat; never when you picked the provider yourself). "auto" = default first, then every other configured one.
 fallback = "auto"            # or a list, e.g. ["anthropic", "openai", "ollama"]
+# Context windows in tokens: past half a window, workers get a context pack (needles verbatim + gist + file index)
+# instead of every source pasted whole (M67). Keyed "provider/model" or "provider"; unknown = 32k.
+# context_windows = { "anthropic" = 200000, "ollama" = 32000 }
 
 # Model ids change often — check each vendor's model list and edit here. No code change needed.
 [providers.anthropic]
@@ -130,7 +134,14 @@ timeout_seconds = 900
 max_budget_usd = 0.0             # 0 = no per-task cap
 
 [memory]
-auto_accept = true                # KBOS saves what its policy judges worth keeping; false = you approve each one
+trust_level = "review"            # how much memory decides on its own (kbos memory ladder): gated = everything it picks
+                                  # up waits for you; review = what YOU say is kept (your "it changed" applies), anything
+                                  # from another AI tool, a document or an agent waits; auto = kept or flagged on its own
+                                  # from anyone. "remember …" is always kept.
+                                  # KBOS suggests moving up from your review record; only you change it.
+observe = true                    # false = pause picking memories up from chat altogether; "remember …" still works
+recency_decay = false             # true = recall weighs freshness by kind (threads fade in weeks, facts in a year) and past help
+confirm_after_days = 180          # facts you haven't confirmed this long are asked about ("Still true?"), never dropped; 0 = off
 recall_budget_tokens = 600
 recall_min_coverage = 0.34       # a keyword match must share a third of the request's key terms; none do → memory abstains
 
@@ -230,6 +241,14 @@ hard_daily_usd = 0           # past this, chat stops paying too: it answers with
 provider = "ollama"
 model = ""                   # "" = the provider's default model
 max_diff_chars = 60000       # bigger diffs block: split them
+
+[phone]
+# What KBOS may take from your iPhone, through Apple Shortcuts over your tailnet (docs/connect/iphone.md):
+#   off     = nothing
+#   capture = what you send: the Share sheet and "Hey Siri, save to KBOS" (notes, ideas, links, "remember that…")
+#   sync    = + one Notes folder, one Reminders list and the next 7 days of your calendar, read-only
+#   act     = + KBOS suggests reminders for promises coming due; your phone asks before adding each one
+access = "capture"
 
 [computer]
 # What KBOS may do on this computer (kbos computer access read|commands|full; kbos doctor shows it):
@@ -366,6 +385,23 @@ act = "local"                  # local = free local work (meeting prep) runs by 
 route = "urgent_out"           # urgent_out = urgent ones also go to Telegram + browser · everywhere · per_kind
 # channels = { promise = ["home", "telegram"], pattern = ["home"] }   # used when route = "per_kind"
 expire_days = 7                # an unanswered nudge goes quiet after this
+
+[observer]
+# The session observer (docs/concepts/observer.md, M67): watches a Claude Code session for a new subject (drift) or a
+# loop (stall) and prepares one short offer. Log-only until `kbos observer speak` (50 labelled offers, 70% useful).
+# Needs `kbos connect claude-code --hook` and `kbos up` running. A KILL file in data/observer/ stops it.
+on = false
+drift = 0.55                   # cosine to the session topic below this = a new subject
+stall = 0.90                   # the last stall_turns prompts this alike = going in circles
+stall_turns = 3
+floor = 0.45                   # offers below this confidence are never shown
+max_offers = 5                 # per session
+min_gap = 4                    # turns between shown offers
+
+# [routes]
+# Which model owns a task shape (a team seat's `shape:`), M67. A seat's own model still wins; a route beats [roles.*].
+# heavy-code = "anthropic/claude-sonnet-5-5"
+# migration-adapter = "ollama/qwen2.5:3b"
 
 [voice]
 # Talk to KBOS (docs/concepts/voice.md): the dashboard mic, Telegram voice notes, and `kbos listen` (a wake word).

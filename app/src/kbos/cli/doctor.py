@@ -8,15 +8,18 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 
 from ..config import load_settings, secret
-from ..paths import CONFIG_DIR, ENV_FILE, ROOT, WEB_DIST, settings_file
+from ..paths import ENV_FILE, ROOT, USER_CONFIG_DIR, WEB_DIST, settings_file
 
 OK, WARN, FAIL = "ok", "warn", "fail"
 MARK = {OK: "✓", WARN: "!", FAIL: "✗"}
@@ -36,6 +39,15 @@ class Report:
         return any(r[0] == FAIL for r in self.rows)
 
 
+def _read_db(s):
+    """A read-only connection. Doctor reports the database as it is: it never migrates it (opening `Database` would)."""
+    from ..storage.db import open_file
+    con = open_file(s.db_path)
+    if isinstance(con, sqlite3.Connection):
+        con.row_factory = sqlite3.Row
+    return con
+
+
 def _python(r: Report) -> None:
     v = sys.version_info
     if v < (3, 11):
@@ -50,9 +62,9 @@ def _files(r: Report):
     path = settings_file()
     if not path.exists():
         r.add(WARN, "settings", "no settings.toml yet (using the example)", "kbos install")
-    elif path.parent != CONFIG_DIR:
+    elif path.parent != USER_CONFIG_DIR:
         r.add(WARN, "settings", f"found at the old location {path.relative_to(ROOT).as_posix()}",
-              f"move it to {(CONFIG_DIR / 'settings.toml').relative_to(ROOT).as_posix()}")
+              f"move it to {(USER_CONFIG_DIR / 'settings.toml').relative_to(ROOT).as_posix()}")
     else:
         r.add(OK, "settings", path.relative_to(ROOT).as_posix())
     if not ENV_FILE.exists():
@@ -78,16 +90,9 @@ def _providers(r: Report, s) -> None:
 
 
 def _privacy(r: Report, s) -> None:
-    """What leaves this machine, in one line (docs/security.md has the table)."""
-    from ..judge import Judge
-    out = []
-    if s.privacy.level != "local" and any(not (p.local or p.kind == "stub") and p.api_key_env and secret(p.api_key_env)
-                                         for p in s.providers.values()):
-        out.append("questions + matching passages to your cloud model")
-    if Judge(s).available:
-        out.append("passages to TypeSafe (judge)")
-    if s.web_allowed and s.web_search.backend in ("tavily", "brave"):
-        out.append(f"search words to {s.web_search.backend}")
+    """What leaves this machine, in one line (docs/security.md has the table; privacy.leaves_machine, M60)."""
+    from ..privacy import leaves_machine
+    out = leaves_machine(s)
     r.add(OK, "privacy", f"level {s.privacy.level}: " + ("; ".join(out) if out else "nothing leaves this machine"),
           "")
 
@@ -97,17 +102,29 @@ def _database(r: Report, s) -> None:
     if not db.exists():
         r.add(WARN, "database", f"not created yet ({db})", "kbos install")
         return
-    import sqlite3
+    from ..storage.db import DB_KEY_ENV, is_encrypted, open_file
+    locked = is_encrypted(db)
     try:
-        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=5)
+        con = open_file(db)
         counts = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("documents", "memories")}
         con.close()
         mb = db.stat().st_size / 1e6
         r.add(OK, "database", f"{counts['documents']:,} documents, {counts['memories']:,} memories, {mb:,.0f} MB")
+        r.add(OK, "encryption at rest", "on: the database file is encrypted (SQLCipher)" if locked else
+              f"off: the database file is plain SQLite (use disk encryption, or pip install kbos[secure] + {DB_KEY_ENV} "
+              "+ kbos secure encrypt-db)")
     except Exception as e:  # noqa: BLE001
         r.add(FAIL, "database", f"can't read it: {e}", "close other KBOS processes, then kbos up --restart")
     free = shutil.disk_usage(db.parent).free / 1e9
     r.add(OK if free > 2 else WARN, "disk", f"{free:,.0f} GB free next to data/", "free some disk space")
+
+
+def _extras(r: Report) -> None:
+    """Optional parts (M62): the install stays light; each one says how to add it."""
+    import importlib.util
+    has = importlib.util.find_spec("tree_sitter_language_pack") is not None
+    r.add(OK, "code graphs", "exact for 20+ languages (tree-sitter)" if has else
+          "Python exact, other languages by a lighter parser (pip install kbos[code] for exact graphs)")
 
 
 def _server(r: Report, s) -> None:
@@ -115,25 +132,103 @@ def _server(r: Report, s) -> None:
           "built" if (WEB_DIST / "index.html").exists() else "not built",
           "install Node.js, then: cd app/web && npm install && npm run build (kbos up does this for you)")
     url = f"http://127.0.0.1:{s.server.port}/healthz"
+    running = ""
     try:
-        ok = httpx.get(url, timeout=2).status_code == 200
-    except httpx.HTTPError:
+        resp = httpx.get(url, timeout=2)
+        ok = resp.status_code == 200
+        running = str(resp.json().get("version") or "") if ok else ""
+    except (httpx.HTTPError, ValueError):
         ok = False
     r.add(OK if ok else WARN, "server", f"running at http://127.0.0.1:{s.server.port}" if ok else "not running",
           "START.bat / ./start.sh / kbos up")
+    from .. import __version__
+    if ok and running and running != __version__:
+        r.add(WARN, "server version", f"the running server is {running}, the installed code is {__version__}",
+              "kbos up --restart  (the old server keeps running old code until it restarts)")
+    _queue(r, s, ok)
     from ..api.auth import exposed_names
     from ..config import secret
     names = exposed_names(s)
     if names:
         has = bool(secret(s.server.api_token_env))
         r.add(OK if has else FAIL, "exposure", f"reachable as {', '.join(names)} ({'token set' if has else 'NO TOKEN'})",
-              f"set {s.server.api_token_env} in .env: without it anyone with that address reads your second brain")
+              f"set {s.server.api_token_env} in .env: without it anyone with that address reads your memory and notes")
     from ..jobs import busy
 
     class _Svc:  # busy() only needs settings
         settings = s
     if busy(_Svc):
         r.add(OK, "background job", "one is running (see the Jobs screen); imports wait their turn")
+
+
+def _schema(r: Report, s) -> None:
+    """Migrations shipped vs applied, a database newer than the code, a migration that keeps failing, and SQLite's own
+    integrity check. Read-only: pending migrations are reported, never applied here."""
+    if not s.db_path.exists():
+        return
+    from importlib import resources
+    shipped = {f.name for f in resources.files("kbos.storage.migrations").iterdir() if f.name.endswith(".sql")}
+    con = _read_db(s)
+    try:
+        has = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'").fetchone()
+        done = {x[0] for x in con.execute("SELECT name FROM schema_migrations")} if has else set()
+        failing = []
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='migration_failures'").fetchone():
+            failing = [tuple(x) for x in con.execute(
+                "SELECT name, attempts, error FROM migration_failures WHERE name NOT IN (SELECT name FROM schema_migrations)")]
+        check = con.execute("PRAGMA quick_check").fetchone()[0]
+    finally:
+        con.close()
+    pending, ahead = sorted(shipped - done), sorted(done - shipped)
+    if ahead:
+        r.add(WARN, "schema", f"the database is newer than this code ({len(ahead)} migration(s) it doesn't ship, e.g. {ahead[-1]})",
+              "update KBOS to the version that made this database (kbos update), or restore the copy from before the update")
+    elif pending:
+        r.add(WARN, "schema", f"{len(pending)} migration(s) not applied yet ({pending[0]}…)",
+              "kbos up --restart  (KBOS copies the database first, then applies them)")
+    else:
+        r.add(OK, "schema", f"up to date ({len(done)} migrations)")
+    for name, attempts, err in failing:
+        r.add(FAIL, "migration", f"{name} failed {attempts} time(s): {str(err)[:120]}",
+              "read the error, fix its cause (disk full, file locked, a hand-edited table), then kbos up --restart")
+    r.add(OK if check == "ok" else FAIL, "integrity", "SQLite quick check passed" if check == "ok" else f"SQLite reports: {check[:120]}",
+          "stop KBOS, restore the newest copy from data/backups (kbos store restore), then kbos up")
+
+
+def _set_aside(r: Report, s) -> None:
+    """Files the importer set aside because reading them hung or crashed (knowledge.QUARANTINE_NAME)."""
+    from ..knowledge import QUARANTINE_NAME
+    try:
+        held = json.loads((Path(s.data_dir) / QUARANTINE_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if held:
+        first = next(iter(held))
+        r.add(WARN, "imports set aside", f"{len(held)} file(s) hung or crashed the reader, e.g. {Path(first).name}: "
+              f"{held[first].get('reason', '')}", f"open or re-save the file (it's retried once it changes), or move it out "
+              f"of the synced folder; the list is in data/{QUARANTINE_NAME}")
+
+
+def _queue(r: Report, s, server_up: bool) -> None:
+    """Work that will never start: research tasks queued while nothing runs a worker, and running tasks whose worker
+    stopped sending heartbeats."""
+    if not s.db_path.exists():
+        return
+    try:
+        con = _read_db(s)
+        cutoff = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 600))
+        stuck = con.execute("SELECT COUNT(*) FROM tasks WHERE status='queued' AND updated_at < ?", (cutoff,)).fetchone()[0]
+        lost = con.execute("SELECT COUNT(*) FROM tasks WHERE status='running' AND lease_expires_at < ?",
+                           (time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),)).fetchone()[0]
+        con.close()
+    except Exception:  # noqa: BLE001 - no database yet, or the database check reports it
+        return
+    if stuck and not server_up:
+        r.add(WARN, "queued work", f"{stuck} research task(s) waiting with no worker running",
+              "kbos up  (or kbos worker): dispatched runs only start while a worker runs")
+    if lost:
+        r.add(WARN, "running work", f"{lost} task(s) whose worker stopped (lease expired)",
+              "kbos up --restart: a worker picks them up again from their last checkpoint")
 
 
 def _embeddings(r: Report, s) -> None:
@@ -159,11 +254,10 @@ def _embeddings(r: Report, s) -> None:
     r.add(OK if ok else FAIL, "semantic search", f"{emb}: {detail}", fix)
     try:
         from ..providers.embeddings import vector_guard
-        from ..storage import Database
-        db = Database(s.db_path)
-        top = db.conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]    # not max(rowid): re-imports leave gaps
-        g = vector_guard(db.conn, emb, max(0, top - db.conn.execute("SELECT COUNT(*) FROM embeddings WHERE model=?", (emb,)).fetchone()[0]))
-        db.close()
+        con = _read_db(s)
+        top = con.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]    # not max(rowid): re-imports leave gaps
+        g = vector_guard(con, emb, max(0, top - con.execute("SELECT COUNT(*) FROM embeddings WHERE model=?", (emb,)).fetchone()[0]))
+        con.close()
     except Exception:  # noqa: BLE001 - the database check reports a broken database
         return
     r.add(WARN if g["too_big"] else OK, "vector memory", f"all {g['vectors']:,} passages ≈ {g['matrix_gb']} GB of {g['ram_gb']} GB RAM",
@@ -201,12 +295,11 @@ def _nightly(r: Report, s) -> None:
 def _prompts(r: Report, s) -> None:
     """The Friday-tweak guard: prompts, personas, rubrics or the assistant profile changed since the last passing eval."""
     from ..evals.runner import last_passing, prompt_fingerprint
-    from ..services import Services
     try:
-        svc = Services(s)
-        last = last_passing(svc)
+        con = _read_db(s)
+        last = last_passing(SimpleNamespace(db=SimpleNamespace(conn=con)))   # it only reads eval_runs
         now_fp = prompt_fingerprint(s)
-        svc.db.close()
+        con.close()
     except Exception:  # noqa: BLE001 - the database check above reports a broken database
         return
     if last is None:
@@ -266,12 +359,11 @@ def _tokens(r: Report, s) -> None:
 
 def _learning(r: Report, s) -> None:
     """M29: how answers and runs turned out in the last 30 days, and which layer fails most (a hint, never an error)."""
-    from ..storage import Database
     try:
-        db = Database(s.db_path)
+        con = _read_db(s)
         from ..memory.episodic.episodes import stats
-        st = stats(db.conn, days=30)
-        db.close()
+        st = stats(con, days=30)
+        con.close()
     except Exception:  # noqa: BLE001 - the database check above reports a broken database
         return
     if not st["by_outcome"]:
@@ -315,13 +407,12 @@ def _claude_code(r: Report, s) -> None:
 
 def _budget(r: Report, s) -> None:
     from ..budget import spent
-    from ..storage import Database
     try:
-        db = Database(s.db_path)
-        sp = spent(db.conn)
+        con = _read_db(s)
+        sp = spent(con)
         from ..knowledge.cache import stats
-        cs = stats(db.conn, hours=24)
-        db.close()
+        cs = stats(con, hours=24)
+        con.close()
     except Exception:  # noqa: BLE001 - the database check above reports a broken database
         return
     b = s.budget
@@ -341,10 +432,12 @@ def _budget(r: Report, s) -> None:
 def _connections(r: Report, s) -> None:
     from ..connectors import status
     level = s.computer.access
-    r.add(OK if level in ("read", "commands", "full") else FAIL, "computer access",
-          {"read": "read (learns only)", "commands": "commands (safe ones run; the rest ask you)",
-           "full": "full (commands + desktop control; every action asks you)"}.get(level, level),
-          "kbos computer access read|commands|full")
+    r.add(OK if level == "read" else WARN if level in ("commands", "full") else FAIL, "computer access",
+          {"read": "read (learns only; grant more for one job: kbos grant)",
+           "commands": "commands, standing (safe ones run; the rest ask you)",
+           "full": "full, standing (commands + desktop control; every action asks you)"}.get(level, level),
+          'keep it at read and grant more for one written job, ending by itself: kbos computer access read, then '
+          'kbos grant computer commands --job "…" --for 1h')
     rows = status(s)
     broken = [x for x in rows if x["enabled"] and (x["error"] or not x["checked_at"])]
     if not rows:
@@ -370,10 +463,11 @@ def _proactive(r: Report, s) -> None:
         return
     said = "?"
     try:
-        import sqlite3
         from datetime import datetime, timezone
+
+        from ..storage.db import open_file
         midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
-        with sqlite3.connect(f"file:{s.db_path}?mode=ro", uri=True) as c:
+        with open_file(s.db_path) as c:
             said = c.execute("SELECT COUNT(*) FROM nudges WHERE kind != 'digest' AND shown_at >= ?",
                              (midnight.isoformat(timespec="seconds"),)).fetchone()[0]
     except Exception:  # noqa: BLE001 - no database yet, or before migration 0029
@@ -413,8 +507,8 @@ def _safety(r: Report, s) -> None:
           "fill factory/config/policies/model-licenses.csv from each model's license" if todo else "")
     logged = rules = 0
     try:
-        import sqlite3
-        with sqlite3.connect(f"file:{s.db_path}?mode=ro", uri=True) as c:
+        from ..storage.db import open_file
+        with open_file(s.db_path) as c:
             logged = c.execute("SELECT COUNT(*) FROM failures WHERE rule_id IS NULL").fetchone()[0]
             rules = c.execute("SELECT COUNT(*) FROM failure_rules").fetchone()[0]
     except Exception:  # noqa: BLE001 - no database yet, or before migration 0031
@@ -446,34 +540,56 @@ def _security(r: Report, s) -> None:
               f"{c.get('medium', 0)} medium, {c.get('low', 0)} low", f"read {last['folder']}/security.md and fix the highs")
 
 
+CHECK_SECONDS = 45   # one stuck check (a hung network call, a locked file) can't hold the whole report
+
+
+def _guarded(r: Report, name: str, fn, *args) -> None:
+    """Run one check; an exception or a hang becomes a row of its own instead of a traceback that ends the report."""
+    box: dict = {}
+
+    def go() -> None:
+        try:
+            fn(r, *args)
+        except Exception as e:  # noqa: BLE001 - doctor is what people run when something is broken
+            box["error"] = e
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(CHECK_SECONDS)
+    if t.is_alive():
+        r.add(WARN, name, f"didn't finish within {CHECK_SECONDS} s",
+              "run kbos doctor again; if it repeats, see docs/operations/troubleshooting.md")
+    elif "error" in box:
+        r.add(FAIL, name, f"the check itself failed: {str(box['error'])[:160] or type(box['error']).__name__}",
+              "see docs/operations/troubleshooting.md")
+
+
+def _load(r: Report):
+    """settings.toml that won't parse or validate is a FAIL row with the reason, not a traceback."""
+    try:
+        return _files(r)
+    except Exception as e:  # noqa: BLE001 - tomllib / pydantic errors carry the line and the field
+        r.add(FAIL, "settings", f"can't be read: {str(e)[:200]}",
+              "fix that line in settings.toml (or compare it with settings.example.toml)")
+        return None
+
+
 def run_doctor(skip_mcp: bool = False) -> int:
     print("KBOS doctor\n")
     r = Report()
-    _python(r)
-    s = _files(r)
-    _providers(r, s)
-    _privacy(r, s)
-    _database(r, s)
-    _server(r, s)
-    _embeddings(r, s)
-    if not skip_mcp:
-        _mcp(r)
-    _nightly(r, s)
-    _teams(r, s)
-    _pocket(r, s)
-    _notebooklm(r, s)
-    _claude_code(r, s)
-    _learning(r, s)
-    _tokens(r, s)
-    _budget(r, s)
-    _prompts(r, s)
-    _connections(r, s)
-    _security(r, s)
-    _leftovers(r, s)
-    _code_mode(r, s)
-    _proactive(r, s)
-    _voice(r, s)
-    _safety(r, s)
+    _guarded(r, "python", _python)
+    s = _load(r)
+    if s is not None:
+        checks = [("API keys", _providers), ("privacy", _privacy), ("database", _database), ("schema", _schema), ("imports set aside", _set_aside),
+                  ("code graphs", lambda rep, _s: _extras(rep)), ("server", _server), ("semantic search", _embeddings)]
+        if not skip_mcp:
+            checks.append(("MCP bridge", lambda rep, _s: _mcp(rep)))
+        checks += [("nightly sync", _nightly), ("version", _teams), ("phone", _pocket), ("notebooklm", _notebooklm),
+                   ("claude code sessions", _claude_code), ("learning", _learning), ("token counts", _tokens),
+                   ("daily budget", _budget), ("evals", _prompts), ("connectors", _connections), ("security", _security),
+                   ("disk: old backup copies", _leftovers), ("code mode", _code_mode), ("speaks up", _proactive),
+                   ("voice", _voice), ("safety nets", _safety)]
+        for name, fn in checks:
+            _guarded(r, name, fn, s)
     bad = sum(1 for x in r.rows if x[0] == FAIL)
     warn = sum(1 for x in r.rows if x[0] == WARN)
     print(f"\n{bad} problem(s), {warn} warning(s)." + ("" if bad or warn else " Everything looks healthy."))

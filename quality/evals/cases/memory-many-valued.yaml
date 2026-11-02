@@ -1,0 +1,11 @@
+id: memory-many-valued
+area: memory
+description: A fact that can hold many values (goals) keeps both instead of calling them a conflict (M56).
+input:
+  type: memory_script
+  steps:
+    - observe: "My goal is to run a marathon this year."
+    - observe: "My goal is to learn Spanish properly."
+  ask: what are my goals
+expect:
+  equals: { actions: "accept accept", active: 2 }

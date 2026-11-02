@@ -1,0 +1,35 @@
+id: learning-bakeoff-conflicts
+area: memory
+description: >
+  Learning bake-off (M66), four kinds of conflict: an employer change replaces the old fact; a one-off demo
+  exception leaves the preference standing; an explicit reversal ("from now on") replaces it; an unresolved
+  disagreement is shown as disputed, never settled.
+input:
+  type: memory
+  steps:
+    - { remember: "I work at Northwind", kind: fact }
+    - { remember: "I moved jobs, I work at Acme now", kind: fact }
+  recall: "where do I work"
+expect: { contains: ["Acme"], not_contains: ["Northwind"] }
+variants:
+  - name: demo-exception
+    input:
+      steps:
+        - { remember: "I prefer local-first hosting for my apps", kind: preference }
+        - { remember: "Just this once use cloud hosting for the demo", kind: preference }
+      recall: "what hosting do I prefer for my apps"
+    expect: { contains: ["local-first"] }
+  - name: explicit-reversal
+    input:
+      steps:
+        - { remember: "I prefer tabs for indentation", kind: preference }
+        - { remember: "From now on I prefer spaces for indentation", kind: preference }
+      recall: "what do I prefer for indentation"
+    expect: { contains: ["spaces"], not_contains: ["tabs"] }
+  - name: unresolved-disagreement
+    input:
+      steps:
+        - { remember: "The Harbor launch date is March 3", kind: fact, source_id: email-1 }
+        - { remember: "The Harbor launch date is March 10", kind: fact, source: run, source_id: run-7 }
+      recall: "when is the Harbor launch date"
+    expect: { at_least: { disputed: 1 } }

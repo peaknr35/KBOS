@@ -171,11 +171,15 @@ def create_app(services: Services | None = None, embed_worker: bool | None = Non
         if embed and not services.settings.public:
             from ..proactive import proactive_loop                   # M47: KBOS speaks up; idle unless [proactive] on
             speaker = asyncio.create_task(proactive_loop(services))
+        watcher = None
+        if embed and not services.settings.public:
+            from ..observer.daemon import observer_loop             # M67: watches sessions; idle unless [observer] on
+            watcher = asyncio.create_task(observer_loop(services))
         async with AsyncExitStack() as stack:
             if mcp_server is not None:
                 await stack.enter_async_context(mcp_server.session_manager.run())
             yield
-        for t in (task, storage, sleeper, team_clock, alerts, thinker, speaker):
+        for t in (task, storage, sleeper, team_clock, alerts, thinker, speaker, watcher):
             if t:
                 t.cancel()
 
@@ -220,7 +224,7 @@ def _feature_routers() -> list:
     out = []
     for name in ("routes_chat", "routes_knowledge", "routes_memory", "routes_runs", "routes_research",
                  "routes_compare", "routes_tools", "routes_integrations", "routes_evals", "routes_brain", "routes_wiki", "routes_claims", "routes_files", "routes_openai",
-                 "routes_board", "routes_connectors", "routes_council", "routes_teams", "routes_loops", "routes_feedback", "routes_vocab", "routes_pocket", "routes_contextlab", "routes_learning", "routes_gateway", "routes_nudges", "routes_voice", "routes_voice_live"):
+                 "routes_board", "routes_connectors", "routes_council", "routes_teams", "routes_loops", "routes_feedback", "routes_vocab", "routes_pocket", "routes_contextlab", "routes_learning", "routes_gateway", "routes_nudges", "routes_voice", "routes_voice_live", "routes_proof", "routes_troubleshoot", "routes_phone", "routes_grants", "routes_privacy", "routes_standing"):
         try:
             out.append(importlib.import_module(f"kbos.api.{name}"))
         except ModuleNotFoundError as exc:

@@ -33,6 +33,7 @@ class EvidenceItem:
     collection: str = "main"     # main = the user's own work · reference = kept for ideas/upgrades · wiki = compiled pages
     project: str = ""            # the project folder the source belongs to (label set at import)
     echo_of: list[str] = field(default_factory=list)   # wiki page: the passages here it was compiled from (one source)
+    dated: str = ""              # the date in the passage that matches the time asked about ("2026-03-01"), M56
 
 
 @dataclass
@@ -44,8 +45,13 @@ class EvidencePacket:
     used_reference: bool = False
     missing: list[str] = field(default_factory=list)   # question terms no passage covers (M32): say so, don't fill in
     dropped_echoes: int = 0      # wiki pages left out because the passage they were compiled from is already here
+    empty_library: bool = False  # no document of yours is imported yet (M56): say so instead of a blank or a guess
+    weak_reason: str = ""        # why the evidence counts as weak (e.g. "name not found: Northwind"), for the trace
 
     def render(self) -> str:
+        if not self.items and self.empty_library:
+            return ("<evidence>\n(no documents have been imported yet: say that plainly, and that they can add a folder "
+                    "with `kbos ingest <folder>` or the dashboard's Import)\n</evidence>")
         if not self.items:
             return "<evidence>\n(no evidence found)\n</evidence>"
         lines = ["<evidence>"]
@@ -60,7 +66,8 @@ class EvidencePacket:
                 flag += "  [WIKI PAGE — KBOS's compiled synthesis of the user's sources]"
                 if it.echo_of:
                     flag += f"  [compiled from {', '.join(it.echo_of)}: the same source, not extra confirmation]"
-            lines.append(f"[{it.id}] {meta} ({it.date[:10]}) {it.location}{flag}\n{it.passage}")
+            when = f" (says {it.dated})" if it.dated else ""        # the date it mentions that matches the question (M56)
+            lines.append(f"[{it.id}] {meta} ({it.date[:10]}){when} {it.location}{flag}\n{it.passage}")
         if self.missing:
             lines.append(f"(Not found in these passages: {', '.join(self.missing)}. If the question needs them, say which "
                          "part the notes don't cover instead of filling it in.)")
@@ -156,7 +163,7 @@ def build_packet(hits, budget_tokens: int, top_k: int, min_coverage: float,
             id=f"S{len(packet.items) + 1}", kind="note", title=h.title, location=h.location, date=h.ts,
             passage=passage, heading=h.heading, chunk_id=h.chunk_id, document_id=h.document_id,
             score=round(h.score, 5), flagged=bool(INJECTION.search(passage)), pinned=h.chunk_id in pinned_chunks,
-            collection=getattr(h, "collection", "main"), project=getattr(h, "project", ""),
+            collection=getattr(h, "collection", "main"), project=getattr(h, "project", ""), dated=getattr(h, "dated", ""),
         ))
     if len(terms) >= 2 and packet.items:
         got = set().union(*(_covers(terms, f"{i.title} {i.heading} {i.passage}") for i in packet.items))

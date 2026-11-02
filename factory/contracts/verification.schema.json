@@ -31,7 +31,9 @@
               "requirement",
               "logic",
               "causal",
-              "assumption"
+              "assumption",
+              "scope",
+              "missing_output"
             ]
           },
           "detail": {
@@ -53,6 +55,45 @@
     "hold": {
       "type": "string",
       "description": "publish-safety rubric: the gate that holds this for the owner (empty when cleared)"
+    },
+    "close": {
+      "type": "object",
+      "description": "honest close (M67): what was observed, what was inferred, and what is still unchecked",
+      "properties": {
+        "observed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inferred": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "residual": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "bin"
+            ],
+            "properties": {
+              "item": {
+                "type": "string"
+              },
+              "bin": {
+                "enum": [
+                  "verification",
+                  "irreducible"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

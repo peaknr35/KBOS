@@ -24,9 +24,13 @@ Validate requests (Pydantic), authenticate (`auth.py`), call services, stream ev
 | `routes_board.py` | `/api/board` cards, move, labels, assign, comments, share text, `context`, `from-insight`, people + board tokens (teammates see only their cards); auth `board_person` (owner token or a board-only person token) |
 | `routes_system.py` | `/healthz`, `/readyz`, `/metrics` (owner only, Prometheus text), `/api/config`, `POST /api/link` (a signed link for an iframe or download) |
 | `ratelimit.py` | token bucket per caller (`[server] rate_per_min`, `heavy_per_min` for model-backed routes); 429 + `Retry-After`; health checks exempt |
-| `routes_chat.py` | `POST /api/chat` (SSE), `/api/conversations` |
+| `routes_chat.py` | `POST /api/chat` (SSE), `/api/conversations`, `/api/messages/{id}` (where a source links), `/api/answers/{id}/provenance` (M60) |
 | `routes_knowledge.py` | `/api/knowledge` list, search, notes, upload, ingest-path, delete |
-| `routes_memory.py` | `/api/memory` CRUD, recall, today, approve/correct/resolve |
+| `routes_grants.py` | `/api/grants`: access that ends, for one job (M65) |
+| `routes_privacy.py` | `/api/privacy/statement`, `/api/privacy/erase` (preview, then erase with its token), `DELETE /api/conversations/{id}` (M65) |
+| `routes_standing.py` | `/api/standing` list/add, `/api/standing/{id}/refresh` and `/approve` (M66; only you approve) |
+| `routes_phone.py` | `/api/phone`: status, access level, capture, sync, outbox (M63) |
+| `routes_memory.py` | `/api/memory` CRUD, recall, today, approve/correct/resolve; M60: `/{id}/why`, `/{id}/edit`, `/{id}/reject`, `/{id}/confirm`, `/still-true`, `/health`, `/export` |
 | `routes_runs.py` | `/api/runs` create/list/get, events SSE with replay, answers, cancel, artifacts |
 | `routes_research.py` | `POST /api/research/stream` stateless deep research (public mode / Cloud Run) |
 | `routes_compare.py` | `POST /api/compare` same prompt across models (SSE) |
@@ -37,6 +41,8 @@ Validate requests (Pydantic), authenticate (`auth.py`), call services, stream ev
 | `routes_gateway.py` | `POST /api/tool-gateway/call` (M51): agent scripts in the sandbox call tools; a one-time script token, not the API token (host-exempt, listed public in the probe) |
 | `routes_nudges.py` | `/api/nudges` (M47): what KBOS said on its own; `POST /{id}` do / done / later / less / always; `POST /run` one pass |
 | `routes_voice.py` | `/api/voice` (M48): `POST /turn` (audio or text → one checked turn + WAV reply), `/played` (receipt), `/cancel`, `/listening`, `/stop` |
+| `routes_proof.py` | `/api/answers` (approved answers: list, add, from a chat answer, approve, retire) and `/api/timings` (time saved: start, add, stop, report), M57 |
+| `routes_troubleshoot.py` | `/api/playbooks` (list) and `/api/playbooks/{id}/assess` (readings → ruled out, next check or cause), M58 |
 | `routes_voice_live.py` | `WS /api/voice/live` (M48): the cloud realtime voice relay (token in the first message, same-origin only) → `voice/live.py` |
 | `routes_openai.py` | `/v1/models`, `/v1/chat/completions` (OpenAI-compatible, streaming): grounded answers + sources for any OpenAI-style app; token-protected, read-only, personal mode only |
 

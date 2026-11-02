@@ -1,0 +1,76 @@
+# A made-up demo playbook (Harbor Plumbing): "no hot water". Copy _template.yaml to data/playbooks/ for your own.
+# Checks rule causes in and out; KBOS names a cause only when exactly one is left and its confirming check holds.
+id: no-hot-water
+title: No hot water
+aliases: [no hot water, water heater not working, hot water stopped, only cold water]
+checks:
+  - id: heater_type
+    text: Is the water heater gas or electric?
+    cost: 1
+    answers:
+      gas: {label: gas, rules_out: [tripped_breaker, failed_element]}
+      electric: {label: electric, rules_out: [pilot_out]}
+  - id: which_taps
+    text: Is there no hot water at every tap, or only at some?
+    cost: 1
+    answers:
+      all: {label: every tap, rules_out: [stuck_mixing_valve]}
+      some: {label: only some taps, supports: [stuck_mixing_valve], rules_out: [tripped_breaker, pilot_out, thermostat_low, failed_element]}
+  - id: thermostat
+    text: What is the heater's thermostat set to?
+    cost: 2
+    answers:
+      low: {label: low or vacation setting, supports: [thermostat_low]}
+      normal: {label: normal (about 50-60 C / 120-140 F), rules_out: [thermostat_low]}
+  - id: breaker
+    text: Is the heater's breaker tripped?
+    cost: 2
+    answers:
+      tripped: {label: tripped, supports: [tripped_breaker]}
+      on: {label: on, rules_out: [tripped_breaker]}
+  - id: pilot
+    text: Is the pilot light lit?
+    cost: 2
+    answers:
+      out: {label: out, supports: [pilot_out]}
+      lit: {label: lit, rules_out: [pilot_out]}
+  - id: mixing_valve
+    text: At a cold tap, does turning the mixing valve change the temperature?
+    cost: 3
+    answers:
+      no_change: {label: no change, supports: [stuck_mixing_valve]}
+      changes: {label: it changes, rules_out: [stuck_mixing_valve]}
+  - id: element_test
+    text: With the power off, does the heating element read open on a meter?
+    cost: 5
+    answers:
+      open: {label: open circuit, supports: [failed_element]}
+      ok: {label: reads normally, rules_out: [failed_element]}
+causes:
+  - id: tripped_breaker
+    label: tripped breaker
+    confirm: {question: breaker, answer: tripped}
+    fixes:
+      - {kind: now, action: "Reset the breaker once", check: "hot water within an hour"}
+      - {kind: lasting, action: "If it trips again, have the wiring and element checked", check: "no trip for a week"}
+  - id: pilot_out
+    label: pilot light out
+    confirm: {question: pilot, answer: out}
+    fixes:
+      - {kind: now, action: "Relight the pilot following the label on the heater", check: "the pilot stays lit"}
+      - {kind: lasting, action: "If it goes out again, replace the thermocouple", check: "lit for a week"}
+  - id: thermostat_low
+    label: thermostat set too low
+    confirm: {question: thermostat, answer: low}
+    fixes:
+      - {kind: now, action: "Set the thermostat to the normal setting", check: "hot water within an hour"}
+  - id: failed_element
+    label: failed heating element
+    confirm: {question: element_test, answer: open}
+    fixes:
+      - {kind: now, action: "Replace the element (power off, tank drained below it)", check: "hot water within two hours"}
+  - id: stuck_mixing_valve
+    label: stuck mixing valve
+    confirm: {question: mixing_valve, answer: no_change}
+    fixes:
+      - {kind: now, action: "Clean or replace the mixing valve cartridge", check: "hot water at every tap"}

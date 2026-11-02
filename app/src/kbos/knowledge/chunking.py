@@ -63,6 +63,9 @@ def split_markdown(text: str, max_chars: int) -> list[Piece]:
     return pieces
 
 
+MAX_PDF_PAGES = 2000   # past this a PDF is a scanned archive, not a document: the rest is left out
+
+
 def read_pdf(path: Path, max_chars: int) -> tuple[str, list[Piece]]:
     from pypdf import PdfReader
 
@@ -70,6 +73,9 @@ def read_pdf(path: Path, max_chars: int) -> tuple[str, list[Piece]]:
     title = (reader.metadata.title if reader.metadata and reader.metadata.title else path.stem).strip()
     pieces: list[Piece] = []
     for i, page in enumerate(reader.pages, start=1):
+        if i > MAX_PDF_PAGES:
+            pieces.append(Piece(f"page {i}", f"(only the first {MAX_PDF_PAGES} pages of this PDF were imported)"))
+            break
         text = re.sub(r"[ \t]+", " ", page.extract_text() or "").strip()
         for p in split_markdown(text, max_chars):
             pieces.append(Piece(f"page {i}", p.text))

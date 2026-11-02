@@ -31,9 +31,11 @@ def test_repetition_never_raises_confidence(services):
 
 def test_implicit_contradiction_is_a_conflict_not_an_overwrite(services):
     a = services.memory.observe("My timezone is Europe/Lisbon.")[0]
-    b = services.memory.observe("My timezone is America/New_York now.")[0]
+    b = services.memory.observe("My timezone is America/New_York.")[0]
     assert b.action == "conflict"
     assert services.memory.get(a.memory_id)["status"] == "active"  # newest does not automatically win
+    c = services.memory.observe("My timezone is Asia/Tokyo now.")[0]   # you said it changed (M56): that one replaces
+    assert c.action == "accept" and services.memory.get(a.memory_id)["status"] == "superseded"
 
 
 def test_correction_supersedes_with_lineage_and_wins_recall(services):

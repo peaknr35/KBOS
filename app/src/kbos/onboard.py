@@ -345,14 +345,16 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9$%.]+", " ", s.lower()).strip()
 
 
-async def acceptance(svc, questions: list[dict]) -> list[Result]:
-    """Each question through the same path as chat. Scored by code: sources, said it doesn't know, expected answer."""
+async def acceptance(svc, questions: list[dict], notes: str = "auto") -> list[Result]:
+    """Each question through the same path as chat. Scored by code: sources, said it doesn't know, expected answer,
+    and numbers in the answer the expected answer doesn't have (`extra["unbacked_numbers"]`). The expected answers
+    never reach a prompt. notes="never" = the plain model, for the with/without comparison (M57)."""
     from .knowledge.answer import answer_stream
     out: list[Result] = []
     for item in questions:
         r = Result(item.get("q", ""), str(item.get("expect") or ""))
         try:
-            events = [e async for e in answer_stream(svc, r.q, use_web=False, persist=False)]
+            events = [e async for e in answer_stream(svc, r.q, use_web=False, persist=False, notes=notes)]
         except Exception as exc:  # noqa: BLE001 - one broken question must not stop the rest
             r.error = str(exc)
             out.append(r)
@@ -364,8 +366,45 @@ async def acceptance(svc, questions: list[dict]) -> list[Result]:
         r.abstained = bool(done.get("abstained")) or bool(ABSTAIN.search(r.answer))
         if r.expect:
             r.right = _norm(r.expect) in _norm(r.answer)
+            num = re.compile(r"\d+(?:[.,]\d+)?")
+            said = set(num.findall(re.sub(r"\[S\d+\]", "", r.answer)))           # citation markers aren't numbers
+            backed = set(num.findall(r.expect)) | {n for c in done.get("citations") or [] for n in num.findall(str(c.get("passage", "")))}
+            r.extra["unbacked_numbers"] = sorted(said - backed)                # in neither the right answer nor its sources
         out.append(r)
     return out
+
+
+async def compare(svc, questions: list[dict]) -> tuple[list[Result], list[Result]]:
+    """The same model on the same questions twice (M57): with KBOS (your documents) and plain (no documents).
+    Scored the same way by code; the expected answers never reach either prompt."""
+    with_kbos = await acceptance(svc, questions, notes="always")
+    plain = await acceptance(svc, questions, notes="never")
+    return with_kbos, plain
+
+
+def compare_line(with_kbos: list[Result], plain: list[Result]) -> str:
+    a, b = score(with_kbos), score(plain)
+    if a["graded"]:
+        line = f"right answer: with KBOS {a['right']}/{a['graded']} · plain model {b['right']}/{b['graded']}"
+    else:
+        line = "no expected answers given (add 'question -> expected answer' lines to compare correctness)"
+    inv_a = sum(1 for r in with_kbos if r.extra.get("unbacked_numbers"))
+    inv_b = sum(1 for r in plain if r.extra.get("unbacked_numbers"))
+    return f"{line} · with a source: {a['sourced']}/{a['total']} vs {b['sourced']}/{b['total']} · " \
+           f"answers with numbers in neither the right answer nor the sources: {inv_a} vs {inv_b}"
+
+
+def save_compare(folder: Path, with_kbos: list[Result], plain: list[Result], answers: dict, model: str = "") -> str:
+    a, b = score(with_kbos), score(plain)
+    claims = []
+    if a["graded"]:
+        claims.append(f"| Your questions answered right, with KBOS vs the same model without it | {a['right']} of {a['graded']} vs "
+                      f"{b['right']} of {b['graded']} |")
+    claims.append(f"| Answers with a source, with KBOS vs without | {a['sourced']} of {a['total']} vs {b['sourced']} of {b['total']} |")
+    return add_evidence(folder, "compare", f"With vs without KBOS: your {a['total']} questions{' on ' + model if model else ''}",
+                        "kbos acceptance --compare", {"model": model, "with_kbos": a, "plain": b,
+                                                      "results": {"with_kbos": [r.__dict__ for r in with_kbos],
+                                                                  "plain": [r.__dict__ for r in plain]}}, claims, answers)
 
 
 def score(results: list[Result]) -> dict:
@@ -386,9 +425,10 @@ def summary_line(s: dict) -> str:
     return line
 
 
-def save_acceptance(folder: Path, results: list[Result], answers: dict, model: str = "") -> dict:
-    """Results into evidence/ with the next id, a row in the evidence log, and a MEASURED claim in the work file."""
-    s = score(results)
+def add_evidence(folder: Path, slug: str, what: str, source: str, payload: dict, claims: list[str], answers: dict) -> str:
+    """One piece of proof into the next-yes folder: evidence/<id>-<slug>-<date>.json, a row in the evidence log, and
+    MEASURED claim rows ("| claim | value |") in the work file. Returns the evidence id. Shared by acceptance runs, the
+    with/without comparison and the time-saved report (M57)."""
     ev = folder / "evidence"
     ev.mkdir(parents=True, exist_ok=True)
     log = ev / "evidence-log.md"
@@ -397,19 +437,24 @@ def save_acceptance(folder: Path, results: list[Result], answers: dict, model: s
     used = [int(m) for m in re.findall(r"^\|\s*e(\d+)\s*\|", text, re.M)]
     eid = f"e{max([n for n in used if n] + [0]) + 1:02d}"
     today = date.today().isoformat()
-    (ev / f"{eid}-acceptance-{today}.json").write_text(json.dumps(
-        {"date": today, "model": model, "score": s, "results": [r.__dict__ for r in results]}, indent=1), encoding="utf-8")
-    log.write_text(text.rstrip("\n") + f"\n| {eid} | Acceptance run: your {s['total']} questions, live{' on ' + model if model else ''} | "
-                   f"`kbos acceptance` | {today} | NO NAMES |\n", encoding="utf-8")
+    (ev / f"{eid}-{slug}-{today}.json").write_text(json.dumps({"date": today, **payload}, indent=1, default=str), encoding="utf-8")
+    log.write_text(text.rstrip("\n") + f"\n| {eid} | {what} | `{source}` | {today} | NO NAMES |\n", encoding="utf-8")
     wf = work_file(folder, answers)
-    if wf.exists():
-        claim = (f"| Your own questions answered from your documents with a source | {s['sourced']} of {s['total']} | "
-                 f"MEASURED | NO NAMES | {eid} | {today} |")
-        if s["graded"]:
-            claim += (f"\n| Answers matching the right answer you gave | {s['right']} of {s['graded']} | MEASURED | NO NAMES | "
-                      f"{eid} | {today} |")
+    if wf.exists() and claims:
+        rows_ = "\n".join(f"{c} MEASURED | NO NAMES | {eid} | {today} |" for c in claims)
         w = wf.read_text(encoding="utf-8")
         mark = "\n## What broke"
-        w = w.replace(mark, claim + "\n" + mark, 1) if mark in w else w.rstrip("\n") + "\n" + claim + "\n"
+        w = w.replace(mark, rows_ + "\n" + mark, 1) if mark in w else w.rstrip("\n") + "\n" + rows_ + "\n"
         wf.write_text(w, encoding="utf-8")
+    return eid
+
+
+def save_acceptance(folder: Path, results: list[Result], answers: dict, model: str = "") -> dict:
+    """Results into evidence/ with the next id, a row in the evidence log, and a MEASURED claim in the work file."""
+    s = score(results)
+    claims = [f"| Your own questions answered from your documents with a source | {s['sourced']} of {s['total']} |"]
+    if s["graded"]:
+        claims.append(f"| Answers matching the right answer you gave | {s['right']} of {s['graded']} |")
+    eid = add_evidence(folder, "acceptance", f"Acceptance run: your {s['total']} questions, live{' on ' + model if model else ''}",
+                       "kbos acceptance", {"model": model, "score": s, "results": [r.__dict__ for r in results]}, claims, answers)
     return {"id": eid, "score": s}

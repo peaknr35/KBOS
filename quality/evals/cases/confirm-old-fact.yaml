@@ -1,0 +1,11 @@
+id: confirm-old-fact
+area: trust
+description: A fact nobody confirmed for longer than confirm_after_days is asked about, still used but marked, and confirming clears it (M60).
+input:
+  type: trust
+  check: confirm_old
+  fact: "My office is in Northwind Tower"
+  ask: where is my office
+expect:
+  equals: { asked: true, in_today: true, cleared: true }
+  contains: ["Northwind Tower", "unconfirmed since"]

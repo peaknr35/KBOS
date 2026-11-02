@@ -48,3 +48,31 @@ def conversation(conv_id: str, request: Request, _: Caller = Depends(caller)):
         raise HTTPException(404, "conversation not found")
     msgs = rows(db.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at", (conv_id,)).fetchall(), ("citations",))
     return {**dict(conv), "messages": msgs}
+
+
+@router.get("/messages/{message_id}", dependencies=[Depends(personal_only)])
+def message(message_id: str, request: Request, _: Caller = Depends(caller)):
+    """One message and the conversation it belongs to: where a memory's source links to (M60)."""
+    db = request.app.state.services.db.conn
+    m = db.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
+    if not m:
+        raise HTTPException(404, "message not found (it may have been deleted)")
+    return rows([m], ("citations", "trace"))[0]
+
+
+@router.get("/answers/{answer_id}/provenance", dependencies=[Depends(personal_only)])
+def provenance(answer_id: str, request: Request, _: Caller = Depends(caller)):
+    """How an answer was made (M60): the memories and documents it used, and what it left out and why."""
+    from ..knowledge.provenance import simple
+    db = request.app.state.services.db.conn
+    m = db.execute("SELECT trace FROM messages WHERE id=? AND role='assistant'", (answer_id,)).fetchone()
+    if not m:
+        raise HTTPException(404, "answer not found")
+    trace = rows([m], ("trace",))[0]["trace"] or {}
+    if trace.get("provenance"):
+        return trace["provenance"]
+    if trace.get("approved_answer"):
+        return simple(f"your approved answer {trace['approved_answer']}")
+    if trace.get("cached"):
+        return simple("the cache: the same question was answered before")
+    return simple("no record (an answer from before M60, or general knowledge without your notes)")

@@ -22,6 +22,20 @@ finds, or edit it by hand. Keep the output contract.
 - Reads as if said out loud by the owner.
 - Emoji, if any, sparse and never used as bullets.
 
+## Flattening tells (2+ hits = FAIL)
+
+Signs the text was smoothed into a generic voice. Check all six:
+
+1. **Filler opener.** The first sentence warms up instead of saying the thing.
+2. **Smuggled second idea.** One sentence carries two points; the second rides in on a dash or an "and".
+3. **Deletable hype adjectives.** Cut the adjective and nothing is lost ("powerful", "incredible", "truly").
+4. **Three gestured details instead of one specific.** A list of vague nouns where one concrete example would do.
+5. **Symmetric rhythm.** Sentences or paragraphs of the same length and shape, one after another.
+6. **Reader-behaviour closer.** Ends by telling the reader what to feel or do ("Give it a try!", "Let that sink in").
+
+On a FAIL here, rewrite the **whole** text in one pass, naming the tells it hit. Never patch it section by section
+and stitch the parts together. At most two retries; then keep the best version and say which tells remain.
+
 ## Output contract
 
 ```

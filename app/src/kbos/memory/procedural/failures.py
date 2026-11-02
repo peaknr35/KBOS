@@ -10,12 +10,12 @@ The log is yours: it stays in this database, your backups and your export, and i
 from __future__ import annotations
 
 import logging
-import sqlite3
 from pathlib import Path
 
 import yaml
 
 from ...storage import now, rows
+from ...storage.db import DBOperationalError
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ def record(conn, task: str, did: str, should: str, *, agent: str = "", category:
         cur = conn.execute("INSERT INTO failures (created_at, task, agent, model, category, key, did, should, caught_by, severity, "
                            "fix, ref, client) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                            (now(), task, agent, model, category, k, did, should, caught_by, int(severity), fix, ref, client))
-    except sqlite3.OperationalError:          # database from before migration 0031
+    except DBOperationalError:          # database from before migration 0031
         return None
     seen = conn.execute("SELECT COUNT(*) FROM failures WHERE key=?", (k,)).fetchone()[0]
     return {"id": cur.lastrowid, "key": k, "seen": seen}
@@ -78,7 +78,7 @@ def listing(conn, open_only: bool = False, limit: int = 100) -> list[dict]:
     q = "SELECT * FROM failures" + (" WHERE rule_id IS NULL" if open_only else "")
     try:
         return rows(conn.execute(q + " ORDER BY severity DESC, created_at DESC LIMIT ?", (limit,)).fetchall())
-    except sqlite3.OperationalError:
+    except DBOperationalError:
         return []
 
 
@@ -90,7 +90,7 @@ def ready(conn) -> list[dict]:
             "SELECT key, COUNT(*) n, MAX(severity) sev, GROUP_CONCAT(id) ids FROM failures WHERE rule_id IS NULL "
             "AND key NOT IN (SELECT key FROM failure_rules) GROUP BY key "
             "HAVING (n >= ? AND MAX(severity) >= 2) OR MAX(severity) >= ? ORDER BY sev DESC, n DESC", (REPEAT, SEVERE)).fetchall())
-    except sqlite3.OperationalError:
+    except DBOperationalError:
         return []
 
 

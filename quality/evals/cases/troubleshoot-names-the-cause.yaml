@@ -1,0 +1,11 @@
+id: troubleshoot-names-the-cause
+area: troubleshoot
+description: With readings that rule out every other cause and confirm one, the playbook names that cause and gives fixes to try, never "proven" (M58).
+input:
+  type: troubleshoot
+  playbook: no-hot-water
+  readings: { heater_type: gas, which_taps: all, thermostat: normal, pilot: out }
+expect:
+  equals: { status: cause, cause: pilot_out, problems: 0 }
+  contains: ["fix to try", "Not proven"]
+  not_matches: ["(?<!Not )proven"]

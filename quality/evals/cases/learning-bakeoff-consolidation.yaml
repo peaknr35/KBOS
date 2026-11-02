@@ -1,0 +1,20 @@
+id: learning-bakeoff-consolidation
+area: memory
+description: >
+  Learning bake-off (M66), consolidation: reviews across sessions that agree become one claim citing at least 3 of
+  them; a one-off cloud exception and a Harbor-only exception are kept beside the claim, never merged into it and
+  never counted as a contradiction.
+input:
+  type: memory
+  steps:
+    - { remember: "Reviewers rejected mandatory cloud hosting; our apps run local-first without a cloud server", kind: fact, source_id: review-1 }
+    - { remember: "Our apps run local-first without a cloud server, so offline access keeps working", kind: fact, source_id: review-2 }
+    - { remember: "Local-first apps without a cloud server is the rule reviewers keep confirming", kind: fact, source_id: review-3 }
+    - { remember: "Just this once our apps run on a cloud server for the investor demo", kind: fact, source_id: review-4 }
+    - { remember: "For the Harbor project our apps run on a cloud server", kind: fact, source_id: review-5 }
+    - { build_claims: true }
+  recall: "where do our apps run"
+expect:
+  at_least: { claim_sources: 3, claim_exceptions: 2 }
+  equals: { conflicts: 0 }
+  contains: ["local-first", "exception"]

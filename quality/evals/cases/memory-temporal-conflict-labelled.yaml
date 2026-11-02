@@ -1,0 +1,12 @@
+id: memory-temporal-conflict-labelled
+area: memory
+description: An unexplained new value is a conflict, and recall shows both sides labelled DISPUTED, never silently (M56).
+input:
+  type: memory_script
+  steps:
+    - observe: "I live in Lisbon."
+    - observe: "I live in Berlin."
+  ask: where do I live
+expect:
+  equals: { actions: "accept conflict", disputed: 1 }
+  contains: ["DISPUTED", "Berlin", "Lisbon"]

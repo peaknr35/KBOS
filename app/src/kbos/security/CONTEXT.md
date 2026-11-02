@@ -8,6 +8,7 @@ skills) and a safe probe of your own running KBOS (after Strix: attack it, prove
 | File | Owns |
 |---|---|
 | `audit.py` | `load_rules` (factory/config/security/rules.yaml), `scan`, `mask`, `shape` + `variants` (find every copy of a finding), `triage` (local model only), `report` → `data/runs/sec_<id>/security.{md,json}`, `last_report` (doctor) |
+| `launch.py` | the launch check (M65): `check(folder, answers)` (signs in the code, the privacy policy against what the app collects, a delete path, platforms, the static audit), `render`, `report` → `data/runs/launch_<id>/launch.md`, answers in `data/launch/<project>.yaml` |
 | `probe.py` | `local_only` (refuses any host but this computer), `api_routes` (every route + whether it needs a login), `static_findings`, `live_findings` (GET only), `probe` |
 
 ## Inputs → outputs

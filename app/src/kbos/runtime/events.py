@@ -6,9 +6,9 @@ Events describe observable actions ("Searching your notes"), never claimed priva
 from __future__ import annotations
 
 import json
-import sqlite3
 
 from ..storage import Database, now, rows
+from ..storage.db import DBOperationalError
 
 
 class EventLog:
@@ -23,7 +23,7 @@ class EventLog:
         try:
             cur = conn.execute("INSERT INTO events (run_id, task_id, type, stage, message, data, created_at, scope) "
                                "VALUES (?,?,?,?,?,?,?,?)", (*args, event_scope(conn, run_id, data)))
-        except sqlite3.OperationalError:              # before migration 0025
+        except DBOperationalError:              # before migration 0025
             cur = conn.execute("INSERT INTO events (run_id, task_id, type, stage, message, data, created_at) VALUES (?,?,?,?,?,?,?)", args)
         return cur.lastrowid
 

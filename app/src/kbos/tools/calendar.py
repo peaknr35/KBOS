@@ -28,13 +28,14 @@ def events_for_day(db, settings, d: str | None = None) -> list[dict]:
 
 
 async def list_events(svc, d: str | None = None) -> list[dict]:
+    from ..privacy import outbound
     events = events_for_day(svc.db, svc.settings, d)
-    for url in svc.settings.calendar.ics_feeds:
+    for url in svc.settings.calendar.ics_feeds if not outbound(svc.settings, "calendar") else []:   # M64: local = no fetch
         try:
             events += await _ics_events(svc, url, _day(d))
         except Exception:  # noqa: BLE001 - one bad feed shouldn't hide the rest
             continue
-    if svc.settings.calendar.google_enabled:
+    if svc.settings.calendar.google_enabled and not outbound(svc.settings, "google"):
         from ..integrations.google import google_events
         events += await google_events(svc, _day(d))
     return sorted(events, key=lambda e: e["start"])

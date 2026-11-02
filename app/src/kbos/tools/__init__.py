@@ -42,6 +42,7 @@ class ToolRegistry:
     public: bool = False
     settings: Any = None                 # for connectors and the [computer] access level (both can change while running)
     perms: dict = field(default_factory=dict)
+    services: Any = None                 # for grants (M65), read lazily: building the registry never opens a database
 
     def add(self, tool: Tool) -> None:
         self.tools[tool.name] = tool
@@ -76,27 +77,36 @@ class ToolRegistry:
                 or ("connectors" in allowed and bool(getattr(t, "connector", None)))
                 or any(a.endswith("*") and name.startswith(a[:-1]) for a in allowed))
 
-    def computer_ok(self, t: Tool) -> bool:
+    def access(self, run_id: str | None = None) -> str:
+        """The computer level in force: your standing [computer] access, raised by an open grant (runtime/grants.py)."""
+        if self.settings is None:
+            return "read"
+        if self.services is None or self.public:             # public mode stores nothing, so nothing was granted
+            return self.settings.computer.access
+        from ..runtime.grants import effective
+        return effective(self.services.db.conn, self.settings, run_id)
+
+    def computer_ok(self, t: Tool, run_id: str | None = None) -> bool:
         level = getattr(t, "computer_level", None)
         if level is None:
             return True
-        have = (self.settings.computer.access if self.settings is not None else "read")
-        return COMPUTER_LEVELS.get(have, 0) >= COMPUTER_LEVELS[level]
+        return COMPUTER_LEVELS.get(self.access(run_id), 0) >= COMPUTER_LEVELS[level]
 
     def needs_approval(self, name: str, args: dict) -> bool:
         t = self.tools[name]
         return t.requires_approval or bool(t.approval_if and t.approval_if(args))
 
-    def check(self, name: str, allowed: list[str]) -> tuple[bool, str]:
+    def check(self, name: str, allowed: list[str], run_id: str | None = None) -> tuple[bool, str]:
         if name not in self.tools and ("connectors" in allowed or any(a.endswith("*") for a in allowed)):
             self.refresh_connectors()
         if name not in self.tools:
             return False, f"unknown tool '{name}'"
         if not self._allows(name, allowed):
             return False, f"tool '{name}' is not allowed for this agent"
-        if not self.computer_ok(self.tools[name]):
+        if not self.computer_ok(self.tools[name], run_id):
             return False, (f"tool '{name}' needs [computer] access = \"{self.tools[name].computer_level}\" "
-                           f"(it is \"{self.settings.computer.access}\"; the owner sets it with `kbos computer access`)")
+                           f"(it is \"{self.access(run_id)}\"; the owner can grant it for one job: `kbos grant computer "
+                           f"{self.tools[name].computer_level} --job \"…\"`)")
         if self.tools[name].network and self.privacy_level == "local":
             return False, f"tool '{name}' needs the network and privacy level is 'local'"
         if self.tools[name].personal_data and self.public:
@@ -239,7 +249,8 @@ def _alphaxiv(name: str):
 
 def build_registry(svc) -> ToolRegistry:
     perms = _load_permissions()
-    reg = ToolRegistry(privacy_level=svc.settings.privacy.level, public=svc.settings.public, settings=svc.settings, perms=perms)
+    reg = ToolRegistry(privacy_level=svc.settings.privacy.level, public=svc.settings.public, settings=svc.settings, perms=perms,
+                       services=svc)
     specs = [
         Tool("kb_search", "search the user's notes, PDFs and Notion pages", {"query": "keywords"}, _kb_search, personal_data=True),
         Tool("recall_memory", "recall what is known about the user", {"query": "topic"}, _recall_memory, personal_data=True),

@@ -1,0 +1,8 @@
+id: retrieval-recall
+area: retrieval
+description: Search finds the document that answers each of 22 staff questions over a made-up company's 8 documents (evals/fixtures/retrieval-northwind.yaml), including "in March" against two dated price sheets. Floors are the measured scores, so a retrieval regression fails.
+input:
+  type: retrieval_recall
+  file: fixtures/retrieval-northwind.yaml
+expect:
+  at_least: { recall_at_5: 1.0, top1: 1.0 }   # measured 22/22 both; without the date index top-1 was 21/22

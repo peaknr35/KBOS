@@ -1,0 +1,14 @@
+id: review-edit-and-keep
+area: trust
+description: Something an AI tool proposed is edited and kept; only your wording is recalled, and the history shows who decided (M60).
+input:
+  type: trust
+  check: edit_and_keep
+  said: ["I live in Lisbon"]
+  tool_says: "I live in Porto"
+  edit_to: "I live in Braga"
+  ask: where do I live
+expect:
+  equals: { proposed: propose, waiting: 0 }
+  contains: ["Braga", "approve"]
+  not_contains: ["Porto", "Lisbon"]

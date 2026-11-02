@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build && vite build --config vite.graphview.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "build:graphview": "vite build --config vite.graphview.config.ts"
+    "build:graphview": "vite build --config vite.graphview.config.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@types/d3-hierarchy": "^3.1.7",
@@ -24,11 +25,15 @@
     "zustand": "4.5.5"
   },
   "devDependencies": {
+    "@testing-library/dom": "10.4.0",
+    "@testing-library/react": "16.1.0",
     "@types/react": "18.3.10",
     "@types/react-dom": "18.3.0",
     "@types/three": "0.160.0",
     "@vitejs/plugin-react": "4.3.2",
+    "jsdom": "25.0.1",
     "typescript": "5.6.2",
-    "vite": "5.4.21"
+    "vite": "5.4.21",
+    "vitest": "2.1.9"
   }
 }

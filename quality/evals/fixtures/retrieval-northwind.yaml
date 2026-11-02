@@ -1,0 +1,72 @@
+# A made-up company's documents and the questions its staff ask, each with the one document that answers it
+# (eval type retrieval_recall, after Khoj's frames_ir: retrieval is scored on the documents found, not on a model's
+# wording). Two price sheets on purpose: the old one says 2026-03-01 and the current one 2026-09-01, only as dates, so "in March" needs the date index.
+documents:
+  - title: Northwind price sheet (old)
+    text: |
+      # Price sheet, effective 2026-03-01
+      Standard office clean: 95 dollars per visit. Deep clean: 240 dollars. Carpet shampoo: 4 dollars per square metre.
+      Weekend surcharge: 30 percent. These prices replace the previous list.
+  - title: Northwind price sheet
+    text: |
+      # Price sheet, effective 2026-09-01
+      Standard office clean: 110 dollars per visit. Deep clean: 260 dollars. Carpet shampoo: 5 dollars per square metre.
+      Weekend surcharge: 35 percent. Window cleaning is now included in the deep clean.
+  - title: Staff handbook
+    text: |
+      # Staff handbook
+      ## Hours
+      Shifts run 6am to 2pm or 2pm to 10pm. Overtime needs a supervisor's written approval.
+      ## Leave
+      Staff get 20 days of paid leave a year. Book leave at least two weeks ahead in the rota app.
+      ## Uniform
+      Wear the green Northwind polo and closed-toe shoes on every job.
+  - title: Chemical safety policy
+    text: |
+      # Chemical safety
+      Never mix bleach with ammonia-based products. Wear nitrile gloves for all disinfectants.
+      If a chemical touches skin, rinse with water for 15 minutes and report it to the supervisor the same day.
+      Safety data sheets are kept in the blue folder in every van.
+  - title: Client contract - Harbor Offices
+    text: |
+      # Service agreement: Harbor Offices
+      Northwind cleans the Harbor Offices building three evenings a week (Monday, Wednesday, Friday).
+      Either party may end the agreement with 30 days written notice. Keys are collected from the front desk.
+  - title: Supplier terms - CleanCo Supplies
+    text: |
+      # Supplier: CleanCo Supplies
+      CleanCo delivers cleaning chemicals and paper goods every Tuesday. Payment terms are net 45 days.
+      Orders over 500 dollars ship free. Our account manager at CleanCo is Rita Okafor.
+  - title: Complaints procedure
+    text: |
+      # Handling a complaint
+      Apologise, write down what happened, and tell the client a supervisor will call within 24 hours.
+      Offer a free re-clean if the complaint is about quality. Log every complaint in the CRM the same day.
+  - title: Vehicle and van policy
+    text: |
+      # Vans
+      Vans are for work trips only. Fill the tank when it drops below a quarter. Report any accident to the office
+      within one hour and photograph the damage. The fuel card PIN is held by the office manager.
+questions:
+  - {q: "How much is a standard office clean now?", gold: Northwind price sheet}
+  - {q: "What did a standard office clean cost in March?", gold: Northwind price sheet (old)}
+  - {q: "What was the weekend surcharge in March 2026?", gold: Northwind price sheet (old)}
+  - {q: "Is window cleaning included in the deep clean?", gold: Northwind price sheet}
+  - {q: "What was the deep clean price in March?", gold: Northwind price sheet (old)}
+  - {q: "How much was carpet shampoo per square metre in March?", gold: Northwind price sheet (old)}
+  - {q: "What are the shift times?", gold: Staff handbook}
+  - {q: "How many days of paid leave do staff get?", gold: Staff handbook}
+  - {q: "Who has to approve overtime?", gold: Staff handbook}
+  - {q: "What should staff wear on a job?", gold: Staff handbook}
+  - {q: "Can I mix bleach with ammonia?", gold: Chemical safety policy}
+  - {q: "What gloves do we use for disinfectants?", gold: Chemical safety policy}
+  - {q: "What do I do if a chemical gets on my skin?", gold: Chemical safety policy}
+  - {q: "Where are the safety data sheets kept?", gold: Chemical safety policy}
+  - {q: "Which evenings do we clean Harbor Offices?", gold: Client contract - Harbor Offices}
+  - {q: "How much notice to end the Harbor contract?", gold: Client contract - Harbor Offices}
+  - {q: "When does CleanCo deliver?", gold: Supplier terms - CleanCo Supplies}
+  - {q: "What are our payment terms with the supplier?", gold: Supplier terms - CleanCo Supplies}
+  - {q: "Who is our account manager at CleanCo?", gold: Supplier terms - CleanCo Supplies}
+  - {q: "A client complained about quality, what do I offer?", gold: Complaints procedure}
+  - {q: "How fast must a supervisor call back after a complaint?", gold: Complaints procedure}
+  - {q: "What do I do after a van accident?", gold: Vehicle and van policy}

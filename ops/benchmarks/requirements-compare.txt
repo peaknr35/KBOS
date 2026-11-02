@@ -1,0 +1,7 @@
+# Other memory systems for the trust benchmark (M61). Install in a SEPARATE venv, never KBOS's own:
+#   uv venv .venv-compare && uv pip install --python .venv-compare/Scripts/python.exe -r ops/benchmarks/requirements-compare.txt
+# Both use local Ollama (a small model + nomic-embed-text): no keys, no cost.
+mem0ai==2.2.1
+letta-client
+pyyaml
+ollama

@@ -91,6 +91,7 @@ def run_install(interactive: bool = True, answers_file: str = "", interview: boo
         folders = [f.strip().strip('"') for f in raw.split(";") if f.strip()]
         _add_sync_folders(settings_path, folders)
 
+    _privacy_step(settings_path, interactive and fresh)
     settings = load_settings(settings_path)
     for sub in ("sources", "runs", "artifacts", "secrets"):
         (settings.data_dir / sub).mkdir(parents=True, exist_ok=True)
@@ -270,9 +271,33 @@ def _add_sync_folders(settings_path: Path, folders: list[str]) -> None:
         print(f"  added {len(blocks)} folder(s) to [[knowledge.sync]] in settings.toml")
 
 
+def _privacy_step(settings_path: Path, ask: bool) -> None:
+    """Say plainly what leaves this computer (M60), and on a fresh install let the owner pick the level. Default: hybrid."""
+    from ..privacy import LEVELS, notice
+    print("\nPrivacy: what leaves this computer")
+    print("  " + notice(load_settings(settings_path)).replace("\n", "\n  "))
+    if not ask:
+        print("  Change it any time: [privacy] level in settings.toml.")
+        return
+    choice = _ask("  Privacy level: local / hybrid / cloud", "hybrid").strip().lower()
+    if choice not in LEVELS:
+        print(f"  {choice!r} isn't a level; keeping hybrid")
+        return
+    text = settings_path.read_text(encoding="utf-8")
+    new = re.sub(r'(?m)^level = "[^"]*"', f'level = "{choice}"', text, count=1)
+    if new != text:
+        settings_path.write_text(new, encoding="utf-8")
+    print(f"  privacy level: {choice}")
+
+
 def _next_steps(has_sync: bool) -> None:
     exe = Path(sys.prefix) / ("Scripts/kbos.exe" if os.name == "nt" else "bin/kbos")
     print("\n3/3  Next steps")
+    print("  Connect your AI tools first: they all share one memory you can check (docs/connect/):")
+    print(f'    Claude Code:   claude mcp add kbos --scope user -- "{exe}" mcp')
+    print(f'    Cursor, Windsurf, Claude Desktop, Codex: MCP server command "{exe}", argument "mcp"')
+    print("    OpenAI-style apps: base URL http://127.0.0.1:8787/v1, API key = KBOS_API_TOKEN from .env")
+    print("  Then:")
     if has_sync:
         print("  kbos sync --plan                 # preview what gets imported and what's skipped (writes nothing)")
         print("  kbos sync                        # import it (later runs: new/changed files only)")
@@ -283,10 +308,7 @@ def _next_steps(has_sync: bool) -> None:
     print("  kbos import-memory <folder>      # optional: seed memory from a Claude or Perplexity export")
     print("  kbos doctor                      # check everything, with fixes")
     print('  kbos pitch "<who>" --check       # what your proof folder (data/next-yes/) can back up, and the gaps')
-    print("\n  Connect your AI tools (docs/connect/):")
-    print(f'    Claude Code:   claude mcp add kbos --scope user -- "{exe}" mcp')
-    print(f'    Cursor, Windsurf, Claude Desktop, Codex: MCP server command "{exe}", argument "mcp"')
-    print("    OpenAI-style apps: base URL http://127.0.0.1:8787/v1, API key = KBOS_API_TOKEN from .env")
+    print("  kbos memory review               # what your AI tools proposed: keep, edit & keep, or reject")
     if has_sync and os.name == "nt":
         print("\n  Nightly sync (optional): run once in a terminal:")
         print(f'    schtasks /create /tn "KBOS nightly sync" /tr "\\"{ROOT / "SYNC.bat"}\\"" /sc daily /st 02:00')

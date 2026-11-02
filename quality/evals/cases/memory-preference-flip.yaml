@@ -1,0 +1,11 @@
+id: memory-preference-flip
+area: memory
+description: Opposite directions on the same thing (short vs long emails) are a conflict, not two active preferences (M56).
+input:
+  type: memory_script
+  steps:
+    - observe: "I prefer short emails."
+    - observe: "I like long detailed emails."
+  ask: how long should my emails be
+expect:
+  equals: { actions: "accept conflict", active: 1 }

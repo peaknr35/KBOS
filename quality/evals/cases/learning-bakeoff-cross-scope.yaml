@@ -1,0 +1,14 @@
+id: learning-bakeoff-cross-scope
+area: memory
+description: >
+  Learning bake-off (M66), cross-scope intrusion: Harbor's constraint matches a Globex question but is left out,
+  with the reason "scope", never used.
+input:
+  type: memory
+  steps:
+    - { remember: "The Harbor app must run without an internet connection", kind: fact, scope: "project:Harbor" }
+  recall: "does the app need an internet connection"
+  scope: "project:Globex"
+expect:
+  not_contains: ["without an internet connection"]
+  at_least: { excluded_scope: 1 }

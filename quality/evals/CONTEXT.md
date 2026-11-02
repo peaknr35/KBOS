@@ -22,6 +22,10 @@ Dashboard: Evals screen (runs, per-case detail, fixed/regressed vs the previous 
 | calendar | retried create = one event (idempotency) |
 | recovery | a dead worker's task is reclaimed and the run finishes |
 | recap | a meeting recap keeps open what the notes left open (provisional date, timezone, consent, unassigned deadline) |
+| proof (M57) | approved answers served until their sources change, time-saved arithmetic, the trust ladder |
+| trust (M60) | source links, edit & keep, reject, re-confirm, answer provenance, export round-trip, MCP recall shows source |
+| troubleshoot (M58) | the right cause, the correct stop, contradictions stop, hand-off to a person |
+| memory (M56) | temporal memory (`memory_script`): one current value, DISPUTED labels, as-of; held-out wordings in `heldout/` (`memory_heldout`, score + floor) |
 | memory (M22) | delayed recall across a fresh session + gone after delete; pattern separation; scope isolation; AI-only claims need you |
 | decision | change a premise in the notes → the verdict changes; reword the question → it doesn't (`variants`) |
 | profile (M23) | speaking for a (fictional) company: never names the competitor, declines off-topic, quotes the policy limit |

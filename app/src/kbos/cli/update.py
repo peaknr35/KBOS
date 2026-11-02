@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..paths import CHANGELOG, ROOT, VERSION_FILE
+from ..storage.db import DBError, open_file
 
 # Never overwritten, deleted or copied by an update: your library, keys, settings, private references and installs.
 PRESERVE = ("data/", "KB OS/", ".env", "factory/config/settings.toml", "references-private/", ".venv/", ".git/",
@@ -200,7 +201,7 @@ def backup(root: Path, settings, info: dict, files: list[str], stamp: str | None
         free = shutil.disk_usage(d).free
         if free > db.stat().st_size * 1.2:
             copy = d / "kbos.sqlite"
-            conn = sqlite3.connect(str(db))
+            conn = open_file(db, readonly=False)        # an encrypted database's copy stays encrypted (M62)
             try:
                 conn.execute("VACUUM INTO ?", (str(copy),))
             finally:
@@ -217,12 +218,12 @@ def _migrations(settings) -> list[str]:
     if not db.is_file():
         return []
     try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn = open_file(db)
         try:
             return [r[0] for r in conn.execute("SELECT name FROM schema_migrations ORDER BY name")]
         finally:
             conn.close()
-    except sqlite3.Error:
+    except DBError:
         return []
 
 

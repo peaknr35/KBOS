@@ -19,6 +19,7 @@ from pathlib import Path
 import yaml
 
 from ..paths import WIKI_SCHEMA
+from ..storage.db import DBOperationalError
 
 TYPES = {"source": "sources", "project": "projects", "entity": "entities", "concept": "concepts",
          "answer": "answers", "overview": "overviews",
@@ -38,12 +39,26 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+class _NoAliasLoader(yaml.SafeLoader):
+    """Front matter never needs YAML aliases, and a few aliased lines can expand into gigabytes (an "alias bomb")."""
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            raise yaml.YAMLError("YAML aliases aren't allowed in page front matter")
+        return super().compose_node(parent, index)
+
+
+def load_front(text: str):
+    """Parse front-matter YAML safely: SafeLoader without aliases."""
+    return yaml.load(text, Loader=_NoAliasLoader)  # noqa: S506 - a SafeLoader subclass
+
+
 def parse_page(text: str) -> tuple[dict, str]:
     m = FRONT.match(text)
     if not m:
         return {}, text
     try:
-        meta = yaml.safe_load(m.group(1)) or {}
+        meta = load_front(m.group(1)) or {}
     except yaml.YAMLError:
         meta = {}
     return (meta if isinstance(meta, dict) else {}), text[m.end():]
@@ -248,7 +263,7 @@ class Wiki:
             return None
 
     def write_page(self, title: str, type: str, summary: str, body: str, sources: list[str] | None = None,
-                   source_hash: str = "", collection: str = "wiki") -> dict:
+                   source_hash: str = "", collection: str = "wiki", unverified: list[str] | None = None) -> dict:
         """Create or replace a page (merging its source list), then re-index it for search. A source page compiled from
         reference material is indexed as collection "reference" so it keeps that label in answers."""
         from .layout import clean_title
@@ -269,6 +284,8 @@ class Wiki:
                 "created": (old or {}).get("created") or _now(), "updated": _now()}
         if source_hash:
             meta["source_hash"] = source_hash
+        if unverified:                                   # lines the compile check couldn't trace to a source: kept
+            meta["unverified_claims"] = unverified[:20]  # out of the searchable body, listed here for you to check
         if term:                                         # Obsidian links the synonyms; the type is the vocabulary's
             meta["aliases"] = term["alt_labels"]
             meta["term_type"] = term["type"]
@@ -374,7 +391,7 @@ class Wiki:
                                                metadata={"wiki_type": p["type"], "derived_from": p["sources"]}, collection="wiki")
                     done += 1
                     break
-                except sqlite3.OperationalError as exc:
+                except DBOperationalError as exc:
                     if "locked" not in str(exc) or attempt == tries - 1:
                         raise
                     time.sleep(2 * (attempt + 1))

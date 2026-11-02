@@ -5,6 +5,7 @@ import { ago, ms, tokens, usd } from "../lib/format";
 import { useSettings } from "../store/settings";
 import { Empty, toast } from "../components/ui";
 import { ModelScoreboard } from "../components/ModelScoreboard";
+import { ProofPanels } from "../components/ProofPanels";
 
 export function Evals() {
   const { config } = useSettings();
@@ -32,8 +33,9 @@ export function Evals() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>Evals</h1>
-          <p>Did that prompt, model or setting change make KBOS better? Quality and cost, run against a throwaway database.</p>
+          <h1>Proof</h1>
+          <p>What you can show: answers you signed off, time you measured, and evals that say whether a change made KBOS
+            better (quality and cost, run against a throwaway database). The trust benchmark: <code>kbos trustbench</code>.</p>
         </div>
         <div className="row">
           <input className="input" style={{ width: 200, height: 36 }} placeholder="label (e.g. prompt v2)" value={label} onChange={(e) => setLabel(e.target.value)} />
@@ -44,6 +46,7 @@ export function Evals() {
         </div>
       </div>
 
+      <ProofPanels />
       <ModelScoreboard />
 
       {runs.length === 0 ? (

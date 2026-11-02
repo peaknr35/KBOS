@@ -11,6 +11,7 @@ import hashlib
 from pathlib import Path
 
 from ..paths import ROOT, WORKFLOWS_DIR
+from ..tokens import count
 
 STAGE_DIR = {"director": "01-scope", "researcher": "02-retrieve", "coder": "02-retrieve", "analyst": "02-retrieve",
              "writer": "03-write", "verifier": "04-verify"}   # crew workers share the retrieve stage contract
@@ -162,5 +163,7 @@ def compile_context(ctx, task_text: str, output_shape: str, memory_query: str,
         "retrieval_profile": persona.retrieval_profile,
         "prompt_chars": len(system) + len(task_text),
         "cache_prefix_chars": len(stable),             # the start of the system prompt that's the same on every call
+        "prompt_tokens": count(system) + count(task_text),
+        "pack_applied": bool(getattr(ctx, "pack_applied", False)),   # upstream sent as a context pack (context/pack.py)
     }
     return system, task_text, manifest

@@ -84,7 +84,7 @@ def test_jev_detects_contradiction(tmp_path, monkeypatch):
     rec = jev(h)
     svc = svc_with(tmp_path, monkeypatch, rec)
     svc.memory.remember("I prefer long detailed reports", kind="preference")
-    d = svc.memory.observe("I want reports to be very short from now on.")[0]
+    d = svc.memory.observe("I want reports to be very short.")[0]     # no "it changed": the judge's contradiction decides
     assert d.action == "conflict"
 
 

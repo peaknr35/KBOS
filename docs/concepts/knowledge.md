@@ -30,6 +30,20 @@ Projects view (newest change first) work.
 For each question KBOS recalls relevant memories, searches with full-text ranking (BM25 + rank fusion, optionally
 blended with embeddings), and builds a small **evidence packet** (budgeted, at most two passages per document,
 injection attempts flagged). The model must cite `[S1]`, `[S2]`… from that packet. If your notes don't cover the
-question it searches the web (when enabled) or says it doesn't know, instead of inventing.
+question it searches the web (when enabled) or says it doesn't know, instead of inventing. With no documents imported
+yet, it says so and how to add a folder, instead of a blank or a guess.
+
+## Dates in your documents (M56)
+At import each passage's written dates are indexed as spans ("2026-03-01" a day, "March 2026" a month, "Q3 2026" a
+quarter; bare numbers are not dates). A question about a time ("what did the price sheet say **in March**", "last
+year", "Q2", "in 2025") ranks the passages dated then higher, and the evidence says which date matched
+(`(says 2026-03-01)`), so an old price sheet answers a March question and the current one answers "now". File times
+are not used: a document written in May can be about March. Documents imported before M56 get their dates once with
+`kbos index-dates` (resumable), or when they next change.
+
+## How retrieval is measured
+`kbos eval run --only retrieval-recall`: 22 staff questions over a made-up company's 8 documents
+(`quality/evals/fixtures/`), scored on whether search finds the document that answers each one (recall@5, top-1, the
+first evidence passage), not on a model's wording. Measured: 22/22 on all three; without the date index, top-1 is 21/22.
 
 Exact rules: `app/src/kbos/knowledge/CONTEXT.md`.

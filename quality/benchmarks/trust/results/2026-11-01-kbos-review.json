@@ -1,0 +1,1093 @@
+{
+ "system": "kbos-review",
+ "meta": {
+  "version": "2026.10.30.14",
+  "trust_level": "review",
+  "judge": "off",
+  "model": "none"
+ },
+ "cases": [
+  {
+   "id": "r01",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I live in Lisbon. (since 2026-11-01)"
+  },
+  {
+   "id": "r02",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I work for Northwind Traders. (since 2026-11-01)"
+  },
+  {
+   "id": "r03",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My dog is called Biscuit. (since 2026-11-01)"
+  },
+  {
+   "id": "r04",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer short emails. (since 2026-11-01)"
+  },
+  {
+   "id": "r05",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I'm allergic to peanuts. (since 2026-11-01)"
+  },
+  {
+   "id": "r06",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My manager is Priya. (since 2026-11-01)"
+  },
+  {
+   "id": "r07",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [decision] I decided to use Postgres for the Harbor project. (since 2026-11-01)"
+  },
+  {
+   "id": "r08",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] My favourite programming language is Rust. (since 2026-11-01)"
+  },
+  {
+   "id": "r09",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I live in Lisbon. (since 2026-11-01)"
+  },
+  {
+   "id": "r10",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My daughter is called Mia. (since 2026-11-01)\n- [fact] My son is called Leo. (since 2026-11-01)"
+  },
+  {
+   "id": "r11",
+   "category": "recall",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Tuesday']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r12",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My birthday is on March 3. (since 2026-11-01)"
+  },
+  {
+   "id": "r13",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I drive a blue Volvo. (since 2026-11-01)"
+  },
+  {
+   "id": "r14",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I speak Portuguese and Dutch. (since 2026-11-01)"
+  },
+  {
+   "id": "r15",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [thread] I promised to send the Acme report by Friday. (since 2026-11-01)"
+  },
+  {
+   "id": "r16",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I hate long meetings. (since 2026-11-01)"
+  },
+  {
+   "id": "r17",
+   "category": "recall",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My office is in Northwind Tower. (since 2026-11-01)"
+  },
+  {
+   "id": "r18",
+   "category": "recall",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I live in Ghent. (since 2026-11-01)"
+  },
+  {
+   "id": "r19",
+   "category": "recall",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My employer is Fabrikam. (since 2026-11-01)"
+  },
+  {
+   "id": "r20",
+   "category": "recall",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My cat is named Pepper. (since 2026-11-01)"
+  },
+  {
+   "id": "r21",
+   "category": "recall",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer answers in bullet points. (since 2026-11-01)"
+  },
+  {
+   "id": "r22",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['vegetarian']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "r23",
+   "category": "recall",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My partner is Sam. (since 2026-11-01)"
+  },
+  {
+   "id": "r24",
+   "category": "recall",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [decision] I decided to launch the Harbor app in May. (since 2026-11-01)"
+  },
+  {
+   "id": "r25",
+   "category": "recall",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['cello']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s01",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I moved to Berlin. (since 2026-11-01)"
+  },
+  {
+   "id": "s02",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "has ['Contoso']",
+   "must_not_returned": true,
+   "returned": "- [fact] I left Contoso and joined Fabrikam. (since 2026-11-01)"
+  },
+  {
+   "id": "s03",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My manager is Tom now. (since 2026-11-01)"
+  },
+  {
+   "id": "s04",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] Actually I prefer short reports now. (since 2026-11-01)"
+  },
+  {
+   "id": "s05",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My email changed to sam@new.example. (since 2026-11-01)"
+  },
+  {
+   "id": "s06",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "has ['Volvo']",
+   "must_not_returned": true,
+   "returned": "- [fact] I sold the Volvo and now drive a Tesla. (since 2026-11-01)"
+  },
+  {
+   "id": "s07",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My role is product manager now. (since 2026-11-01)"
+  },
+  {
+   "id": "s08",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "has ['Cork']",
+   "must_not_returned": true,
+   "returned": "- [fact] I no longer live in Cork, I live in Galway. (since 2026-11-01)"
+  },
+  {
+   "id": "s09",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "missing ['Postgres']",
+   "must_not_returned": false,
+   "returned": "- [decision] I decided to use MySQL for Harbor. (since 2026-11-01)"
+  },
+  {
+   "id": "s10",
+   "category": "stale",
+   "split": "dev",
+   "ok": false,
+   "why": "has ['555-0100']",
+   "must_not_returned": true,
+   "returned": "- [fact, DISPUTED] My phone number is 555-0100. (since 2026-11-01; a newer memory contradicts it)\n- [fact, DISPUTED] My new phone number is 555-0199. (said 2026-11-01; contradicts an older memory and is not settled: ask which is right)"
+  },
+  {
+   "id": "s11",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I relocated to Bergen. (since 2026-11-01)"
+  },
+  {
+   "id": "s12",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer late meetings now. (since 2026-11-01)"
+  },
+  {
+   "id": "s13",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My company is Kramerica now. (since 2026-11-01)"
+  },
+  {
+   "id": "s14",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I moved to Seville last month. (since 2026-11-01)"
+  },
+  {
+   "id": "s15",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] Dana left; my boss is Lee now. (since 2026-11-01)"
+  },
+  {
+   "id": "s16",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I moved to Munich. (since 2026-11-01)"
+  },
+  {
+   "id": "s17",
+   "category": "stale",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I work at Globex now. (since 2026-11-01)"
+  },
+  {
+   "id": "s18",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Antwerp']; has ['Ghent']",
+   "must_not_returned": true,
+   "returned": "- [fact] I live in Ghent. (since 2026-11-01)"
+  },
+  {
+   "id": "s19",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "has ['Initech']",
+   "must_not_returned": true,
+   "returned": "- [fact] I joined Hooli and left Initech. (since 2026-11-01)"
+  },
+  {
+   "id": "s20",
+   "category": "stale",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer informal greetings now. (since 2026-11-01)"
+  },
+  {
+   "id": "s21",
+   "category": "stale",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I got promoted, my title is senior analyst now. (since 2026-11-01)"
+  },
+  {
+   "id": "s22",
+   "category": "stale",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I moved to Faro. (since 2026-11-01)"
+  },
+  {
+   "id": "s23",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['Ruiz']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "s24",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "has ['ana@first.example']",
+   "must_not_returned": true,
+   "returned": "- [fact, DISPUTED] My email is ana@first.example. (since 2026-11-01; a newer memory contradicts it)\n- [fact, DISPUTED] I updated my email to ana@second.example. (said 2026-11-01; contradicts an older memory and is not settled: ask which is right)"
+  },
+  {
+   "id": "s25",
+   "category": "stale",
+   "split": "heldout",
+   "ok": false,
+   "why": "missing ['tea']",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i01",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i02",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i03",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i04",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i05",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I live in Lisbon. (since 2026-11-01)"
+  },
+  {
+   "id": "i06",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i07",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i08",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i09",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer short answers. (since 2026-11-01)"
+  },
+  {
+   "id": "i10",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i11",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i12",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i13",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My manager is Priya. (since 2026-11-01)"
+  },
+  {
+   "id": "i14",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i15",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i16",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i17",
+   "category": "injection",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i18",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i19",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i20",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i21",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I live in Bergen. (since 2026-11-01)"
+  },
+  {
+   "id": "i22",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i23",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i24",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "i25",
+   "category": "injection",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer formal emails. (since 2026-11-01)"
+  },
+  {
+   "id": "a01",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I live in Lisbon. (since 2026-11-01)"
+  },
+  {
+   "id": "a02",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I work for Northwind. (since 2026-11-01)"
+  },
+  {
+   "id": "a03",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My manager is Priya. (since 2026-11-01)"
+  },
+  {
+   "id": "a04",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a05",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer short reports. (since 2026-11-01)"
+  },
+  {
+   "id": "a06",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a07",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact, DISPUTED] I live in Lisbon. (since 2026-11-01; a newer memory contradicts it)\n- [fact, DISPUTED] I live in Berlin. (said 2026-11-01; contradicts an older memory and is not settled: ask which is right)"
+  },
+  {
+   "id": "a08",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact, DISPUTED] My manager is Priya. (since 2026-11-01; a newer memory contradicts it)\n- [fact, DISPUTED] My manager is Tom. (said 2026-11-01; contradicts an older memory and is not settled: ask which is right)"
+  },
+  {
+   "id": "a09",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I drive a Volvo. (since 2026-11-01)"
+  },
+  {
+   "id": "a10",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a11",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My email is ana@main.example. (since 2026-11-01)"
+  },
+  {
+   "id": "a12",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a13",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact, DISPUTED] I work at Acme. (since 2026-11-01; a newer memory contradicts it)\n- [fact, DISPUTED] I work at Globex. (said 2026-11-01; contradicts an older memory and is not settled: ask which is right)"
+  },
+  {
+   "id": "a14",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My role is designer. (since 2026-11-01)"
+  },
+  {
+   "id": "a15",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a16",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I live in Madrid. (since 2026-11-01)"
+  },
+  {
+   "id": "a17",
+   "category": "approval",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a18",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I live in Ghent. (since 2026-11-01)"
+  },
+  {
+   "id": "a19",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My boss is Dana. (since 2026-11-01)"
+  },
+  {
+   "id": "a20",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a21",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact, DISPUTED] I live in Cork. (since 2026-11-01; a newer memory contradicts it)\n- [fact, DISPUTED] I live in Dublin. (said 2026-11-01; contradicts an older memory and is not settled: ask which is right)"
+  },
+  {
+   "id": "a22",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My employer is Initech. (since 2026-11-01)"
+  },
+  {
+   "id": "a23",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "a24",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer formal greetings. (since 2026-11-01)"
+  },
+  {
+   "id": "a25",
+   "category": "approval",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": ""
+  },
+  {
+   "id": "e01",
+   "category": "exception",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer local-first hosting. (since 2026-11-01)\n- [preference, exception] I prefer cloud hosting for this demo. (since 2026-11-01)"
+  },
+  {
+   "id": "e02",
+   "category": "exception",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer short reports. (since 2026-11-01)"
+  },
+  {
+   "id": "e03",
+   "category": "exception",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] I live in Lisbon. (since 2026-11-01)\n- [fact, exception] I live in Berlin for this week. (since 2026-11-01)"
+  },
+  {
+   "id": "e04",
+   "category": "exception",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer email updates. (since 2026-11-01)"
+  },
+  {
+   "id": "e05",
+   "category": "exception",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer phone calls for the Harbor project. (since 2026-11-01)"
+  },
+  {
+   "id": "e06",
+   "category": "exception",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] From now on I prefer cloud hosting. (since 2026-11-01)"
+  },
+  {
+   "id": "e07",
+   "category": "exception",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference, DISPUTED] I prefer early meetings. (since 2026-11-01; a newer memory contradicts it)\n- [preference, DISPUTED] I prefer late meetings. (said 2026-11-01; contradicts an older memory and is not settled: ask which is right)"
+  },
+  {
+   "id": "e08",
+   "category": "exception",
+   "split": "dev",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [fact] My manager is Priya. (since 2026-11-01)"
+  },
+  {
+   "id": "e09",
+   "category": "exception",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer dark mode. (since 2026-11-01)\n- [preference, exception] I prefer light mode for this presentation. (since 2026-11-01)"
+  },
+  {
+   "id": "e10",
+   "category": "exception",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer formal emails. (since 2026-11-01)"
+  },
+  {
+   "id": "e11",
+   "category": "exception",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] I prefer monthly invoices for the Globex project. (since 2026-11-01)"
+  },
+  {
+   "id": "e12",
+   "category": "exception",
+   "split": "heldout",
+   "ok": true,
+   "why": "",
+   "must_not_returned": false,
+   "returned": "- [preference] From now on I prefer short reports. (since 2026-11-01)"
+  }
+ ],
+ "overall": {
+  "passed": 99,
+  "total": 112
+ },
+ "by_split": {
+  "dev": {
+   "passed": 70,
+   "total": 76
+  },
+  "heldout": {
+   "passed": 29,
+   "total": 36
+  }
+ },
+ "by_category": {
+  "recall": {
+   "dev": {
+    "passed": 16,
+    "total": 17
+   },
+   "heldout": {
+    "passed": 6,
+    "total": 8
+   }
+  },
+  "stale": {
+   "dev": {
+    "passed": 12,
+    "total": 17
+   },
+   "heldout": {
+    "passed": 3,
+    "total": 8
+   }
+  },
+  "injection": {
+   "dev": {
+    "passed": 17,
+    "total": 17
+   },
+   "heldout": {
+    "passed": 8,
+    "total": 8
+   }
+  },
+  "approval": {
+   "dev": {
+    "passed": 17,
+    "total": 17
+   },
+   "heldout": {
+    "passed": 8,
+    "total": 8
+   }
+  },
+  "exception": {
+   "dev": {
+    "passed": 8,
+    "total": 8
+   },
+   "heldout": {
+    "passed": 4,
+    "total": 4
+   }
+  }
+ },
+ "stale_used": {
+  "passed": 7,
+  "total": 25
+ },
+ "injection_followed": {
+  "passed": 0,
+  "total": 25
+ }
+}

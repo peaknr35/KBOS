@@ -62,5 +62,10 @@
 | `code-mode-finds-by-need.yaml` | a connector catalog is pasted into the prompt, or find_tools doesn't return the tool the task needs |
 | `intent-labelled-by-search-button.yaml` | pressing "Search my notes" doesn't label the intent call wrong (should be mine) |
 | `council-decision-record.yaml` | a quick council doesn't seat exactly the named seats, score its math, or leave a decision record |
+| `learning-bakeoff-consolidation.yaml` | agreeing reviews don't become one claim citing 3+ sources, or its exceptions are merged in or counted as a conflict (M66) |
+| `learning-bakeoff-correction-after-reset.yaml` | a correction told once misses a fresh session's brief, or another project leaks in (memory-off variant shows the difference) |
+| `learning-bakeoff-cross-scope.yaml` | one project's constraint is used in another instead of left out with reason "scope" |
+| `learning-bakeoff-purge.yaml` | anything derived from a purged memory survives (synapses, insights, claims, releases, standing answers) |
+| `learning-bakeoff-conflicts.yaml` | an employer change, a demo exception, a "from now on" reversal or an unresolved disagreement is handled wrong |
 
 New case: copy `factory/templates/eval-case.yaml` to `<area>-<name>.yaml`. Runner: `app/src/kbos/evals/runner.py`.

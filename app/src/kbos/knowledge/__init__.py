@@ -17,6 +17,7 @@ from ..storage import Database, activity, new_id, now, rows, tx
 from .chunking import Piece, read_docx, read_markdown, read_pdf, split_markdown, clean_markdown
 from .evidence import EvidenceItem, EvidencePacket, build_packet
 from .search import Hit, key_terms, search
+from ..folder_project import CONTAINER_NAMES, HOME_CONTAINERS, project_for  # noqa: F401  (re-exported)
 
 MD_EXT = {".md", ".markdown", ".txt", ".rst"}
 # Code & config are indexed too, so you can ask about your own projects ("how does X work in KBOS?").
@@ -34,6 +35,9 @@ SKIP_FILES = {".env", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetr
 SECRET_NAME = re.compile(r"(secret|credential|passw(or)?d|(auth|access|api|bearer|refresh|github|gh|hf|openai|slack|discord)[-_ ]?token|api[-_ ]?keys?|private[-_ ]?key|id_rsa|id_ed25519|"
                          r"\.pem$|\.key$|\.p12$|\.pfx$|\.npmrc$|\.pypirc$|\.netrc$|\.git-credentials$|wallet|seed[-_ ]?phrase)", re.I)
 MAX_TEXT_BYTES = 400_000
+MAX_BINARY_BYTES = 150_000_000   # PDFs / Word files larger than this are skipped (scans of whole archives, disk images)
+PARSE_SECONDS = 300              # one file that takes longer to read is set aside, not waited on forever
+QUARANTINE_NAME = "ingest-quarantine.json"   # in data/: files that hung or crashed the reader, by path and modified time
 
 
 def parse_file(path: str, size: int, source: str | None = None) -> tuple[str, str, list[Piece], dict]:
@@ -55,6 +59,54 @@ def parse_file(path: str, size: int, source: str | None = None) -> tuple[str, st
     return source or "markdown", title, pieces, meta
 
 
+QUESTION_WORDS = {"what", "who", "when", "where", "why", "how", "which", "does", "did", "do", "is", "are", "can", "should",
+                  "tell", "show", "give", "find", "list", "summarize", "summarise", "explain", "the", "my", "i"}
+
+
+def names_in(query: str) -> set[str]:
+    """Capitalised words inside a sentence (not its first word): names the question asks about, lowercased."""
+    out: set[str] = set()
+    for sentence in re.split(r"[.!?]\s+", query):
+        words = re.findall(r"[A-Za-z][\w-]*", sentence)
+        out |= {w.lower() for w in words[1:] if w[0].isupper() and len(w) > 2 and w.lower() not in QUESTION_WORDS}
+    return out
+
+
+def _best_per_document(conn, ranked: list[tuple], k: int) -> list[tuple]:
+    """Keep each document's closest passage before taking the top k, so one long PDF can't fill the semantic list
+    (the 2-per-document cap in the packet only trims it afterwards, leaving fewer documents to choose from)."""
+    if not ranked:
+        return []
+    ids = [cid for cid, _ in ranked]
+    doc = dict(conn.execute(f"SELECT id, document_id FROM chunks WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall())
+    seen, out = set(), []
+    for cid, sim in ranked:
+        d = doc.get(cid, cid)
+        if d in seen:
+            continue
+        seen.add(d)
+        out.append((cid, sim))
+        if len(out) >= k:
+            break
+    return out
+
+
+class _Stuck(Exception):
+    """No parse worker finished within PARSE_SECONDS."""
+
+
+def _stop(pool) -> None:
+    """Shut a parse pool down without waiting, killing workers that are still reading (a hung PDF never returns)."""
+    procs = list((getattr(pool, "_processes", None) or {}).values())
+    pool.shutdown(wait=False, cancel_futures=True)
+    for proc in procs:
+        try:
+            if proc.is_alive():
+                proc.kill()
+        except Exception:  # noqa: BLE001 - already gone
+            pass
+
+
 def _quiet_worker() -> None:
     """Parse workers: pypdf's font warnings would flood the sync log."""
     import logging
@@ -66,42 +118,10 @@ REFERENCE_INTENT = re.compile(r"\b(upgrade|improve|feature|idea|inspir|example|r
                               r"best practice|alternative|compare|what could|add .* like|similar)", re.I)
 
 
-# Folders that HOLD projects rather than being one: a file's project is the first folder below the deepest container.
-CONTAINER_NAMES = {"my files", "my stuff", "projects", "repos", "code", "dev", "workspace", "workspaces", "source"}
-HOME_CONTAINERS = ("", "Desktop", "Documents", "Downloads", "OneDrive", "Projects", "source/repos")
 # Questions about what you've been doing lately get the project catalog (ranked by last change) as evidence.
 ACTIVITY_INTENT = re.compile(r"\b(latest|newest|most recent|recent(ly)?|current(ly)?|lately|last (week|month|few)|"
                              r"work(ing|ed)? on|been (doing|building|working)|my projects|which projects?|"
                              r"(list|all) (of )?my (projects|work)|what am i)\b", re.I)
-
-
-@lru_cache(maxsize=64)
-def _containers(extra: tuple[str, ...]) -> frozenset[str]:
-    """Container folders as lowercase part-tuples (computed once, not per file — imports call project_for a lot)."""
-    home = Path.home()
-    paths = [home / c if c else home for c in HOME_CONTAINERS] + [Path(c) for c in extra]
-    return frozenset(tuple(x.lower() for x in p.parts) for p in paths)
-
-
-def project_for(path: Path, extra_containers: tuple[str, ...] = ()) -> str:
-    """The project a file belongs to: the first folder below the deepest container (a drive root, your home folder,
-    Desktop/Documents/Downloads/OneDrive, or a folder named like "My files"). Loose files get the container's name."""
-    p = Path(path)
-    containers = _containers(tuple(extra_containers))
-    parts = p.parts
-    low = tuple(x.lower() for x in parts)
-    deepest = 0  # index in parts of the deepest container (0 = drive root)
-    for i in range(1, len(parts) - 1):
-        if low[: i + 1] in containers:
-            deepest = i
-    # a folder NAMED like a container ("My files", "Projects", "source"…) only counts right below a real container —
-    # deeper inside a project, `src/` or `source/` is part of that project
-    if deepest + 2 < len(parts) and parts[deepest + 1].lower() in CONTAINER_NAMES:
-        deepest += 1
-    if deepest + 1 < len(parts) - 1:
-        return parts[deepest + 1]
-    base = parts[deepest].rstrip("\\/:") if deepest else parts[0].rstrip("\\/:") + " drive"
-    return f"{base} (loose files)"
 
 
 def fts_title(title: str, project: str) -> str:
@@ -124,7 +144,7 @@ def indexable(f: Path, root: Path | None = None) -> bool:
     if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in rel.parts[:-1]):
         return False
     try:
-        return ext in (".pdf", ".docx") or f.stat().st_size <= MAX_TEXT_BYTES
+        return f.stat().st_size <= (MAX_BINARY_BYTES if ext in (".pdf", ".docx") else MAX_TEXT_BYTES)
     except OSError:
         return False
 
@@ -204,6 +224,7 @@ class Knowledge:
         from concurrent.futures.process import BrokenProcessPool
         size = self.settings.knowledge.chunk_chars
         pending: dict = {}                                    # future → (file, collection)
+        held = self.quarantined()
 
         def store(fut) -> None:
             f, coll = pending.pop(fut)
@@ -222,35 +243,67 @@ class Knowledge:
             except Exception as exc:  # noqa: BLE001
                 stats["errors"].append(f"{f.name}: {exc}")
 
+        def drain(pool) -> None:
+            done = wait(pending, timeout=PARSE_SECONDS, return_when=FIRST_COMPLETED)[0]
+            if not done:                                      # nothing finished in PARSE_SECONDS: a reader hung
+                raise _Stuck
+            for fut in done:
+                store(fut)
+
         pool = ProcessPoolExecutor(max_workers=workers, initializer=_quiet_worker)
         rest = iter(enumerate(planned))
         try:
             for i, (f, forced) in rest:
                 if progress:
                     progress(i, len(planned), str(f))
-                coll = self._needs_import(f, collection or forced, stats)
+                coll = self._needs_import(f, collection or forced, stats, held)
                 if coll is None:
                     continue
                 pending[pool.submit(parse_file, str(f), size, source)] = (f, coll)
                 while len(pending) >= workers * 3:            # bounded: never more than a few parsed files in memory
-                    for fut in wait(pending, return_when=FIRST_COMPLETED)[0]:
-                        store(fut)
+                    drain(pool)
             while pending:
-                for fut in wait(pending, return_when=FIRST_COMPLETED)[0]:
-                    store(fut)
-        except BrokenProcessPool:
+                drain(pool)
+        except (BrokenProcessPool, _Stuck):
             leftovers = list(pending.values())
             pending.clear()
-            for f, coll in leftovers:                         # finish what was in flight, then the rest, in-process
+            _stop(pool)
+            for f, coll in leftovers:                         # what was in flight: each read alone, so the bad one is named
                 tick()
-                self._ingest_one(f, coll, source, stats, counted=True)
-            for i, (f, forced) in rest:
+                self._parse_isolated(f, coll, source, stats)
+            for i, (f, forced) in rest:                       # the rest in-process, as before
                 if progress:
                     progress(i, len(planned), str(f))
                 tick()
                 self._ingest_one(f, collection or forced, source, stats)
         finally:
-            pool.shutdown(wait=False, cancel_futures=True)
+            _stop(pool)
+
+    def _parse_isolated(self, f: Path, coll: str, source: str | None, stats: dict) -> None:
+        """Read one file in a process of its own with a time limit. A crash or a hang sets the file aside instead of
+        taking this process down with it (the old fallback re-read it here, in the importing process)."""
+        from concurrent.futures import ProcessPoolExecutor
+        from concurrent.futures import TimeoutError as FutureTimeout
+        from concurrent.futures.process import BrokenProcessPool
+        pool = ProcessPoolExecutor(max_workers=1, initializer=_quiet_worker)
+        try:
+            parsed = pool.submit(parse_file, str(f), self.settings.knowledge.chunk_chars, source).result(timeout=PARSE_SECONDS)
+        except FutureTimeout:
+            return self._quarantine(f, f"reading it took over {PARSE_SECONDS} s", stats)
+        except BrokenProcessPool:
+            return self._quarantine(f, "reading it crashed the reader (corrupt or too large to unpack)", stats)
+        except Exception as exc:  # noqa: BLE001 - an ordinary parse error: reported, retried next time as before
+            stats["errors"].append(f"{f.name}: {exc}")
+            return None
+        finally:
+            _stop(pool)
+        try:
+            res = self._upsert_parsed(f, coll, parsed)
+            stats[res["result"]] = stats.get(res["result"], 0) + 1
+            stats["chunks"] += res["chunks"]
+        except Exception as exc:  # noqa: BLE001
+            stats["errors"].append(f"{f.name}: {exc}")
+        return None
 
     def plan(self, root: Path, exclude: list[str] | None = None, progress=None, full: bool = False):
         """full=True ignores the saved folder listings (data/plan-cache/) and lists every folder again."""
@@ -275,11 +328,42 @@ class Knowledge:
             pass                                             # no cache only makes the next plan slower
         return out
 
-    def _needs_import(self, f: Path, collection: str | None, stats: dict) -> str | None:
-        """The collection to import a planned file into, or None when its modified time (and collection) are unchanged."""
+    def _quarantine_path(self) -> Path:
+        return Path(self.settings.data_dir) / QUARANTINE_NAME
+
+    def quarantined(self) -> dict:
+        """Files set aside because reading them hung or crashed: {path: {mtime, reason, at}}."""
+        try:
+            return json.loads(self._quarantine_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _quarantine(self, f: Path, reason: str, stats: dict) -> None:
+        """Set one file aside until it changes: the nightly sync stops retrying it, `kbos doctor` lists it."""
+        q = self.quarantined()
+        try:
+            mtime = datetime.fromtimestamp(f.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+        except OSError:
+            mtime = ""
+        q[str(f.resolve())] = {"mtime": mtime, "reason": reason[:300], "at": now()}
+        path = self._quarantine_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(q, indent=1), encoding="utf-8")
+        os.replace(tmp, path)
+        stats["errors"].append(f"{f.name}: set aside ({reason[:120]}); it is retried once the file changes")
+
+    def _needs_import(self, f: Path, collection: str | None, stats: dict, q: dict | None = None) -> str | None:
+        """The collection to import a planned file into, or None when its modified time (and collection) are unchanged,
+        or it was set aside (quarantined) and hasn't changed since."""
         try:
             coll = collection or collection_for(f.resolve(), None)
             mtime = datetime.fromtimestamp(f.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+            held = (q if q is not None else self.quarantined()).get(str(f.resolve()))
+            if held and held.get("mtime") == mtime:
+                stats["files"] += 1
+                stats["quarantined"] = stats.get("quarantined", 0) + 1
+                return None
             known = self.db.conn.execute("SELECT ts, collection FROM documents WHERE source_id=? LIMIT 1",
                                          (str(f.resolve()),)).fetchone()
         except Exception as exc:  # noqa: BLE001 - one bad file must not stop the batch
@@ -344,6 +428,7 @@ class Knowledge:
                 old = [r[0] for r in conn.execute("SELECT id FROM chunks WHERE document_id=?", (doc_id,))]
                 conn.executemany("DELETE FROM chunks_fts WHERE rowid=?", [(i,) for i in old])
                 conn.execute("DELETE FROM chunks WHERE document_id=?", (doc_id,))
+                _drop_dates(conn, doc_id)
                 conn.execute("UPDATE documents SET title=?, location=?, content_hash=?, ts=?, metadata=?, ingested_at=?, collection=?, project=? "
                              "WHERE id=?", (title, location, digest, ts, json.dumps(meta), now(), collection, project, doc_id))
             else:
@@ -355,6 +440,7 @@ class Knowledge:
                 cur = conn.execute("INSERT INTO chunks (document_id, ord, heading, text) VALUES (?,?,?,?)", (doc_id, i, p.heading, p.text))
                 conn.execute("INSERT INTO chunks_fts (rowid, title, heading, text) VALUES (?,?,?,?)",
                              (cur.lastrowid, fts_title(title, project), p.heading, p.text))
+                _index_dates(conn, cur.lastrowid, doc_id, (p.heading or "") + " " + p.text)   # a heading often holds the date
         activity(conn, "ingest", f"{'Updated' if existing else 'Learned'} {title[:100]} ({len(pieces)} passages)",
                  {"source": source, "document_id": doc_id, "chunks": len(pieces)})
         tags = self._tag(doc_id)
@@ -465,8 +551,11 @@ class Knowledge:
         semantic = None
         if self.embedder is not None and self.embedder.available:
             from ..providers.embeddings import nearest
-            semantic = nearest(self.db.conn, self.embedder, query, k=limit * 4) or None
-        hits = search(self.db.conn, query, limit, source, collection, semantic=semantic)
+            semantic = _best_per_document(self.db.conn, nearest(self.db.conn, self.embedder, query, k=limit * 12),
+                                          limit * 4) or None
+        floor = self.settings.knowledge.semantic_strong
+        hits = _by_date(self.db.conn, query, search(self.db.conn, query, limit, source, collection, semantic=semantic,
+                                                    semantic_strong=floor))
         if not self.settings.vocabulary.search_synonyms:
             return hits
         from ..vocab import query_variants
@@ -475,10 +564,27 @@ class Knowledge:
             return hits
         best = {h.chunk_id: h for h in hits}      # the same question in the vocabulary's other names: the best of each
         for v in variants:
-            for h in search(self.db.conn, v, limit, source, collection):
+            for h in search(self.db.conn, v, limit, source, collection, semantic_strong=floor):
                 if h.chunk_id not in best or h.score > best[h.chunk_id].score:
                     best[h.chunk_id] = h
         return sorted(best.values(), key=lambda h: h.score, reverse=True)[:limit]
+
+    def index_dates(self, batch: int = 5000, progress=None) -> int:
+        """Dates for passages imported before M56 (new and changed documents get theirs at import). Resumable: only
+        documents with no dates yet are read. Returns how many passages it read."""
+        conn, done = self.db.conn, 0
+        while True:
+            todo = conn.execute("""SELECT c.id, c.document_id, COALESCE(c.heading, '') || char(10) || c.text FROM chunks c WHERE c.document_id NOT IN
+                                   (SELECT DISTINCT document_id FROM chunk_dates) AND c.id > ? ORDER BY c.id LIMIT ?""",
+                                (getattr(self, "_dates_cursor", 0), batch)).fetchall()
+            if not todo:
+                return done
+            with tx(conn):
+                for cid, doc, text in todo:
+                    _index_dates(conn, cid, doc, text or "")
+            self._dates_cursor, done = todo[-1][0], done + len(todo)
+            if progress:
+                progress(done)
 
     def named_documents(self, query: str, limit: int = 2) -> list[dict]:
         """Documents the question names by title ("what is <title> about?"). Matched on key words, so punctuation,
@@ -533,7 +639,12 @@ class Knowledge:
             keep = max(2, k.top_k - 3 - len(wiki) - len(work))
             ordered = pinned + wiki + main[:keep] + work + ref[:3] + main[keep:] + ref[3:]
         else:
-            ordered = pinned + wiki + main[:max(1, k.top_k - len(wiki) - len(work))] + work + main[max(1, k.top_k - len(wiki) - len(work)):] + ref
+            # a wiki page is a summary of sources: when your own passages already cover the question, the best of
+            # them goes first and the page backs it up, instead of the summary leading the evidence
+            lead = main[:1] if main_covers and wiki else []
+            body = main[len(lead):]
+            room = max(1, k.top_k - len(wiki) - len(work) - len(lead))
+            ordered = pinned + lead + wiki + body[:room] + work + body[room:] + ref
         slots = k.top_k + len(pinned)
         packet = build_packet(ordered, budget_tokens or k.evidence_budget_tokens, slots, k.min_coverage,
                               pinned_docs={d["id"] for d in named}, pinned_chunks=seen, terms=key_terms(query))
@@ -545,9 +656,15 @@ class Knowledge:
             for i, it in enumerate(packet.items, 1):
                 it.id = f"S{i}"
             packet.strong = True
+        absent = sorted(names_in(query) & set(packet.missing))
+        if absent:                               # the question is about someone/something your notes never mention
+            packet.strong = False
+            packet.weak_reason = "name not found: " + ", ".join(absent)
         packet.named = [d["title"] for d in named]
         packet.used_reference = any(i.collection == "reference" for i in packet.items)
-        if not packet.strong and wiki:
+        packet.empty_library = not packet.items and self.db.conn.execute(
+            "SELECT 1 FROM documents WHERE collection='main' LIMIT 1").fetchone() is None
+        if not packet.strong and wiki and not packet.weak_reason:
             packet.strong = True  # a wiki page covers it
         return packet
 
@@ -587,10 +704,10 @@ class Knowledge:
         if meta.get("derived_from") is not None:
             return list(meta["derived_from"])
         try:
-            import yaml
+            from ..wiki import load_front
             text = Path(item.location).read_text(encoding="utf-8")
             if text.startswith("---"):
-                return list((yaml.safe_load(text.split("---", 2)[1]) or {}).get("sources") or [])
+                return list((load_front(text.split("---", 2)[1]) or {}).get("sources") or [])
         except Exception:  # noqa: BLE001 - an unreadable page keeps its place
             pass
         return []
@@ -609,6 +726,7 @@ class Knowledge:
             ids = [r[0] for r in conn.execute("SELECT id FROM chunks WHERE document_id=?", (doc_id,))]
             conn.executemany("DELETE FROM chunks_fts WHERE rowid=?", [(i,) for i in ids])
             conn.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+            _drop_dates(conn, doc_id)
 
     def stats(self) -> dict:
         c = self.db.conn
@@ -624,3 +742,48 @@ class Knowledge:
 
 
 __all__ = ["Knowledge", "EvidencePacket", "Hit"]
+
+
+DATE_BOOST = 1.6   # a passage dated in the span the question asks about ranks this much higher (M56)
+
+
+def _index_dates(conn, chunk_id: int, doc_id: str, text: str) -> None:
+    from .dates import dates_in
+    spans = dates_in(text)
+    if spans:
+        try:
+            conn.executemany("INSERT INTO chunk_dates (chunk_id, document_id, day_from, day_to) VALUES (?,?,?,?)",
+                             [(chunk_id, doc_id, a, b) for a, b in spans])
+        except Exception:  # noqa: BLE001 - a database from before migration 0034
+            pass
+
+
+def _drop_dates(conn, doc_id: str) -> None:
+    try:
+        conn.execute("DELETE FROM chunk_dates WHERE document_id=?", (doc_id,))
+    except Exception:  # noqa: BLE001 - before migration 0034
+        pass
+
+
+def _by_date(conn, query: str, hits: list[Hit]) -> list[Hit]:
+    """A question about a time ("in March", "last year", "Q3 2025"): passages that mention a date in that span rank
+    higher and carry the matching date (`Hit.dated`), which the evidence shows. No time in the question: unchanged."""
+    from .dates import overlaps, time_span
+    span = time_span(query)
+    if not span or not hits:
+        return hits
+    ids = [h.chunk_id for h in hits]
+    try:
+        rows_ = conn.execute(f"SELECT chunk_id, day_from, day_to FROM chunk_dates WHERE chunk_id IN ({','.join('?' * len(ids))})",
+                             ids).fetchall()
+    except Exception:  # noqa: BLE001 - before migration 0034
+        return hits
+    dated: dict[int, str] = {}
+    for cid, a, b in rows_:
+        if overlaps(span, a, b) and cid not in dated:
+            dated[cid] = a if a == b else f"{a} to {b}"
+    for h in hits:
+        if h.chunk_id in dated:
+            h.score *= DATE_BOOST
+            h.dated = dated[h.chunk_id]
+    return sorted(hits, key=lambda h: h.score, reverse=True)

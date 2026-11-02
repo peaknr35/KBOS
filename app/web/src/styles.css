@@ -599,3 +599,17 @@ hr.sep { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 }
 .kb-draft { flex-wrap: wrap; align-items: center; gap: 8px; }
 .kb-draft .muted { flex: 1 1 200px; }
+
+/* Memory to check on the phone (M62): the review rows wrap so Keep / Edit & keep / Reject stay big enough to tap */
+.trust-pocket .card { padding: 8px; box-shadow: none; }
+.trust-pocket .list-item { flex-wrap: wrap; }
+.trust-pocket .list-item > .row { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
+.trust-pocket .grid-2 { grid-template-columns: 1fr; }
+.trust-pocket { min-width: 0; overflow: hidden; }
+.trust-pocket .list-item { flex-direction: column; align-items: stretch !important; gap: 6px; }
+.trust-pocket .list-item > * { min-width: 0; max-width: 100%; }
+.trust-pocket .note-box, .trust-pocket .list-item div { overflow-wrap: anywhere; }
+.trust-pocket .list-item > .row { justify-content: flex-start; }
+.pocket { min-width: 0; max-width: 100%; }
+.trust-pocket .grid, .trust-pocket .grid-2 { grid-template-columns: minmax(0, 1fr) !important; }
+.trust-pocket .list, .trust-pocket .card { min-width: 0; max-width: 100%; }

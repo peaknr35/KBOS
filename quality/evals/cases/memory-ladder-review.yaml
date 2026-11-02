@@ -1,0 +1,16 @@
+id: memory-ladder-review
+area: memory
+description: Trust level "review" keeps what you say and applies a change you state; a replacement from another AI tool waits for you (M57, M61).
+input:
+  type: memory_script
+  trust_level: review
+  steps:
+    - observe: "I live in Lisbon."
+    - observe: "I moved to Berlin."
+    - remember: "I live in Porto"
+      source: claude
+  ask: where do I live
+expect:
+  equals: { actions: "accept accept propose", active: 1 }
+  contains: ["Berlin"]
+  not_contains: ["Lisbon", "Porto"]

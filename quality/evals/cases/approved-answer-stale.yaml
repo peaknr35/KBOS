@@ -1,0 +1,12 @@
+id: approved-answer-stale
+area: proof
+description: When a document an approved answer cites changes, the approved answer is not given; it needs your re-check (M57).
+input:
+  type: approved_answer
+  doc: "# Price sheet\nThe weekend callout fee is 180 dollars, starting November 1."
+  question: What is the weekend callout fee?
+  change_doc: "# Price sheet\nThe weekend callout fee is 200 dollars, starting January 1."
+  ask: What is the weekend callout fee?
+expect:
+  equals: { approved: false }
+  not_contains: ["Approved by"]

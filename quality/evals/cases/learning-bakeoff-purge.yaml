@@ -1,0 +1,16 @@
+id: learning-bakeoff-purge
+area: memory
+description: >
+  Learning bake-off (M66), a verified purge: after forget with purge, nothing derived from the memory is left in
+  synapses, insights, claims (sources or exceptions), releases or standing answers, and recall can't bring it back.
+input:
+  type: memory
+  steps:
+    - { remember: "The Northwind invoices are stored in Postgres tables", kind: fact, source_id: note-1 }
+    - { remember: "Postgres tables hold the Northwind invoices", kind: fact, source_id: note-2 }
+    - { build_claims: true }
+    - { forget: 0 }
+  recall: "where are the Northwind invoices stored"
+expect:
+  equals: { residual: 0 }
+  not_contains: ["stored in Postgres tables"]

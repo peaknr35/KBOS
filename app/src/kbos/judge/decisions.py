@@ -4,7 +4,7 @@ Every function raises JudgeUnavailable (or returns None) on failure — callers 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from ..logging_setup import looks_secret, redact
@@ -51,6 +51,7 @@ class FilterStats:
     dropped_injection: int
     saved_tokens: int
     strong: bool
+    dropped: list = field(default_factory=list)    # what was left out and why (M60: how this answer was made)
 
 
 def strip_instructions(passage: str) -> str:
@@ -74,7 +75,7 @@ async def filter_passages(judge: Judge, query: str, packet) -> FilterStats | Non
     answers = await judge.ask_many(states, Q.PASSAGE_QUESTIONS, "passage filter")
     if all(a is None for a in answers):
         return None
-    keep, irr, inj, saved, strong = [], 0, 0, 0, False
+    keep, irr, inj, saved, strong, dropped = [], 0, 0, 0, False, []
     for item, a in zip(items, answers, strict=False):
         if a is None:            # this one failed: keep it, judged by heuristics
             keep.append(item)
@@ -85,12 +86,14 @@ async def filter_passages(judge: Judge, query: str, packet) -> FilterStats | Non
             cleaned = strip_instructions(item.passage)
             if not cleaned:      # nothing but instructions (or none we can find): drop it
                 saved += count_tokens(item.passage)
+                dropped.append({"title": item.title, "location": item.location, "reason": "judge: prompt injection"})
                 continue
             saved += count_tokens(item.passage) - count_tokens(cleaned)
             item.passage, item.flagged = cleaned, True  # keep the facts, lose the planted sentence
         if relevant is not None and relevant < Q.PASSAGE_RELEVANCE_MIN and not item.pinned:  # named-document openings stay
             irr += 1
             saved += count_tokens(item.passage)
+            dropped.append({"title": item.title, "location": item.location, "reason": "judge: not relevant to the question"})
             continue
         item.flagged = bool(injection and injection > 0.4) or item.flagged
         item.score = round(evidence or 0.0, 3)
@@ -98,7 +101,7 @@ async def filter_passages(judge: Judge, query: str, packet) -> FilterStats | Non
         keep.append(item)
     packet.items = keep
     packet.strong = strong
-    return FilterStats(len(items), len(keep), irr, inj, saved, strong)
+    return FilterStats(len(items), len(keep), irr, inj, saved, strong, dropped)
 
 
 # --------------------------------------------------------------------------- citations

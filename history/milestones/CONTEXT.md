@@ -57,6 +57,18 @@ to report status, scan these files; don't keep a separate table.
 | `M52-prompt-evals-small-models` | per-prompt-group scores and gate, the decision log with outcomes, small models promoted only with proof |
 | `M54-safety-nets` | Safety nets: a mistake log that turns repeats into rules, `kbos review` that fails closed, client data stays local, model licenses checked |
 | `M55-next-yes` | Next yes: setup is an interview that configures KBOS from your answers; every install gets a proof folder, `kbos acceptance` measures your own questions, `kbos pitch` drafts a pitch from claims you can back up |
+| `M56-temporal-memory` | Temporal memory: one current value per single-value fact with dated history, `--as-of` recall, contradictions labelled DISPUTED, someone else's words and standing instructions wait for you, `kbos memory review` |
+| `M57-proof` | Proof: approved answers (given again until their sources change), time saved timed by a person, the same model with vs without KBOS, the memory trust ladder |
+| `M58-troubleshooting` | Guided troubleshooting: playbooks of checks and causes; the cheapest useful check next; a cause named only when one is left and confirmed; contradictions stop; no fix called proven |
+| `M59-memory-upgrades` | A rolling summary keeps long chats' thread; recall can weigh freshness by kind and past help (`recency_decay`, off until measured) |
+| `M60-trust-you-can-check` | Memory you can audit: sources link to where they came from, edit & keep / reject in Review, "Still true?" for old facts, how each answer was made, export and import, trust health, a plain privacy notice, MCP first |
+| `M65-notes-to-features` | from the owner's notes: access that ends (grants for one job), the launch check (49 items, fix prompts), the privacy statement and erasing one person; faster voice skipped for the feature freeze |
+| `M66-proving-it-learns` | proving it learns: scoped exceptions, claims that keep them, the learning bake-off, the session-start brief and Claude Code hook, standing questions, the comparison with a KBOS row |
+| `M67-ari-ideas` | five borrowed ideas (freeze exception): the reasoning gate, context packs with needles and routing by task shape, stages that go stale, counterfactual memories from council, the session observer (log-only first) |
+| `M64-local-and-launch` | privacy local really means local (named exceptions, every connection in the notice), the 60-second demo script, a PyPI build that works without the repo, a keeps-everything baseline in the benchmark |
+| `M63-this-phone` | Your iPhone through Apple Shortcuts: off / capture / sync (one Notes folder, one Reminders list, 7 days of calendar) / act (suggested reminders, asked first) |
+| `M62-hardening` | Optional encryption at rest (SQLCipher), tree-sitter optional, check_icm without git, dashboard in five sections with Proof, dashboard tests |
+| `M61-trust-benchmark` | One test set for KBOS, Mem0 and Letta (recall, stale, injection, approval), held-out score reported; `review` now applies your stated changes and holds everything from others |
 | `M53-architecture-map` | `kbos architecture`: the parts, their links, and the recorded reason for each |
 | `M34-context-lab` | Context Lab: the same graded questions under different context strategies (all, selected, summary, KBOS's search, ± ICM folder) and perturbations; code grading; the competition and client-audit suites |
 | `M29-cognitive-loop` | memory restructured by type (working / episodic / semantic / procedural / metamemory), append-only episodes, 👍 / 👎 feedback, outcome-gated learning, abstaining recall, lessons need evidence + a test, failure attribution, memory evals, the loop as stage contracts |

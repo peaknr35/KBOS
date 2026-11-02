@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import resource
+import signal
 import subprocess
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,15 +32,31 @@ def run_code(code: str, timeout: int) -> dict:
         path = os.path.join(d, "main.py")
         with open(path, "w", encoding="utf-8") as f:
             f.write(code)
+        # Its own process group: on timeout the whole group is killed, so a child the code started (a sleeping
+        # grandchild still holding stdout) can't outlive the run or hang the request.
+        p = subprocess.Popen(
+            ["python", "-I", path], cwd=d, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            preexec_fn=_limits, start_new_session=True, env={"PATH": "/usr/local/bin:/usr/bin", "HOME": d},
+        )
         try:
-            p = subprocess.run(
-                ["python", "-I", path], cwd=d, capture_output=True, text=True,
-                timeout=timeout, preexec_fn=_limits, env={"PATH": "/usr/local/bin:/usr/bin", "HOME": d},
-            )
-            return {"exit_code": p.returncode, "stdout": p.stdout[-MAX_OUTPUT:], "stderr": p.stderr[-MAX_OUTPUT:], "timed_out": False}
-        except subprocess.TimeoutExpired as e:
-            out = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-            return {"exit_code": -1, "stdout": out[-MAX_OUTPUT:], "stderr": "timed out", "timed_out": True}
+            out, err = p.communicate(timeout=timeout)
+            return {"exit_code": p.returncode, "stdout": out[-MAX_OUTPUT:], "stderr": err[-MAX_OUTPUT:], "timed_out": False}
+        except subprocess.TimeoutExpired:
+            _kill_group(p)
+            try:
+                out, _ = p.communicate(timeout=2)
+            except subprocess.TimeoutExpired:
+                out = ""
+            return {"exit_code": -1, "stdout": (out or "")[-MAX_OUTPUT:], "stderr": "timed out", "timed_out": True}
+        finally:
+            _kill_group(p)                      # anything the code left running in the background goes too
+
+
+def _kill_group(p: subprocess.Popen) -> None:
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 class Handler(BaseHTTPRequestHandler):

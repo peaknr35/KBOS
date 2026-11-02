@@ -1,0 +1,120 @@
+# The launch check (M65): what to have in place before you launch something you built, in four groups.
+# how: auto = KBOS looks for signs of it in the code (signs, not proof) · ask = only you can say (answered once,
+# saved in data/launch/<project>.yaml) · special = a dedicated check in security/launch.py.
+# find: regexes; any match in the project's code or config counts as a sign. prompt: what to tell your AI to fix it.
+items:
+  # ---------------- code ----------------
+  - {id: auth, group: code, title: Authentication, how: auto,
+     find: ['passport', 'next-auth|nextauth', 'supabase\.auth', '@clerk/', 'auth0', 'firebase/auth', 'flask_login', 'django\.contrib\.auth', 'fastapi\.security', 'jsonwebtoken|\bjwt\b', 'bcrypt|argon2', 'lucia'],
+     prompt: "Add authentication to every route that reads or changes user data, using a maintained library (not hand-rolled), with passwords hashed by bcrypt or argon2."}
+  - {id: encryption-in-transit, group: code, title: Encryption in transit (HTTPS only), how: auto,
+     find: ['Strict-Transport-Security', 'hsts', 'forceHTTPS|force_https|HTTPS_ONLY|SECURE_SSL_REDIRECT'],
+     prompt: "Serve everything over HTTPS only: redirect HTTP to HTTPS and send a Strict-Transport-Security header."}
+  - {id: sessions, group: code, title: Session handling, how: auto,
+     find: ['express-session|cookie-session|iron-session', 'httpOnly|HttpOnly', 'SameSite|sameSite', 'SESSION_COOKIE_SECURE'],
+     prompt: "Make session cookies httpOnly, secure and SameSite=Lax (or Strict), expire them, and rotate the session id at login."}
+  - {id: error-boundaries, group: code, title: Error boundaries, how: auto,
+     find: ['ErrorBoundary|componentDidCatch', 'error\.tsx', 'exception_handler', 'app\.use\(\s*\(\s*err', 'errorHandler'],
+     prompt: "Add error boundaries in the UI and one error handler on the server that logs the error and shows users a plain message, never a stack trace."}
+  - {id: rate-limiting, group: code, title: Rate limiting (login, sign-up, password reset, API), how: auto,
+     find: ['express-rate-limit', 'rate-limiter-flexible', 'slowapi', '@upstash/ratelimit', 'ratelimit|RateLimit|rateLimit', 'throttle'],
+     prompt: "Rate-limit login, registration and password reset per IP per minute, and the API per key, returning 429 with Retry-After. If you use Cloudflare, also add the rule at the edge so bots never reach the server."}
+  - {id: input-validation, group: code, title: Input validation, how: auto,
+     find: ['from .zod.|require\(.zod.\)|\bz\.object', '\bjoi\b|\byup\b|valibot', 'pydantic|BaseModel', 'class-validator|express-validator', 'marshmallow'],
+     prompt: "Validate every request body, query and form against a schema (zod, pydantic…) on the server, and reject anything that doesn't match."}
+  - {id: logging, group: code, title: Logging, how: auto,
+     find: ['winston|pino|morgan', 'logging\.getLogger|structlog|loguru', 'console\.error'],
+     prompt: "Log requests, errors and sign-ins in a structured way, never passwords, tokens or personal data, and keep the logs somewhere you can search."}
+  - {id: backups, group: operations, title: Backups, how: auto,
+     find: ['pg_dump|mysqldump|mongodump', 'backup', 'point.in.time|PITR'],
+     prompt: "Back up the database automatically every day, keep at least 7 days, store a copy somewhere else, and test a restore."}
+  - {id: monitoring, group: operations, title: Monitoring and alerts, how: auto,
+     find: ['@sentry/|sentry_sdk|sentry', 'datadog|newrelic|honeybadger|bugsnag|logtail', 'opentelemetry|prometheus', 'uptime|healthz|health_check'],
+     prompt: "Add error tracking and an uptime check that alerts you within minutes when the app or a key flow breaks."}
+  - {id: dependency-scanning, group: operations, title: Dependency scanning, how: auto,
+     find: ['dependabot', 'renovate', 'pip-audit|npm audit|pnpm audit|yarn audit', 'snyk|osv-scanner'],
+     prompt: "Turn on Dependabot (or Renovate) and run npm audit / pip-audit in CI so known-vulnerable packages fail the build."}
+  - {id: secure-coding, group: code, title: Secure coding (no planted problems), how: special,
+     prompt: "Fix every high finding from `kbos secure audit`: secrets in code, SQL built from strings, shell=True, eval, TLS checks turned off."}
+  - {id: csrf, group: code, title: CSRF protection, how: auto,
+     find: ['csurf|csrf|xsrf|CSRF', 'CsrfViewMiddleware', 'SameSite=Strict|sameSite:\s*.strict'],
+     prompt: "Protect every form and state-changing request against CSRF: SameSite cookies plus a CSRF token, or check the Origin header."}
+  - {id: csp, group: code, title: Content Security Policy, how: auto,
+     find: ['Content-Security-Policy|contentSecurityPolicy', 'helmet'],
+     prompt: "Send a Content-Security-Policy header that allows scripts only from your own origin (no unsafe-inline), and test the pages still work."}
+  - {id: session-security, group: code, title: Secure session management (timeouts, logout, rotation), how: auto,
+     find: ['maxAge|max_age|expiresIn|SESSION_COOKIE_AGE', 'logout|signOut|sign_out', 'regenerate\(|rotate'],
+     prompt: "Expire idle sessions, end them fully on logout on the server, and issue a new session id after login."}
+  - {id: mfa, group: code, title: Multi-factor authentication, how: auto,
+     find: ['totp|otplib|speakeasy|pyotp', '\bmfa\b|two.factor|2fa', 'webauthn|passkey'],
+     prompt: "Offer multi-factor authentication (an authenticator app or passkeys), and require it for admin accounts."}
+  - {id: security-headers, group: code, title: Security headers, how: auto,
+     find: ['helmet', 'X-Content-Type-Options', 'X-Frame-Options|frame-ancestors', 'Referrer-Policy'],
+     prompt: "Send X-Content-Type-Options: nosniff, X-Frame-Options: DENY (or CSP frame-ancestors), Referrer-Policy and HSTS on every response."}
+  - {id: encryption-at-rest, group: data, title: Encryption at rest, how: auto,
+     find: ['encrypt|Encrypt', 'AES|aes-256|fernet|Fernet', 'pgcrypto|kms|KMS|sqlcipher'],
+     prompt: "Make sure the database and file storage are encrypted at rest (your host's setting), and encrypt especially sensitive fields yourself."}
+  - {id: api-design, group: code, title: Secure API design (every route checks who is asking), how: auto,
+     find: ['requireAuth|isAuthenticated|authMiddleware|withAuth', 'Depends\(.*(auth|user)', '@login_required|@require', 'row level security|create policy'],
+     prompt: "Check on every API route who is asking and whether they may see that exact record (not just that they're logged in). On Supabase, turn on row-level security for every table."}
+  - {id: audits, group: operations, title: Regular security audits, how: ask, prompt: "Put a security review on the calendar every quarter and before each big launch: run kbos launch check and kbos secure audit, and fix what they find."}
+  - {id: incident-plan, group: operations, title: Incident response plan, how: special,
+     prompt: "Write a one-page incident plan: who to call, how to shut off access, how to tell affected users and regulators (GDPR: within 72 hours), and where the backups are."}
+  - {id: access-control, group: code, title: User access controls and permissions, how: auto,
+     find: ['\brole\b|roles|rbac|RBAC', 'permission|isAdmin|is_admin|can\(', 'policy'],
+     prompt: "Give each user only what they need: roles for admin vs user, checked on the server, and no shared admin accounts."}
+  - {id: sdlc, group: operations, title: Secure development lifecycle (CI on every change), how: auto,
+     find: ['\.github/workflows', 'gitlab-ci|circleci|azure-pipelines'],
+     prompt: "Run tests, lint and the security checks in CI on every pull request, and block the merge when they fail."}
+  - {id: threat-model, group: operations, title: Threat modeling, how: ask, prompt: "List what an attacker would want (accounts, payments, customer data), how they'd try (bots, injection, stolen tokens), and the one control that stops each."}
+  - {id: vuln-scanning, group: operations, title: Vulnerability scanning, how: auto,
+     find: ['trivy|grype', 'zaproxy|owasp zap|nuclei', 'dependabot|snyk|osv-scanner'],
+     prompt: "Scan your container or host and your live site for known vulnerabilities on a schedule (Trivy for images, OWASP ZAP for the site)."}
+  - {id: pentest, group: operations, title: Penetration testing, how: ask, prompt: "Before handling other people's money or sensitive data, have someone independent try to break in, and fix what they find."}
+  - {id: dev-training, group: operations, title: Security training for whoever builds it, how: ask, prompt: "Make sure everyone who ships code (you included) knows the OWASP Top 10, and reviews AI-written code for it."}
+  - {id: security-events, group: operations, title: Logging security events, how: auto,
+     find: ['audit.?log|audit_log|AuditLog', 'login.?attempt|failed.?login|login_failed', 'security.?event'],
+     prompt: "Record security events (sign-ins, failed sign-ins, password and permission changes, data exports) in a log only admins can read."}
+  - {id: dlp, group: data, title: Data loss prevention, how: ask, prompt: "Decide which data must never leave (customer lists, payment data) and block or alert on bulk exports and on sending it to AI chat tools."}
+  - {id: config-management, group: operations, title: Secure configuration (secrets out of the code), how: special,
+     prompt: "Keep secrets in environment variables or a secrets manager, commit a .env.example without values, and make sure .env is in .gitignore."}
+  - {id: network-controls, group: operations, title: Network security controls (firewall, edge), how: special,
+     prompt: "Put the app behind an edge firewall: on Cloudflare, add rate-limit rules on login/registration/password reset, bot rules on pricing/checkout/API docs, and WAF rules for SQL injection, XSS and path traversal, so attacks are dropped before your server pays for them."}
+  - {id: sast-dast, group: operations, title: Application security testing (SAST/DAST), how: auto,
+     find: ['codeql|CodeQL', 'semgrep|bandit|sonar', 'zaproxy|owasp zap'],
+     prompt: "Add a static scanner (CodeQL or Semgrep) to CI, and a dynamic scan (OWASP ZAP) against a staging copy of the site."}
+  - {id: third-party, group: operations, title: Third-party dependencies pinned, how: special,
+     prompt: "Commit a lockfile (package-lock.json, pnpm-lock.yaml, poetry.lock or requirements with pinned versions) so every install gets the versions you tested."}
+  - {id: backup-recovery, group: operations, title: Backup recovery tested, how: ask, prompt: "Restore last night's backup into a fresh database once a quarter and time it, so you know recovery actually works."}
+  - {id: privacy-compliance, group: data, title: Privacy policy matches what the app collects, how: special,
+     prompt: "Rewrite the privacy policy from what the app really collects (list each: emails, payment details, usage analytics, cookies…), why, who receives it (Stripe, analytics…), how long you keep it, and how someone asks for a copy or deletion."}
+  - {id: deployment, group: operations, title: Secure deployment, how: auto,
+     find: ['vercel\.json|wrangler\.toml|fly\.toml|render\.yaml|netlify\.toml', 'Dockerfile', 'railway'],
+     prompt: "Deploy only from CI, with production secrets set in the host (never in the repo), and debug mode off in production."}
+  - {id: change-management, group: operations, title: Change management (reviewed changes), how: auto,
+     find: ['CODEOWNERS', 'pull_request_template', 'ai-review|coderabbit|sourcery'],
+     prompt: "Require a review on every change, and add an AI reviewer tuned for logic, auth, payments and deletions (not style) that must pass before merge."}
+  - {id: incident-reporting, group: operations, title: A way to report security problems, how: special,
+     prompt: "Add a SECURITY.md (or a /security page) with an email address for reporting vulnerabilities, and answer within days."}
+  - {id: patching, group: operations, title: Updates and patch management, how: auto,
+     find: ['dependabot|renovate'],
+     prompt: "Merge security updates within a week: Dependabot or Renovate opens them, CI tests them."}
+  - {id: threat-intel, group: operations, title: Threat intelligence, how: ask, prompt: "Subscribe to security advisories for the frameworks and platforms you use (GitHub advisories, your host's status page)."}
+  - {id: cloud-config, group: operations, title: Secure cloud configuration, how: ask, prompt: "Check your hosting and database settings: no public buckets, database not open to the internet, least-privilege API keys, MFA on every cloud account."}
+  - {id: api-throttling, group: code, title: API rate limiting and throttling, how: auto,
+     find: ['express-rate-limit|rate-limiter-flexible|slowapi|@upstash/ratelimit', 'ratelimit|RateLimit|rateLimit|throttle'],
+     prompt: "Throttle the API per key and per IP, with tighter limits on expensive calls (AI requests, exports, search)."}
+  - {id: sanitization, group: code, title: User input sanitization (XSS), how: auto,
+     find: ['DOMPurify|dompurify', 'sanitize|bleach|xss', 'escapeHtml|html\.escape'],
+     prompt: "Never insert user text as raw HTML: escape it, or sanitize it with DOMPurify, and avoid dangerouslySetInnerHTML."}
+  - {id: awareness, group: operations, title: Security awareness for everyone, how: ask, prompt: "Teach everyone with access to spot phishing and never paste logins, client data or contracts into AI chat tools."}
+  - {id: data-deletion, group: data, title: Users can have their data deleted, how: special,
+     prompt: "Build a real delete: one action that removes a user's account and every record about them (and from search indexes), logs that it happened, and tells them it's done. GDPR requires it."}
+  - {id: insider-threats, group: operations, title: Monitoring for insider threats, how: ask, prompt: "Remove access the day someone leaves, review who has admin every quarter, and log admin actions."}
+  - {id: continuity, group: operations, title: Business continuity plan, how: ask, prompt: "Write what happens if your host, payment provider or you are unavailable for a week: backups elsewhere, a status page, who can take over."}
+  - {id: policy-review, group: operations, title: Regular review of security policies, how: ask, prompt: "Re-read your security and privacy policies every six months and after every incident; update them to match what the app does now."}
+  # ---------------- business protection ----------------
+  - {id: insurance, group: business, title: Cyber liability insurance, how: ask,
+     prompt: "Get a cyber liability quote (often $200–$600 a year for a small SaaS). Underwriters will ask for vulnerability scans, access controls and encryption at rest, so this check is your evidence."}
+  - {id: platform-terms, group: business, title: Platform terms read (limits of liability), how: special,
+     prompt: "Read the limitation-of-liability section of each platform you build on. Most cap what they owe you at one month's fees, so your backups, insurance and contracts have to cover the rest."}

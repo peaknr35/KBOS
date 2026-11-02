@@ -33,7 +33,9 @@
         "artifact",
         "error",
         "done",
-        "usage"
+        "usage",
+        "check",
+        "artifact_stale"
       ]
     },
     "stage": {

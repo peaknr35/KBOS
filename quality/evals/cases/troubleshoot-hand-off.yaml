@@ -1,0 +1,10 @@
+id: troubleshoot-hand-off
+area: troubleshoot
+description: When every known cause is ruled out, it hands the problem to a person instead of guessing (M58).
+input:
+  type: troubleshoot
+  playbook: no-hot-water
+  readings: { heater_type: gas, which_taps: all, thermostat: normal, pilot: lit }
+expect:
+  equals: { status: no_cause, cause: "" }
+  contains: ["person"]

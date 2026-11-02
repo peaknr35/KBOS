@@ -1,4 +1,5 @@
-"""Import what other assistants already know about you: a Claude memory export and a Perplexity data export.
+"""Import what other assistants already know about you: a Claude memory export and a Perplexity data export. And your
+own KBOS export (`kbos memory export`, M60), which comes back exactly as it was: same ids, statuses and history.
 
   Claude memory export (folder of markdown: preferences.md, profile.md, areas/, people/, projects/, topics/)
       every bullet → one memory; preferences.md → preference, the rest → fact; the file (e.g. areas/codsee.md) becomes
@@ -42,6 +43,14 @@ SKIP_PROFILE = {"USER_ID", "ID"}
 
 def detect(path: Path) -> str | None:
     p = Path(path)
+    from ..export import FORMAT, MARKER
+    if p.is_file() and p.suffix == ".json":                  # a KBOS memory export (M60): restored exactly as it was
+        try:
+            return "kbos" if json.loads(p.read_text(encoding="utf-8")).get("format") == FORMAT else None
+        except (ValueError, AttributeError):
+            return None
+    if p.is_dir() and (p / MARKER).is_file():
+        return "kbos-md"
     if p.is_dir() and (any(p.rglob("preferences.md")) or any(p.rglob("profile.md"))):
         return "claude"
     if p.is_dir() and (any(p.glob("user-data-*.xlsx")) or any(p.glob("conversations-*.json"))):
@@ -129,7 +138,16 @@ def run_import(svc, path: Path, dry_run: bool = False, progress=None) -> dict:
     path = Path(path)
     fmt = detect(path)
     if fmt is None:
-        raise ValueError(f"{path}: not a Claude memory export or a Perplexity data export")
+        raise ValueError(f"{path}: not a KBOS, Claude or Perplexity memory export")
+    if fmt in ("kbos", "kbos-md"):                           # your own KBOS export: back exactly as it was (M60)
+        from .. import export
+        data = json.loads(path.read_text(encoding="utf-8")) if fmt == "kbos" else export.read_md(path)
+        out = {"format": fmt, "memories_found": len(data["memories"]), "threads_found": 0, "questions": 0,
+               "sources_found": len(data.get("sources") or []), "history_found": len(data.get("history") or [])}
+        if not dry_run:
+            out["restored"] = export.restore(svc.db.conn, data)
+            out["memories"] = {"restored": out["restored"]["memories"]}
+        return out
     gate_only = Memory(svc.db, svc.settings, judge=None)     # bulk import: deterministic policy, no judge calls
     if fmt == "claude":
         mems, threads, source = claude_items(path), [], "claude"

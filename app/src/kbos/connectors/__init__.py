@@ -70,9 +70,32 @@ def blocked(settings: Settings, cfg: ConnectorCfg) -> str | None:
         return "that is KBOS itself (it would call itself in a loop)"
     if not cfg.is_local and settings.privacy.level == "local":
         return "privacy level is 'local' and this connector is on the network"
-    if cfg.desktop and settings.computer.access != "full":
-        return "desktop control needs [computer] access = \"full\" (kbos computer access full)"
+    if cfg.desktop and settings.computer.access != "full" and not _granted(settings, cfg, "computer-full"):
+        return "desktop control needs [computer] access = \"full\" (kbos computer access full, or a grant for one job)"
+    if getattr(cfg, "needs_grant", False) and not _granted(settings, cfg):
+        return f'needs a grant for one written job: kbos grant connector:{cfg.name} --job "…" --for 30m'
     return None
+
+
+_GRANT_DB: dict = {}
+
+
+def _granted(settings: Settings, cfg: ConnectorCfg, kind: str = "connector") -> bool:
+    """An open grant (runtime/grants.py, M65) for this connector, or for full computer access."""
+    try:
+        from ..runtime import grants
+        from ..storage import Database
+        key = str(settings.db_path)
+        if key not in _GRANT_DB and not settings.db_path.is_file():
+            return False                     # no database: nothing was granted (and never create one just to look)
+        if key not in _GRANT_DB:
+            _GRANT_DB[key] = Database(settings.db_path)
+        conn = _GRANT_DB[key].conn
+        if kind == "computer-full":
+            return grants.effective(conn, settings) == "full"
+        return grants.connector_open(conn, cfg.name)
+    except Exception:  # noqa: BLE001 - no database yet: nothing was granted
+        return False
 
 
 def is_self(settings: Settings, cfg: ConnectorCfg) -> bool:

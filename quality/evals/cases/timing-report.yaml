@@ -1,0 +1,9 @@
+id: timing-report
+area: proof
+description: Time saved is the difference of medians from cases a person timed, the usual way vs with KBOS (M57).
+input:
+  type: timing_report
+  baseline: [12, 10, 14]
+  assisted: [2, 4]
+expect:
+  equals: { minutes_saved: 9.0, percent_faster: 75 }

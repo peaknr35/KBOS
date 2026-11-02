@@ -1,0 +1,10 @@
+id: troubleshoot-correct-stop
+area: troubleshoot
+description: With two causes still possible, no cause is named; it names the one check to make next (the correct stop, M58).
+input:
+  type: troubleshoot
+  playbook: no-hot-water
+  readings: { heater_type: gas, which_taps: all }
+expect:
+  equals: { status: need_check, cause: "" }
+  contains: ["next check"]

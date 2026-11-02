@@ -65,11 +65,11 @@ export function NeuralStats() {
           <div className="stat"><span>Mode</span><b>{config ? `${config.mode} · ${config.privacy} · ${config.default_provider}` : "—"}</b></div>
           {mods && (
             <>
-              <div className="stat-group" title="Computed from what is actually happening — never animated for show">NEUROMODULATORS</div>
-              <Bar label="DA" value={mods.da.level} color="#facc15" title={`${mods.da.name} — ${mods.da.means}: ${mods.da.why}`} />
-              <Bar label="ACH" value={mods.ach.level} color="#60a5fa" title={`${mods.ach.name} — ${mods.ach.means}: ${mods.ach.why}`} />
-              <Bar label="NE" value={mods.ne.level} color="#f87171" title={`${mods.ne.name} — ${mods.ne.means}: ${mods.ne.why}`} />
-              <Bar label="5HT" value={mods.sht.level} color="#34d399" title={`${mods.sht.name} — ${mods.sht.means}: ${mods.sht.why}`} />
+              <div className="stat-group" title="Computed from what is actually happening — never animated for show">HOW IT'S RUNNING</div>
+              <Bar label="WINS" value={mods.da.level} color="#facc15" title={`Recent wins vs setbacks: ${mods.da.why}`} />
+              <Bar label="FOCUS" value={mods.ach.level} color="#60a5fa" title={`How focused the work is: ${mods.ach.why}`} />
+              <Bar label="LOAD" value={mods.ne.level} color="#f87171" title={`How much is going on: ${mods.ne.why}`} />
+              <Bar label="CALM" value={mods.sht.level} color="#34d399" title={`How settled things are: ${mods.sht.why}`} />
             </>
           )}
           <Bar label="BUSY" value={busy} color="#22d3ee" title="Highest region firing right now (0 when idle — no fake activity)" />

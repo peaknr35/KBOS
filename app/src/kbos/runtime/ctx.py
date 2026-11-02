@@ -36,6 +36,7 @@ class TaskCtx:
     on_event: Callable[[dict], None] | None = None          # ephemeral sink
     kept_artifacts: list[dict] = field(default_factory=list)
     tokens_used: int = 0
+    pack_applied: bool = False                                # upstream material was handed over as a context pack (M67)
 
     @property
     def role(self) -> str:
@@ -90,10 +91,10 @@ class TaskCtx:
                   saved_usd=getattr(completion, "saved_usd", 0.0), context={"parts": parts or {}})
 
     # ---------- artifacts ----------
-    def save_artifact(self, kind: str, title: str, content, mime: str | None = None) -> dict:
+    def save_artifact(self, kind: str, title: str, content, mime: str | None = None, inputs: list[str] | None = None) -> dict:
         if self.ephemeral:
             return self.keep_artifact(kind, title, content if isinstance(content, str) else json.dumps(content))
-        return self.svc.artifacts.save(self.run["id"], self.task.get("id"), kind, title, content, mime)
+        return self.svc.artifacts.save(self.run["id"], self.task.get("id"), kind, title, content, mime, inputs=inputs)
 
     def keep_artifact(self, kind: str, title: str, content: str) -> dict:
         art = {"id": new_id("art"), "kind": kind, "title": title, "content": content, "run_id": self.run.get("id")}

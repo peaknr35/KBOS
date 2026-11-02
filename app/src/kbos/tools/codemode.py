@@ -157,7 +157,7 @@ async def gateway_call(svc, token: str, tool: str, args: dict) -> dict:
         raise GatewayError(f"at most {MAX_CALLS} tool calls per script", 429)
     allowed = json.loads(allowed_json or "[]")
     reg = svc.tools
-    ok, why = reg.check(tool, allowed)
+    ok, why = reg.check(tool, allowed, run_id=run_id)
     if not ok:
         raise GatewayError(why, 403)
     t = reg.tools[tool]

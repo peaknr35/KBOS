@@ -64,6 +64,7 @@ def link(body: LinkIn, request: Request, _: Caller = Depends(caller)) -> dict:
 @router.get("/api/config")
 def public_config(request: Request, _: Caller = Depends(caller)) -> dict:
     """What the dashboard needs to render: mode, privacy, providers (never keys)."""
+    from ..privacy import notice
     s = request.app.state.services.settings
     return {
         "mode": s.server.mode,
@@ -72,4 +73,5 @@ def public_config(request: Request, _: Caller = Depends(caller)) -> dict:
         "providers": list_providers(s),
         "web_search": s.web_allowed,
         "require_spec_approval": s.runtime.require_spec_approval,
+        "privacy_notice": notice(s),          # what leaves this computer, in plain words (M60)
     }

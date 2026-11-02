@@ -2,7 +2,7 @@
 
 ## Purpose
 Each folder adds tools (loader: `app/src/kbos/tools/plugins.py`). A plugin turns on only when every key in its manifest's
-`env` is set in `.env`; `kbos plugins` shows which are on and which keys are missing. Hot-reloaded: no restart needed.
+`env` is set in `.env`; `kbos plugins` shows which are on and which keys are missing. Hot-reloaded: no restart needed (plugin code, and keys added to `.env`: `config.refresh_env` re-reads it when it changes).
 
 | Plugin | Keys in `.env` | Tools (✋ = waits for your approval) |
 |---|---|---|

@@ -1,4 +1,4 @@
-# docs/connect/ — plug your second brain into any AI tool
+# docs/connect/ — plug KBOS into any AI tool
 
 Pick the tool you use. Each page is one setup step plus a test question.
 
@@ -13,6 +13,7 @@ Pick the tool you use. Each page is one setup step plus a test question.
 | **Gmail** (read-only): your threads into your knowledge, login and 2FA mail skipped | Google OAuth, `gmail.readonly` | [gmail.md](gmail.md) |
 | **Claude Code sessions**: what you and Claude said, from `~/.claude/projects` | local files | [claude-code-sessions.md](claude-code-sessions.md) |
 | **Your phone** (Pocket Mission Control): KBOS over Tailscale + alerts and replies on your Telegram bot | Tailscale + Telegram | [phone.md](phone.md) |
+| **Your iPhone** (This phone): notes, ideas, a Reminders list and your calendar through Apple Shortcuts; four levels: off, capture, sync, act | Shortcuts over Tailscale | [iphone.md](iphone.md) |
 | **The other way:** KBOS → your services (any MCP server, import Claude's connectors, sync business data) | connectors | [connectors.md](connectors.md) |
 
 Reference: every MCP tool, the HTTP `/mcp` transport, and using Claude Code *as* a KBOS research worker:

@@ -27,6 +27,9 @@ CHECKLIST = [
     "No secrets, prompts or document text are logged",
 ]
 SEVERITIES = ("critical", "warning", "info")
+# what prompt.md asks for; an unknown category is kept as written (only the severity decides whether it blocks)
+CATEGORIES = ("logic", "injection", "edge-case", "performance", "agent-safety", "secrets", "cost", "prompt-injection",
+              "scope", "unverified")
 
 
 class ReviewBlocked(Exception):
@@ -44,6 +47,18 @@ def changed(spec: list[str], cwd: str | None = None) -> list[str]:
 
 def diff_text(spec: list[str], files: list[str], cwd: str | None = None) -> str:
     return git("diff", "--unified=5", *spec, "--", *files, cwd=cwd) if files else ""
+
+
+def intent(spec: list[str], cwd: str | None = None) -> str:
+    """What the change says it is for: the commit messages in a range (`A...B`, `A..B`, `@{u}...HEAD`). Uncommitted or
+    staged changes have none yet. The reviewer's parent check compares the diff with it (M67)."""
+    rng = [s for s in spec if ".." in s]
+    if not rng:
+        return ""
+    try:
+        return git("log", "--format=%s%n%b", rng[0], cwd=cwd).strip()[:4000]
+    except Exception:  # noqa: BLE001 - a bad range only loses the intent; the diff still gets reviewed
+        return ""
 
 
 def sensitive(files: list[str]) -> list[str]:

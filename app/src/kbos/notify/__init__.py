@@ -47,6 +47,9 @@ def chat(settings) -> str:
 def enabled(settings) -> bool:
     if str(settings.notify.telegram).lower() in ("off", "false", "no", "0") or settings.public:
         return False
+    from ..privacy import outbound
+    if outbound(settings, "telegram"):                 # privacy "local" without the exception (M64)
+        return False
     return bool(secret(TOKEN_ENV) and chat(settings))
 
 

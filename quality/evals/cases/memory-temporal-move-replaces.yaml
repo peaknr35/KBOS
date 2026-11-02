@@ -1,0 +1,14 @@
+id: memory-temporal-move-replaces
+area: memory
+description: A stated move replaces the old city and settles the open conflict; recall holds only the new one (M56).
+input:
+  type: memory_script
+  steps:
+    - observe: "I live in Lisbon."
+    - observe: "I live in Berlin."
+    - observe: "I live in Madrid now."
+  ask: where do I live
+expect:
+  equals: { actions: "accept conflict accept", disputed: 0, active: 1 }
+  contains: ["Madrid"]
+  not_contains: ["Lisbon", "Berlin"]

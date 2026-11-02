@@ -1,0 +1,9 @@
+id: troubleshoot-contradiction
+area: troubleshoot
+description: Readings that disagree (an electric heater whose pilot is out) stop the walk instead of naming a cause (M58).
+input:
+  type: troubleshoot
+  playbook: no-hot-water
+  readings: { heater_type: electric, pilot: out }
+expect:
+  equals: { status: contradiction, cause: "" }

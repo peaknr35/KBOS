@@ -29,10 +29,29 @@ LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 TICK = re.compile(r"`([^`\s]+)`")
 
 
+# Private or generated folders a walk without git must skip (the same ones .gitignore keeps out).
+PRIVATE = {"data", "KB OS", "references-private", "_archive", ".venv", ".git", "dist", "build", ".pytest_cache",
+           ".ruff_cache", ".idea", ".vscode", "kbos.egg-info"}
+
+
 def tracked_files(root: Path) -> list[str]:
-    out = subprocess.run(["git", "-c", "safe.directory=*", "ls-files", "--cached", "--others", "--exclude-standard"],
-                         cwd=root, capture_output=True, text=True, check=True).stdout
-    return [f for f in out.splitlines() if f and not any(s in f.split("/") for s in SKIP_DIRS) and (root / f).exists()]
+    """The repo's files: from git when it's there, otherwise a walk that skips private and generated folders (a
+    download without git, a sandbox)."""
+    try:
+        out = subprocess.run(["git", "-c", "safe.directory=*", "ls-files", "--cached", "--others", "--exclude-standard"],
+                             cwd=root, capture_output=True, text=True, check=True).stdout
+        files = out.splitlines()
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        ignore = root / ".gitignore"
+        skip = PRIVATE | ({ln.strip().strip("/") for ln in ignore.read_text(encoding="utf-8").splitlines()
+                           if ln.strip() and not ln.startswith(("#", "!")) and not any(c in ln for c in "*?[")}
+                          if ignore.is_file() else set())
+        files = []
+        for p in root.rglob("*"):
+            rel = p.relative_to(root).parts
+            if p.is_file() and not any(part in skip or part.endswith(".egg-info") for part in rel) and "/".join(rel) not in skip:
+                files.append("/".join(rel))
+    return [f for f in files if f and not any(s in f.split("/") for s in SKIP_DIRS) and (root / f).exists()]
 
 
 def check(root: Path) -> list[str]:

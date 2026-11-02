@@ -48,6 +48,11 @@
   background: var(--glass-bg); border: 1px solid var(--border); padding: 4px 8px; border-radius: 7px; opacity: 0; transition: opacity 0.15s;
 }
 .rail-link:hover::after { opacity: 1; }
+.rail-section { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 4px; border-top: 1px solid var(--border, rgba(255,255,255,0.08)); }
+.rail-section:first-of-type { border-top: 0; }
+.rail-heading { font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: none; border: 0; padding: 0; display: flex; align-items: center; gap: 1px; cursor: default; }
+button.rail-heading { cursor: pointer; }
+button.rail-heading:hover { color: var(--text); }
 .rail-badge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 16px; border-radius: 8px; background: #fbbf24; color: #111; font-size: 11px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 10px #fbbf24; }
 
 /* ---------- HUD panels ---------- */
@@ -169,6 +174,8 @@
 }
 @media (max-width: 760px) {
   .rail { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 58px; flex-direction: row; justify-content: space-around; padding: 0 6px; overflow-x: auto; }
+  .rail-section { flex-direction: row; border-top: 0; padding-top: 0; }
+  .rail-heading { display: none; }
   .rail .spacer, .rail-brand { display: none; }
   .rail-link::after { display: none; }
   .rail-link { flex: none; width: 40px; height: 40px; }

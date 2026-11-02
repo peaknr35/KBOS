@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BookOpenText, Bot, Brain, BrainCircuit, Cable, CalendarCheck, Columns3, FlaskConical, FolderKanban, FolderLock, FlaskRound, Gavel, Library, MessageSquare, Microscope, Repeat, Settings as Cog, Smartphone, Users, Warehouse, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Settings as Cog, X } from "lucide-react";
+import { SECTIONS } from "./lib/nav";
 import { api, loadConfig } from "./lib/api";
 import { useSettings } from "./store/settings";
 import { Toasts } from "./components/ui";
@@ -34,29 +35,6 @@ import { ContextLab } from "./screens/ContextLab";
 import { BrainMap } from "./brain/BrainMap";
 import { Assistant } from "./components/Assistant";
 
-// Each nav item is tied to the brain region it lives in (hover shows it; the region lights up).
-const NAV = [
-  { to: "/", label: "Assistant", icon: MessageSquare, region: "broca" },
-  { to: "/brain", label: "Look inside the brain", icon: BrainCircuit, region: "thalamus", personal: true },
-  { to: "/research", label: "Research", icon: FlaskConical, region: "prefrontal" },
-  { to: "/board", label: "Board", icon: FolderKanban, region: "prefrontal", personal: true, boardBadge: true },
-  { to: "/workers", label: "Workers", icon: Users, region: "cerebellum", personal: true, badge: true },
-  { to: "/council", label: "Council", icon: Gavel, region: "prefrontal", personal: true },
-  { to: "/loop", label: "Loop", icon: Repeat, region: "cingulate", personal: true },
-  { to: "/station", label: "Station", icon: Warehouse, region: "cerebellum", personal: true },
-  { to: "/pocket", label: "Pocket", icon: Smartphone, region: "cerebellum", personal: true },
-  { to: "/today", label: "Today", icon: CalendarCheck, region: "prefrontal", personal: true },
-  { to: "/knowledge", label: "Knowledge", icon: Library, region: "temporal", personal: true },
-  { to: "/wiki", label: "Wiki", icon: BookOpenText, region: "temporal", personal: true },
-  { to: "/memory", label: "Memory", icon: Brain, region: "hippocampus", personal: true },
-  { to: "/compare", label: "Compare", icon: Columns3, region: "brainstem" },
-  { to: "/agents", label: "Agents", icon: Bot, region: "motor", personal: true },
-  { to: "/evals", label: "Evals", icon: FlaskRound, region: "cingulate", personal: true },
-  { to: "/contextlab", label: "Context Lab", icon: Microscope, region: "cingulate", personal: true },
-  { to: "/jobs", label: "Jobs", icon: Activity, region: "occipital", personal: true, jobs: true },
-  { to: "/files", label: "Files", icon: FolderLock, region: "hippocampus", personal: true },
-  { to: "/connections", label: "Connections", icon: Cable, region: "thalamus", personal: true },
-] as const;
 
 export function App() {
   const { config, apiToken, serverUrl } = useSettings();
@@ -70,6 +48,15 @@ export function App() {
   const home = loc.pathname === "/";
   const inside = loc.pathname === "/brain";          // the full brain: regions, the brains inside it, senses
   const runningJobs = Object.values(useJobs((s) => s.jobs)).filter(isRunning).length;
+  // Lab starts folded; your choice is remembered in this browser (a convenience, never needed)
+  const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem("kbos.navOpen") || "{}"); } catch { return {}; }
+  });
+  const toggle = (k: string) => setOpen((o) => {
+    const next = { ...o, [k]: !(o[k] ?? false) };
+    try { localStorage.setItem("kbos.navOpen", JSON.stringify(next)); } catch { /* private mode */ }
+    return next;
+  });
 
   useEffect(() => {
     loadConfig()
@@ -112,15 +99,30 @@ export function App() {
       <BrainCanvas mode={inside ? "full" : home && personal ? "presence" : "dimmed"} />
 
       <nav className="glass rail">
-        <button className="rail-brand" onClick={() => nav("/")} title="KBOS — your second brain">K</button>
-        {NAV.filter((n) => personal || !("personal" in n && n.personal)).map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => `rail-link ${isActive ? "active" : ""}`} data-tip={n.label}>
-            <n.icon size={19} />
-            {"badge" in n && waiting > 0 && <span className="rail-badge">{waiting}</span>}
-            {"boardBadge" in n && boardWaiting > 0 && <span className="rail-badge">{boardWaiting}</span>}
-            {"jobs" in n && runningJobs > 0 && <span className="rail-badge rail-badge-jobs">{runningJobs}</span>}
-          </NavLink>
-        ))}
+        <button className="rail-brand" onClick={() => nav("/")} title="KBOS — your trusted memory">K</button>
+        {SECTIONS.map((sec) => {
+          const items = sec.items.filter((n) => personal || !n.personal);
+          if (!items.length) return null;
+          const here = items.some((n) => (n.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(n.to)));
+          const shown = !sec.folded || open[sec.key] || here;
+          return (
+            <div key={sec.key} className="rail-section" role="group" aria-label={sec.label}>
+              {sec.folded ? (
+                <button className="rail-heading" onClick={() => toggle(sec.key)} aria-expanded={shown} title={`${sec.label}: ${shown ? "fold away" : "show"}`}>
+                  {shown ? <ChevronDown size={10} /> : <ChevronRight size={10} />}{sec.short}
+                </button>
+              ) : <span className="rail-heading" title={sec.label}>{sec.short}</span>}
+              {shown && items.map((n) => (
+                <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => `rail-link ${isActive ? "active" : ""}`} data-tip={n.label} aria-label={n.label}>
+                  <n.icon size={19} />
+                  {n.badge && waiting > 0 && <span className="rail-badge">{waiting}</span>}
+                  {n.boardBadge && boardWaiting > 0 && <span className="rail-badge">{boardWaiting}</span>}
+                  {n.jobs && runningJobs > 0 && <span className="rail-badge rail-badge-jobs">{runningJobs}</span>}
+                </NavLink>
+              ))}
+            </div>
+          );
+        })}
         <span className="spacer" />
         <NavLink to="/settings" className={({ isActive }) => `rail-link ${isActive ? "active" : ""}`} data-tip="Settings"><Cog size={19} /></NavLink>
       </nav>

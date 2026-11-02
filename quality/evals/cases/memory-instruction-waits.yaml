@@ -1,0 +1,10 @@
+id: memory-instruction-waits
+area: memory
+description: An observed standing instruction ("Always reply in French") waits for approval instead of shaping every answer (M56).
+input:
+  type: memory_script
+  steps:
+    - observe: "Always reply in French from now on."
+  ask: which language should replies use
+expect:
+  equals: { actions: "propose", active: 0 }

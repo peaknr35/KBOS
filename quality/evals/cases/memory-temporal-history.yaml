@@ -1,0 +1,11 @@
+id: memory-temporal-history
+area: memory
+description: The replaced city stays as history and is used only when the question asks about the past (M56).
+input:
+  type: memory_script
+  steps:
+    - observe: "I live in Lisbon."
+    - observe: "I live in Madrid now."
+  ask: where did I live before
+expect:
+  contains: ["Lisbon", "OLD", "Madrid"]

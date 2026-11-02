@@ -7,6 +7,10 @@ bounded **evidence packet** (MemCompile principle) so every answer cites `[S#]` 
 ## Start here
 - `__init__.py` — `Knowledge` service: `ingest_path`, `ingest_file`, `ingest_text`, `search`, `evidence`, `documents`.
 - `intent.py` — `classify()`: chat (small talk) / learn (general questions, and explain/teach requests) / mine (your notes, projects, people, "where is") / maybe (anything else, and a what/who/when fact question whose words a passage shares (`_library_covers`): your notes only if they clearly cover it). Local and instant; `notes` = auto | always | never overrides. Chat and learn never search or recall memory.
+- Semantic similarity counts as covering the question only at `[knowledge] semantic_strong` (0.78) or above; below it, it
+  still helps ranking. The semantic list keeps each document's best passage (`_best_per_document`). Wiki pages back up
+  your own passages instead of leading when those already cover the question; compiled lines whose figures or quotes no
+  source states go to the page's `unverified_claims`, not its body (`wiki.compile.verified`).
 - `answer.py` — `answer_stream()`: intent (chat and learn answer plainly via `_plain`) → answer cache → memory recall → search → web fallback → router → assistant profile + PII masking → streamed cited answer → archive → memory.observe.
 - `router.py` — `route()`: a short factual question with strong evidence goes to `[models] cheap`; reasoning, follow-ups, weak evidence stay on the default. The reason goes in the ledger.
 - `cache.py` — answer cache (`answer_cache`, migration 0016): key = normalized question + library/memory/claims version + model + profile; `[cache] answers_ttl_s`; `stats()` for Today, doctor and `/metrics`.
@@ -16,7 +20,12 @@ bounded **evidence packet** (MemCompile principle) so every answer cites `[S#]` 
 |---|---|
 | `chunking.py` | Frontmatter + `[[wikilinks]]` cleanup, heading-aware chunks, PDF pages |
 | `search.py` | Key terms, BM25 OR/AND lists, RRF k=60, recency, `coverage`. Ranking joins read the covering indexes from migration 0010 (`INDEXED BY`), so 1M+ passages stay fast on slow disks; past `LARGE` (300k) passages ranking runs inside the FTS index and the collection comes from an in-memory map (≈1 byte per passage), and very common terms leave the OR list (term counts saved in `data/cache/<db>-df.json`, so a restart doesn't recount them; a search over 2 s logs its stage timings to `kbos.log`); results identical (`quality/tests/unit/test_search_scale.py`, `ops/scripts/bench_search.py`) |
-| `evidence.py` | `EvidencePacket` (budgeted, ≤2 passages/doc, injection flags), `compose()` picks passages for what they add, near-repeats skipped, `missing` terms (M32), `add_web()` |
+| `evidence.py` | `EvidencePacket` (budgeted, ≤2 passages/doc, injection flags), `compose()` picks passages for what they add, near-repeats skipped, `missing` terms (M32), `weak_reason` (a name the question asks about that no passage mentions makes it weak), `add_web()` |
+| `answer_checks.py` | `check()`: deterministic checks on a finished answer (unknown citation ids, uncited specific paragraphs, quotes no passage contains, numbers no source states); in the answer trace and the `done` event |
+| `summary.py` | rolling conversation summary (M59): older turns folded by the cheap model after an answer (background), put in front of the last 6 messages by `answer._history`; table `conversation_summaries` (migration 0037) |
+| `provenance.py` | how an answer was made (M60): memories used and who said them, memories and passages left out with the reason, documents cited and read; stored in the trace, sent in `done`, `kbos ask --why` |
+| `approved.py` | approved answers (M57): answers you signed off, matched by key terms, served before searching while their sources are unchanged (`stale`), approved only by a person |
+| `dates.py` | dates written in passages as spans (`dates_in`) and the time a question asks about (`time_span`), M56: `chunk_dates` (migration 0034), filled at import, boosted by `_by_date` in `__init__.py`, shown as `(says <date>)` in evidence; `kbos index-dates` for older documents |
 | `capture.py` | quick capture from the phone (M33): "Remember …" → memory, anything else → a `Captured: …` note; links are never fetched |
 
 ## Named documents
@@ -41,7 +50,10 @@ files whose name says they hold credentials (`SECRET_NAME`: secret, credential, 
 ## Big imports run in parallel
 `ingest_path` with 50+ planned files reads them in worker processes (`parse_file`, `_ingest_parallel`; `[knowledge]
 import_workers`, 0 = auto up to 4); this process still does every check and database write, so results match the serial
-path exactly (`quality/tests/unit/test_parallel_import.py`). A crashed worker pool falls back to serial.
+path exactly (`quality/tests/unit/test_parallel_import.py`). A crashed or hung worker pool (nothing finishes in `PARSE_SECONDS`)
+is stopped; the files in flight are each re-read alone with a time limit (`_parse_isolated`), and one that hangs or crashes
+the reader is set aside in `data/ingest-quarantine.json` until it changes (`kbos doctor` lists them). PDFs/Word files over
+`MAX_BINARY_BYTES` are skipped, PDFs stop at `MAX_PDF_PAGES`; wiki front matter refuses YAML aliases (`wiki.load_front`).
 
 ## Labels: project + date on every file
 At import every file gets `documents.project` from `project_for()`: the first folder below the deepest container
@@ -74,6 +86,12 @@ settings. Folder walks prune `SKIP_DIRS` + `sync_exclude` without entering them,
 the stored `documents.ts` is skipped without being opened (index `idx_documents_source_id`, migration 0003).
 Sync also `prune()`s files that were deleted or now sit in a skipped folder. Every CLI import/sync/relabel runs as a
 `Job` (see `../jobs.py`), so it is visible in the dashboard and never fights another job for the database.
+
+## Dates and an empty library (M56)
+A question with a time ("in March", "last year", "Q3 2025") multiplies the score of passages dated in that span by
+`DATE_BOOST` and labels them; no time in the question changes nothing. With no `main` document imported, the evidence
+says so (`EvidencePacket.empty_library`) and chat tells you how to add a folder. Measured by the eval case
+`retrieval-recall` (fixtures in `quality/evals/fixtures/`).
 
 ## Invariants
 - Secrets are masked (`logging_setup.redact`) before anything is stored.
