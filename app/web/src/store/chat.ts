@@ -103,6 +103,10 @@ export const useChat = create<ChatState>()(
             if (e?.name !== "AbortError") patch(reply.id, () => ({ status: "error", error: e?.message || String(e) }));
             else patch(reply.id, () => ({ status: "interrupted" }));
           } finally {
+            // M68: a stream that ended with no reply is an error, never a blank bubble stuck on "streaming"
+            const m = get().messages.find((x) => x.id === reply.id);
+            if (m && m.status === "streaming")
+              patch(reply.id, () => ({ status: "error", error: "The answer ended without a reply. Run kbos doctor, or try another model." }));
             set({ busy: false });
             controller = null;
           }

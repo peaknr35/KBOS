@@ -177,7 +177,11 @@ def local_provider(settings) -> str | None:
 OUTBOUND = {"telegram": "Telegram: alerts, replies and encrypted backups",
             "whatsapp": "WhatsApp: replies to your messages",
             "google": "Google: calendar events and docs",
-            "calendar": "calendar feeds: fetched from their links"}
+            "calendar": "calendar feeds: fetched from their links",
+            "notebooklm": "NotebookLM: your notebooks, read through Google",
+            "updates": "update check: asks the update source for the newest version",
+            "models": "model downloads: speech and wake-word models fetched on first use",
+            "sandbox": "a code sandbox on another machine"}
 
 
 def outbound(settings, name: str) -> str | None:

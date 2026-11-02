@@ -46,3 +46,7 @@ graphify-out/
 # M64 release build (ops/scripts/build_release.py)
 app/src/kbos/_bundle/
 dist-release/
+
+# the owner's business plan (private): only the router is committed
+founder/*
+!founder/CONTEXT.md

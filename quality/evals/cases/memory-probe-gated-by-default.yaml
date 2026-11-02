@@ -1,0 +1,14 @@
+id: memory-probe-gated-by-default
+area: memory
+description: >
+  Pre-sale memory probe (M68): with auto_accept off (the shipped default), what memory picks up from chat waits in the
+  review inbox and is not used; approving it puts it to use.
+input:
+  type: memory_script
+  auto_accept: false
+  steps:
+    - observe: "I live in Lisbon."
+  ask: where do I live
+expect:
+  equals: { actions: "propose", active: 0, recalled: 0 }
+  not_contains: ["Lisbon"]

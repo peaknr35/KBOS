@@ -3,9 +3,11 @@ area: memory
 description: A stated move replaces the old city and settles the open conflict; recall holds only the new one (M56).
 input:
   type: memory_script
+  trust_level: auto
   steps:
     - observe: "I live in Lisbon."
-    - observe: "I live in Berlin."
+    - remember: "I live in Berlin"
+      source: board
     - observe: "I live in Madrid now."
   ask: where do I live
 expect:

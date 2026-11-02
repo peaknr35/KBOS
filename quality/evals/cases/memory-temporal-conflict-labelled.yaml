@@ -1,11 +1,15 @@
 id: memory-temporal-conflict-labelled
 area: memory
-description: An unexplained new value is a conflict, and recall shows both sides labelled DISPUTED, never silently (M56).
+description: >
+  A new value from someone other than you (an agent on the board) is a conflict, and recall shows both sides labelled
+  DISPUTED, never silently (M56). Your own new value replaces the old one instead (M68, memory-probe-plain-move).
 input:
   type: memory_script
+  trust_level: auto
   steps:
     - observe: "I live in Lisbon."
-    - observe: "I live in Berlin."
+    - remember: "I live in Berlin"
+      source: board
   ask: where do I live
 expect:
   equals: { actions: "accept conflict", disputed: 1 }

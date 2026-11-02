@@ -53,10 +53,19 @@ def _gpu_missing(exc: Exception) -> bool:
     return any(w in str(exc).lower() for w in ("cublas", "cudnn", "cuda"))
 
 
+def _no_downloads(svc) -> None:
+    """Under privacy "local" (M68) models load from this PC's cache only: Hugging Face is never asked."""
+    from ..privacy import outbound
+    if outbound(svc.settings, "models"):
+        import os
+        os.environ["HF_HUB_OFFLINE"] = "1"
+
+
 def transcribe(svc, audio: bytes, suffix: str = ".webm") -> str:
     """Speech → text on this PC."""
     if not audio:
         return ""
+    _no_downloads(svc)
     if len(audio) > MAX_AUDIO_BYTES:
         raise SpeechUnavailable("that recording is too long (20 MB at most)")
     v = svc.settings.voice
@@ -97,6 +106,7 @@ def synthesize(svc, text: str) -> bytes | None:
     text = (text or "").strip()
     if not text:
         return None
+    _no_downloads(svc)
     voice = svc.settings.voice.tts_voice or "af_heart"
     try:
         import numpy as np

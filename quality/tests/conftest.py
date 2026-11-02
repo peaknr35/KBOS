@@ -64,6 +64,7 @@ def make_settings(tmp_path, **overrides) -> Settings:
             "ollama": ProviderCfg(kind="openai_compat", base_url="http://ollama:11434/v1", model="llama3.2", local=True),
         },
         "runtime": {"require_spec_approval": False, "lease_seconds": 2},
+        "memory": {"auto_accept": True},              # most tests exercise the auto level; the shipped default is gated (M68)
         "web_search": {"backend": "none"},
     })
     for section, values in overrides.items():

@@ -85,13 +85,13 @@ def gate(text: str, kind: str, trust: str) -> str | None:
 # A single-value predicate holds one value at a time: a new value replaces the old one (you said it changed) or
 # conflicts with it (you didn't). Anything not listed here may hold many values ("my goal is …" twice is two goals).
 # Approving a conflict keeps both (two jobs are possible); resolving it picks one.
-SINGLE_VALUE = {"residence", "employer", "job", "name", "birthday", "email", "timezone", "phone", "address", "manager",
+SINGLE_VALUE = {"primary_residence", "employer", "job", "name", "birthday", "email", "timezone", "phone", "address", "manager",
                 "boss", "partner", "wife", "husband", "vehicle", "title", "role"}
 _V = r"(?P<v>[^,.;!?]{2,80})"
 SLOT_PATTERNS = [
-    (re.compile(r"\b(?:i|we)(?:'m|'ve|'re| am| are| have)?(?: now| just)? (?:live|living|based|moved|relocated)(?: now)? (?:in|to) " + _V, re.I), "residence"),
-    (re.compile(r"\b(?:i|we)(?:'ve| have) (?:lived|been living|been based) in " + _V, re.I), "residence"),
-    (re.compile(r"\bmy (?:home|city|home town|hometown) is " + _V, re.I), "residence"),
+    (re.compile(r"\b(?:i|we)(?:'m|'ve|'re| am| are| have)?(?: now| just)? (?:live|living|based|moved|relocated)(?: now)? (?:in|to) " + _V, re.I), "primary_residence"),
+    (re.compile(r"\b(?:i|we)(?:'ve| have) (?:lived|been living|been based) in " + _V, re.I), "primary_residence"),
+    (re.compile(r"\bmy (?:home|city|home town|hometown) is " + _V, re.I), "primary_residence"),
     (re.compile(r"\bi(?: now)? work (?:for|at) " + _V, re.I), "employer"),
     (re.compile(r"\bmy (?:employer|company) is " + _V, re.I), "employer"),
     (re.compile(r"\bi (?:just )?(?:started|joined|got)(?: a new job| a job| working)? (?:at|with) " + _V, re.I), "employer"),
@@ -108,7 +108,7 @@ SLOT_PATTERNS = [
                 r"team|dog|cat|son|daughter|kid)s?(?: number)? (?:is|are) " + _V, re.I), None),
 ]
 # Words a question about a slot uses, indexed with it: "where do I live" finds "I moved to Berlin".
-SLOT_WORDS = {"residence": "residence live lives living home city based moved", "employer": "employer work works company job",
+SLOT_WORDS = {"primary_residence": "residence live lives living home city based moved", "employer": "employer work works company job",
               "vehicle": "car drive drives vehicle",
               "job": "job role title work position", "name": "name called"}
 
@@ -222,7 +222,7 @@ class Candidate:
     content: str
     subject: str
     explicit: bool = False
-    predicate: str | None = None      # M56: what it is about ("residence", "prefers:email")
+    predicate: str | None = None      # M56: what it is about ("primary_residence", "prefers:email")
     value: str | None = None          # its value, normalized for comparison ("lisbon", "short email")
     stance: dict | None = None        # preference direction per dimension ({"length": -1})
     update: bool = False              # the text says it changed ("now", "moved to")

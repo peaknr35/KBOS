@@ -58,6 +58,7 @@ class OpenAICompatProvider(Provider):
         start = time.perf_counter()
         parts: list[str] = []
         tin = tout = cached = 0
+        thought = False
         async with self.client() as c:
             async with c.stream("POST", self._url(), headers=self._headers(), json=self._body(req, stream=True)) as r:
                 if r.status_code >= 400:
@@ -77,10 +78,16 @@ class OpenAICompatProvider(Provider):
                         tout = data["usage"].get("completion_tokens", tout)
                         cached = _cached(data["usage"]) or cached
                     for choice in data.get("choices") or []:
-                        delta = (choice.get("delta") or {}).get("content")
+                        d = choice.get("delta") or {}
+                        delta = d.get("content")
                         if delta:
                             parts.append(delta)
                             yield Chunk(delta=delta)
+                        elif d.get("reasoning") or d.get("reasoning_content"):
+                            thought = True
+        if thought and not "".join(parts).strip():   # M68: a thinking model that only reasoned is a failure, not a blank
+            raise ProviderError(self.name, "the model only produced reasoning and no answer (a thinking model ran out of "
+                                           "tokens, or needs thinking turned off)", 502)
         yield Chunk(completion=self.done("".join(parts), self.model_for(req), tin, tout, int((time.perf_counter() - start) * 1000), cached))
 
 

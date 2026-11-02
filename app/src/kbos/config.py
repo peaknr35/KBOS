@@ -95,7 +95,7 @@ class ClaudeCodeCfg(BaseModel):
 
 
 class MemoryCfg(BaseModel):
-    auto_accept: bool = True          # False = observed memories wait as "proposed" until you approve them
+    auto_accept: bool = False         # M68: observed memories wait as "proposed" until you approve them (True = auto)
     trust_level: str = ""             # gated | review | auto (M57 trust ladder); "" = from auto_accept (true=auto, false=gated)
     observe: bool = True              # False = pause picking memories up from chat; "remember …" still works (M56)
     recency_decay: bool = False       # M59: rank recalled memories by relevance x freshness (half-life by kind) x helped/hurt

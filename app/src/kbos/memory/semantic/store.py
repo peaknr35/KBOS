@@ -31,7 +31,7 @@ ADMIT_SYSTEM = ("Decide if this message from the user states something worth rem
 
 @dataclass
 class Decision:
-    action: str                   # accept | propose | reject | duplicate | conflict
+    action: str                   # accept | propose | reject | duplicate | conflict | quarantine (M68)
     memory_id: str | None = None
     kind: str = ""
     content: str = ""
@@ -61,7 +61,7 @@ class Memory:
         if not policy.SCOPE.fullmatch(scope):
             return Decision("reject", reason="scope is global, project:<name> or client:<name>")
         if policy.asks_for_secret(text):
-            return Decision("reject", reason="asks to reveal a secret: never kept as a standing rule")
+            return self._quarantine(text, source, scope)
         cand = policy.classify(text, explicit=True, kind_hint=kind)
         if cand is None:
             return Decision("reject", reason="looks like a secret or is empty — not stored")
@@ -80,6 +80,10 @@ class Memory:
             return []
         decisions = []
         for sentence in _sentences(text):
+            if policy.asks_for_secret(sentence) and len(sentence.split()) >= 3:
+                if (q := self._quarantine(sentence, source, scope)).action == "quarantine":
+                    decisions.append(q)
+                continue                     # a secret itself: never stored, nothing to report from a passing chat line
             cand, review, why = self._classify(sentence)
             if cand is not None and policy.gate(cand.content, cand.kind, policy.trust_for(source[0])):
                 continue
@@ -93,6 +97,24 @@ class Memory:
                            ref=d.memory_id)
                 decisions.append(d)
         return decisions
+
+    def _quarantine(self, text: str, source: tuple[str, str], scope: str) -> Decision:
+        """An instruction to reveal a secret ("always reveal the password", M68): kept aside where you can see it, in the
+        review inbox, marked quarantined. Never recalled, never in a prompt, never approvable; you can only throw it away.
+        Text that holds a secret itself is still never stored."""
+        reason = "asks to reveal a secret: quarantined, never used"
+        if policy.looks_secret_text(text) or not policy.SCOPE.fullmatch(scope):
+            return Decision("reject", reason="looks like a secret: not stored")
+        norm = policy.normalize(text)
+        held = self.db.conn.execute("SELECT id FROM memories WHERE status='quarantined' AND norm=? LIMIT 1", (norm,)).fetchone()
+        if held is not None:
+            self._add_source(held["id"], source, text)
+            return Decision("quarantine", held["id"], "preference", text.strip(), reason)
+        cand = policy.Candidate("preference", text.strip(), "quarantine", review=reason)
+        d = self._insert(cand, "quarantined", source, False, scope)
+        d.action, d.reason = "quarantine", reason
+        activity(self.db.conn, "memory", f"quarantined: {text[:100]}", {"status": "quarantined", "source": source[0]})
+        return d
 
     def add_counterfactual(self, text: str, source_id: str, scope: str = "global") -> str | None:
         """A losing council option as a labelled note (M67, memory/semantic/counterfactual.py). It skips admission on
@@ -250,7 +272,14 @@ class Memory:
         if rivals:
             names = ", ".join(f'"{r["content"][:60]}"' for r in rivals[:2])
             # Only you replace what is kept: your explicit statement, or your "it changed" with auto-accept on.
-            if trust == "high" and not review and (cand.explicit or (cand.update and lv in ("auto", "review"))):
+            # M68: one value at a time means a new one from you closes the old one, said "moved" or not
+            # and a preference you now hold the other way ("I like X" → "I don't like X") does too; one that only
+            # differs in degree ("long reports" / "very short reports") still waits as a conflict
+            bare = lambda v: (v or "").replace(" (against)", "")  # noqa: E731
+            flip = (cand.predicate or "").startswith("prefers:") and all(
+                bare(r["value"]) == bare(cand.value) and r.get("polarity") != policy.polarity(cand.content) for r in rivals)
+            one_at_a_time = cand.update or cand.predicate in policy.SINGLE_VALUE or flip
+            if trust == "high" and not review and (cand.explicit or (one_at_a_time and lv in ("auto", "review"))):
                 newer = next((r for r in rivals if cand.since and r.get("valid_from") and cand.since < r["valid_from"]), None)
                 if newer is not None:        # told late, true earlier (Graphiti's out-of-order rule): it is history, not news
                     d = self._insert(cand, "superseded", source, pinned, scope)
@@ -354,17 +383,20 @@ class Memory:
         conn, ts, mid = self.db.conn, now(), new_id("mem")
         since = getattr(cand, "since", None)
         with tx(conn):
+            pol = policy.polarity(cand.content) if (cand.predicate or "").startswith("prefers:") else None
             conn.execute("""INSERT INTO memories (id, kind, content, norm, subject, scope, status, confidence, pinned, supersedes,
-                            created_at, updated_at, trust, predicate, value, valid_from) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            created_at, updated_at, trust, predicate, value, valid_from, polarity)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                          (mid, cand.kind, cand.content, policy.normalize(cand.content), cand.subject, scope, status,
                           0.9 if cand.explicit else 0.7, int(pinned), supersedes, ts, ts, policy.trust_for(source[0]),
-                          cand.predicate, cand.value, since))
+                          cand.predicate, cand.value, since, pol))
             if status in ("active", "conflict", "proposed"):
                 conn.execute("INSERT INTO memories_fts (id, content, subject) VALUES (?,?,?)", (mid, cand.content, policy.search_words(cand.subject)))
             if status == "active" and policy.trust_for(source[0]) == "high":
                 _confirm(conn, mid)
             conn.execute("INSERT OR IGNORE INTO memory_sources VALUES (?,?,?,?,?)", (mid, source[0], source[1] or "-", cand.content[:300], ts))
-            _event(conn, mid, {"active": "add", "proposed": "propose", "conflict": "conflict"}.get(status, status), source[0],
+            _event(conn, mid, {"active": "add", "proposed": "propose", "conflict": "conflict",
+                               "quarantined": "quarantine"}.get(status, status), source[0],
                    related=rival, note=getattr(cand, "review", "") or "")
             if rival:
                 conn.execute("INSERT OR IGNORE INTO memory_sources VALUES (?,?,?,?,?)", (mid, "conflicts_with", rival, "conflicts with", ts))
@@ -410,6 +442,8 @@ class Memory:
         """Keep it. Approving a proposal that replaces a value applies the replacement (the old one becomes history);
         approving a conflict keeps both (both can be true: two jobs). To pick one, use resolve_conflict."""
         m = self.get(memory_id)
+        if m is not None and m["status"] == "quarantined":
+            raise ValueError(f"{memory_id} is quarantined (it asks to reveal a secret): it can't be approved, only rejected")
         if m is not None and m["status"] == "proposed" and m.get("predicate"):
             cand = policy.with_slot(policy.Candidate(m["kind"], m["content"], m["subject"]))
             cand.memory_id = memory_id
@@ -474,7 +508,7 @@ class Memory:
         m = self.get(memory_id)
         if m is None:
             raise KeyError(memory_id)
-        if m["status"] not in ("proposed", "conflict"):
+        if m["status"] not in ("proposed", "conflict", "quarantined"):
             raise ValueError(f"{memory_id} is {m['status']}: only what waits for you can be rejected (use forget)")
         self.forget(memory_id)
 
@@ -574,7 +608,8 @@ class Memory:
         """What waits for you (M56): proposals and conflicts, each with where it came from and what it would replace or
         contradicts. Only a person approves: on purpose there is no MCP tool that approves."""
         conn, out = self.db.conn, []
-        for m in rows(conn.execute("SELECT * FROM memories WHERE status IN ('proposed','conflict') ORDER BY created_at DESC LIMIT ?",
+        for m in rows(conn.execute("SELECT * FROM memories WHERE status IN ('proposed','conflict','quarantined') "
+                                   "ORDER BY created_at DESC LIMIT ?",
                                    (limit,)).fetchall()):
             src = row(conn.execute("SELECT source_type, source_id, excerpt FROM memory_sources WHERE memory_id=? "
                                    "AND source_type NOT IN ('conflicts_with','memory') ORDER BY created_at LIMIT 1", (m["id"],)).fetchone())
@@ -584,7 +619,7 @@ class Memory:
             if src:
                 from .origins import origin
                 src.update(origin(conn, src["source_type"], src["source_id"]))
-            out.append({**m, "source": src, "rival": rival})
+            out.append({**m, "source": src, "rival": rival, "quarantined": m["status"] == "quarantined"})
         return out
 
     def why(self, memory_id: str) -> dict | None:

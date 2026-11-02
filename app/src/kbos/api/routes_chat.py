@@ -27,10 +27,13 @@ async def chat(body: ChatIn, request: Request, who: Caller = Depends(caller)):
     svc = request.app.state.services
 
     async def gen():
-        async for ev in answer_stream(svc, body.message, conversation_id=body.conversation_id,
-                                      provider=body.provider or who.provider, model=body.model,
-                                      byok_key=who.byok_key, use_web=body.use_web, notes=body.notes):
-            yield sse(ev["type"], ev)
+        try:
+            async for ev in answer_stream(svc, body.message, conversation_id=body.conversation_id,
+                                          provider=body.provider or who.provider, model=body.model,
+                                          byok_key=who.byok_key, use_web=body.use_web, notes=body.notes):
+                yield sse(ev["type"], ev)
+        except Exception as exc:  # noqa: BLE001 - the last backstop (M68): the dashboard never waits on a dead stream
+            yield sse("error", {"type": "error", "message": f"Couldn't answer: {type(exc).__name__} (run kbos doctor)"})
     return stream(gen())
 
 

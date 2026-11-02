@@ -134,11 +134,12 @@ timeout_seconds = 900
 max_budget_usd = 0.0             # 0 = no per-task cap
 
 [memory]
-trust_level = "review"            # how much memory decides on its own (kbos memory ladder): gated = everything it picks
+trust_level = "gated"             # how much memory decides on its own (kbos memory ladder): gated = everything it picks
                                   # up waits for you; review = what YOU say is kept (your "it changed" applies), anything
                                   # from another AI tool, a document or an agent waits; auto = kept or flagged on its own
                                   # from anyone. "remember …" is always kept.
                                   # KBOS suggests moving up from your review record; only you change it.
+                                  # Ships "gated" (M68): nothing picked up from chat is used until you approve it.
 observe = true                    # false = pause picking memories up from chat altogether; "remember …" still works
 recency_decay = false             # true = recall weighs freshness by kind (threads fade in weeks, facts in a year) and past help
 confirm_after_days = 180          # facts you haven't confirmed this long are asked about ("Still true?"), never dropped; 0 = off

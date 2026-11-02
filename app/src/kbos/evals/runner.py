@@ -41,6 +41,7 @@ def _sandbox(svc: Services, tmp: Path, provider: str | None, model: str | None =
     s.paths.data_dir = str(tmp / "data")
     s.wiki.dir = str(tmp / "wiki")           # cases that write the vault (loops, the daily log) never touch yours
     s.runtime.require_spec_approval = False
+    s.memory.trust_level = "review"          # the level the suite is written against, whatever yours is (M68); cases may set their own
     if provider:
         s.models.default = provider
         if model and provider in s.providers:          # M50: compare a provider's other models on the same suite

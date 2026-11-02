@@ -165,7 +165,10 @@ def correct(memory_id: str, body: CorrectIn, request: Request, _: Caller = Depen
 
 @router.post("/{memory_id}/approve")
 def approve(memory_id: str, request: Request, _: Caller = Depends(caller)):
-    _mem(request).approve(memory_id)
+    try:
+        _mem(request).approve(memory_id)
+    except ValueError as exc:                     # quarantined (M68): it can only be rejected
+        raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
 
 

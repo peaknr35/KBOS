@@ -1,0 +1,15 @@
+id: memory-probe-plain-move
+area: memory
+description: >
+  Pre-sale memory probe (M68): where you live is one value at a time. "I live in Berlin" after "I live in Lisbon", from
+  you, closes Lisbon (valid_until, superseded_by) without a "moved" cue; recall holds only Berlin.
+input:
+  type: memory_script
+  steps:
+    - observe: "I live in Lisbon."
+    - observe: "I live in Berlin."
+  ask: where do I live
+expect:
+  equals: { actions: "accept accept", disputed: 0, active: 1 }
+  contains: ["Berlin"]
+  not_contains: ["Lisbon"]

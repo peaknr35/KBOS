@@ -122,6 +122,9 @@ def authorize(settings: Settings, scope: str, what: str) -> str:
     import threading
     import webbrowser
 
+    from ..privacy import outbound
+    if (why := outbound(settings, "google")):          # M68: no sign-in traffic to Google under "local"
+        raise SystemExit(f"Not connecting to Google: {why}.")
     i = settings.integrations
     cid, csec = secret(i.google_client_id_env), secret(i.google_client_secret_env)
     if not cid or not csec:

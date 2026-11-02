@@ -64,7 +64,7 @@ def test_different_numbers_are_different_facts(services):
 
 def test_why_tells_the_whole_story_and_purge_leaves_none(services):
     lisbon = services.memory.observe("I live in Lisbon.")[0].memory_id
-    berlin = services.memory.observe("I live in Berlin.")[0].memory_id
+    berlin = services.memory.remember("I live in Berlin", source=("board", "card_1")).memory_id   # an agent: a conflict
     services.memory.resolve_conflict(berlin, lisbon)
     w = services.memory.why(lisbon)
     assert [e["event"] for e in w["events"]][:2] == ["add", "conflict"]          # added, then contradicted by Berlin

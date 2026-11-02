@@ -978,7 +978,10 @@ def cmd_memory(a):
             print(f"  replaced by: {w['replaced_by']['id']} {w['replaced_by']['content']}")
         return
     if a.action == "approve":
-        m.approve(a.id)
+        try:
+            m.approve(a.id)
+        except ValueError as exc:             # quarantined (M68): it can only be rejected
+            sys.exit(str(exc))
         print(f"kept {a.id}")
     elif a.action == "reject":
         try:

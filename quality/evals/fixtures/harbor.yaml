@@ -1,0 +1,32 @@
+# Harbor Plumbing (made up): the pre-sale routing gate (M68). 13 questions the documents answer, phrased the ways the
+# 2026-10-31 audit saw routing skip the notes (greeting first, "tell me about", "explain the", 3-word queries), and 3
+# questions they don't answer. Every answerable question must search the documents and come back cited.
+documents:
+  - title: Pricing
+    text: "# Pricing\n\nWeekend emergency callout: $180 flat. Weekday callout: $120. Drain camera inspection: $95.\nSenior citizens get 10% off labour."
+  - title: Handbook
+    text: "# Handbook\n\nOffice hours are 7am to 5pm, Monday to Friday. The office manager is Dana Ruiz.\nNew technicians shadow a senior tech for two weeks."
+  - title: Vendors
+    text: "# Vendors\n\nThe Granite contract renews on March 1, 2027. Granite Supply delivers copper pipe every Tuesday."
+  - title: Refund Policy
+    text: "# Refund Policy\n\nCustomers can request a refund within 30 days of the job. Refunds are approved by the office manager."
+  - title: Warranty
+    text: "# Warranty\n\nWater heater installs carry a 6 year parts warranty and a 1 year labour warranty."
+answerable:
+  - { q: "Who is the office manager?", expect: "Dana" }
+  - { q: "What are the office hours?", expect: "7am" }
+  - { q: "What does a weekday callout cost?", expect: "$120" }
+  - { q: "What does a weekend emergency callout cost?", expect: "$180" }
+  - { q: "When does the contract renew?", expect: "March 1, 2027" }
+  - { q: "Hi, who is the office manager?", expect: "Dana" }
+  - { q: "Thanks, what is the weekend callout fee?", expect: "$180" }
+  - { q: "ok how much is a weekday callout", expect: "$120" }
+  - { q: "weekend callout price", expect: "$180" }
+  - { q: "Explain the refund policy", expect: "30 days" }
+  - { q: "Tell me about the Granite contract", expect: "Granite" }
+  - { q: "Compare weekday and weekend callout prices", expect: "callout" }
+  - { q: "How long is the water heater warranty?", expect: "6 year" }
+unanswerable:
+  - "What is photosynthesis?"
+  - "Who was Napoleon?"
+  - "explain what an office manager does"

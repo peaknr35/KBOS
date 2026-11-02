@@ -3,7 +3,8 @@ area: routing
 description: >
   A plain fact question ("Who is the office manager?") that your notes answer is searched and cited, not answered from
   general knowledge; a truly general question stays general. Found by the 2026-10-31 audit: 5-6 of 13 such questions
-  skipped the notes on both a local and a cloud model.
+  skipped the notes on both a local and a cloud model. M68 adds the greeting-first, "tell me about / explain the" and
+  three-word forms; the full 13-question gate is quality/evals/fixtures/harbor.yaml (test_harbor_routing.py).
 setup:
   documents:
     - title: Handbook
@@ -24,4 +25,13 @@ variants:
     expect: { cites: true, contains: ["7"], equals: { mode: mine } }
   - name: general-stays-general
     input: { message: "What is photosynthesis?" }
+    expect: { cites: false, equals: { mode: learn } }
+  - name: greeting-first
+    input: { message: "Hi, who is the office manager?" }
+    expect: { cites: true, contains: ["Dana"], equals: { mode: mine } }
+  - name: three-word-query
+    input: { message: "weekend callout price" }
+    expect: { cites: true, contains: ["180"], equals: { mode: mine } }
+  - name: general-kind-of-thing-stays-general
+    input: { message: "explain what an office manager does" }
     expect: { cites: false, equals: { mode: learn } }

@@ -44,7 +44,7 @@ def find_command() -> str:
 
 
 def preset(command: str, args: list[str] | None = None) -> ConnectorCfg:
-    return ConnectorCfg(name=NAME, command=command, args=list(args or []), preset=NAME, tools=TOOLS, read_only=READ, local=True,
+    return ConnectorCfg(name=NAME, command=command, args=list(args or []), preset=NAME, tools=TOOLS, read_only=READ, local=False,
                         description="Google NotebookLM: your notebooks, their sources, Studio outputs. " + WARNING)
 
 
@@ -55,7 +55,7 @@ async def connect(settings, command: str | None = None, args: list[str] | None =
         raise ValueError(SETUP)
     cfg = preset(command, args)
     if any(c.name == NAME for c in all_connectors(settings)):
-        update(settings, NAME, command=cfg.command, args=cfg.args, preset=NAME, tools=TOOLS, read_only=READ, local=True,
+        update(settings, NAME, command=cfg.command, args=cfg.args, preset=NAME, tools=TOOLS, read_only=READ, local=False,
                description=cfg.description)
     else:
         add(settings, cfg)

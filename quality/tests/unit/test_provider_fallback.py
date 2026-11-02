@@ -10,7 +10,7 @@ from kbos.providers import ProviderError, health
 from kbos.runtime import scheduler
 from kbos.runtime.worker import worker_main
 from kbos.services import Services
-from tests.conftest import Recorder, make_settings
+from tests.conftest import Recorder, make_settings, sse_body
 
 QUOTA = {"error": {"message": "You exceeded your current quota, please check your plan and billing details."}}
 
@@ -147,3 +147,89 @@ def test_kbos_ask_never_prints_a_blank_screen(tmp_path, monkeypatch):
     with _pytest.raises(SystemExit) as out:
         cli.cmd_ask(argparse.Namespace(question="anything", provider=None, no_web=True))   # not main(): no logging setup
     assert "Couldn't answer" in str(out.value) and "kbos doctor" in str(out.value)
+
+
+# ---------------- M68 pre-sale gate: an empty reply or a crash never ends in a blank answer ----------------
+
+def _silent_stub(monkeypatch, *, only=None):
+    """Make the stub write nothing (all calls, or only the first `only` calls)."""
+    from kbos.providers.stub import StubProvider
+    real = StubProvider.stream
+    calls = {"n": 0}
+
+    async def silent(self, req):
+        calls["n"] += 1
+        if only is None or calls["n"] <= only:
+            from kbos.providers.base import Chunk
+            yield Chunk(delta="  ")
+            return
+        async for ch in real(self, req):
+            yield ch
+    monkeypatch.setattr(StubProvider, "stream", silent)
+
+
+def test_an_empty_reply_is_an_error_not_a_blank(tmp_path, monkeypatch):
+    from kbos.services import Services
+    from tests.conftest import make_settings
+    s = make_settings(tmp_path)
+    s.models.fallback = ["stub"]                  # nothing else to fall back to
+    svc = Services(s, db_path=tmp_path / "k.sqlite")
+    svc.knowledge.ingest_text("Atlas", "# Atlas\n\nWe picked Postgres for the ledger.")
+    _silent_stub(monkeypatch)
+    for notes in ("always", "never"):
+        import asyncio
+
+        from kbos.knowledge.answer import answer_stream
+
+        async def go():
+            return [e async for e in answer_stream(svc, "What did we pick for the Atlas ledger?", use_web=False, notes=notes)]
+        evs = asyncio.run(go())
+        assert evs[-1]["type"] == "error" and "empty answer" in evs[-1]["message"]
+        assert not any(e["type"] == "done" and not (e.get("answer") or "").strip() for e in evs)
+
+
+def test_an_empty_reply_falls_back_to_the_next_model(tmp_path, monkeypatch):
+    from kbos.config import ProviderCfg
+    from kbos.services import Services
+    from tests.conftest import make_settings
+    s = make_settings(tmp_path)
+    s.providers["stub2"] = ProviderCfg(kind="stub", model="stub-2", local=True)
+    s.models.fallback = ["stub2"]
+    svc = Services(s, db_path=tmp_path / "k.sqlite")
+    svc.knowledge.ingest_text("Atlas", "# Atlas\n\nWe picked Postgres for the ledger.")
+    _silent_stub(monkeypatch, only=1)
+    evs = _ask_events(svc, "What did we pick for the Atlas ledger?")
+    assert evs[-1]["type"] == "done" and evs[-1]["answer"].strip() and evs[-1]["usage"]["provider"] == "stub2"
+
+
+def test_a_crash_inside_the_answer_still_ends_the_stream(tmp_path, monkeypatch):
+    from kbos.services import Services
+    from tests.conftest import make_settings
+    svc = Services(make_settings(tmp_path), db_path=tmp_path / "k.sqlite")
+    svc.knowledge.ingest_text("Atlas", "# Atlas\n\nWe picked Postgres for the ledger.")
+
+    def boom(*a, **k):
+        raise RuntimeError("index exploded")
+    monkeypatch.setattr(type(svc.knowledge), "evidence", boom)
+    evs = _ask_events(svc, "What did we pick for the Atlas ledger?")
+    assert evs[-1]["type"] == "error" and "index exploded" in evs[-1]["message"]
+
+
+def test_a_thinking_model_that_only_reasoned_is_an_error(tmp_path):
+    import asyncio
+
+    import httpx
+
+    from kbos.providers.base import ChatRequest, ProviderError
+    from kbos.providers.openai_compat import OpenAICompatProvider
+    from kbos.config import ProviderCfg
+    body = sse_body([{"choices": [{"delta": {"reasoning": "hmm, let me think"}}]}])
+    t = httpx.MockTransport(lambda r: httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))
+    p = OpenAICompatProvider("ollama", ProviderCfg(kind="openai_compat", base_url="http://x/v1", model="qwen3", local=True),
+                             transport=t)
+
+    async def go():
+        return [c async for c in p.stream(ChatRequest(messages=[{"role": "user", "content": "hi"}]))]
+    import pytest as _pytest
+    with _pytest.raises(ProviderError, match="only produced reasoning"):
+        asyncio.run(go())

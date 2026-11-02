@@ -100,7 +100,9 @@ def _latest(svc) -> dict:
         cached = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
     except ValueError:
         cached = {}
-    if not svc.settings.updates.check or time.time() - cached.get("checked", 0) < CHECK_EVERY_S:
+    from ..privacy import outbound
+    if not svc.settings.updates.check or outbound(svc.settings, "updates") \
+            or time.time() - cached.get("checked", 0) < CHECK_EVERY_S:      # "local" asks nobody (M68)
         return cached
     from ..cli.update import UpdateError, check
     try:

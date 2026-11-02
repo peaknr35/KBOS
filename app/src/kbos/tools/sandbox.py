@@ -13,6 +13,12 @@ async def run_code(svc, code: str, timeout: int = 10) -> dict:
     url = svc.settings.sandbox.url
     if not url:
         raise SandboxUnavailable("sandbox not configured ([sandbox] url)")
+    from urllib.parse import urlparse
+
+    from ..privacy import outbound
+    host = (urlparse(url).hostname or "").lower()
+    if host not in ("localhost", "127.0.0.1", "::1", "sandbox") and (why := outbound(svc.settings, "sandbox")):
+        raise SandboxUnavailable(f"the sandbox at {host} is on another machine and {why}")   # M68
     timeout = max(1, min(timeout, svc.settings.sandbox.timeout_seconds))
     try:
         async with httpx.AsyncClient(transport=svc.transport, timeout=timeout + 5) as c:

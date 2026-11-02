@@ -11,7 +11,7 @@ import { Empty, Modal, toast } from "./ui";
 type Source = { source_type: string; source_id: string; excerpt: string; created_at: string; label?: string; link?: Link | null };
 type Link = { kind: string; conversation_id?: string; message_id?: string; memory_id?: string; card_id?: string; run_id?: string };
 type Item = { id: string; kind: string; content: string; status: string; trust?: string; created_at: string; last_confirmed?: string;
-  source?: Source | null; rival?: { id: string; content: string; created_at: string } | null };
+  source?: Source | null; rival?: { id: string; content: string; created_at: string } | null; quarantined?: boolean };
 
 /** Open the chat a memory came from, on the home screen. */
 export function useOpenConversation() {
@@ -98,7 +98,9 @@ export function ReviewInbox({ onChange }: { onChange?: () => void }) {
       <div className="list">
         {items.map((m) => (
           <div key={m.id} className="list-item" style={{ alignItems: "flex-start" }} data-testid="review-item">
-            <span className={`badge ${m.status === "conflict" ? "badge-bad" : "badge-warn"}`}>{m.status === "conflict" ? "conflict" : "proposed"}</span>
+            <span className={`badge ${m.status === "proposed" ? "badge-warn" : "badge-bad"}`}
+              title={m.quarantined ? "Asks to reveal a secret: kept aside, never used, can't be kept" : undefined}>
+              {m.quarantined ? "quarantined" : m.status === "conflict" ? "conflict" : "proposed"}</span>
             <div style={{ flex: 1, minWidth: 0 }}>
               {m.rival ? (
                 <div className="grid grid-2" style={{ gap: 8 }}>
@@ -122,8 +124,10 @@ export function ReviewInbox({ onChange }: { onChange?: () => void }) {
               </div>
             </div>
             <div className="row" style={{ gap: 2, flexWrap: "nowrap" }}>
-              <button className="btn btn-sm" onClick={() => act(api(`/api/memory/${m.id}/approve`, { method: "POST" }), "Kept")}><Check size={13} /> Keep</button>
-              <button className="btn btn-sm btn-ghost" onClick={() => setEditing({ id: m.id, text: m.content })}><Pencil size={13} /> Edit &amp; keep</button>
+              {!m.quarantined && <>
+                <button className="btn btn-sm" onClick={() => act(api(`/api/memory/${m.id}/approve`, { method: "POST" }), "Kept")}><Check size={13} /> Keep</button>
+                <button className="btn btn-sm btn-ghost" onClick={() => setEditing({ id: m.id, text: m.content })}><Pencil size={13} /> Edit &amp; keep</button>
+              </>}
               {m.rival && <button className="btn btn-sm btn-ghost" title="The kept one is right: the new one becomes history"
                 onClick={() => act(api("/api/memory/resolve", { body: { keep: m.rival!.id, drop: m.id } }), "Kept the old one")}>Keep old</button>}
               <button className="btn btn-sm btn-ghost" onClick={() => act(api(`/api/memory/${m.id}/reject`, { method: "POST" }), "Rejected: never used")}><X size={13} /> Reject</button>
