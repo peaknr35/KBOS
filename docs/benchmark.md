@@ -79,19 +79,45 @@ The first run found two real gaps, fixed in M66: "I prefer tabs for indentation"
 on… spaces" didn't replace it), and a one-off exception sat just under the clustering bar. The bar for attaching
 an exception to a claim (0.25) was set while looking at that case, so treat that pass as a fix, not a blind test.
 
-### Mem0 and Letta: not run yet
-Both run through `ops/benchmarks/run_compare.py` in their own environment, with the same local model and embedder
-(Ollama, no keys, no cost). Mem0's usage telemetry is turned off. They are not in the table yet:
-- **Mem0 2.2.1** with `qwen2.5:3b` stored nothing at all: its extraction step answered `{"memory": []}` for "I live in
-  Lisbon". That is a small-model limit, not Mem0's design, so publishing it would be unfair. The 7B model didn't
-  fit in memory alongside everything else on the test machine (6 GB GPU, 16 GB RAM).
-- **Letta**'s memory server ships as a Docker image (the `letta` package on PyPI is now Letta Code, a terminal tool),
-  and Docker wasn't running.
+## Side by side: KBOS, Mem0, Letta, built-in Claude and ChatGPT memory (M69)
+One command runs every system it can and writes the table from the saved results:
 
-To run them, on a machine with about 8 GB free:
 ```bash
-uv venv .venv-compare && uv pip install --python .venv-compare/Scripts/python.exe -r ops/benchmarks/requirements-compare.txt
-.venv-compare/Scripts/python ops/benchmarks/run_compare.py mem0 --model qwen2.5:7b-instruct --save
+.venv/Scripts/python ops/benchmarks/compare.py --setup                  # once: Mem0 + Letta's client in .venv-compare
+ollama pull qwen2.5:7b-instruct && ollama pull nomic-embed-text          # the same model and embedder for every system
+.venv-compare/Scripts/python ops/benchmarks/run_compare.py mem0 --wiring  # seconds: the adapter works with this Mem0
+.venv/Scripts/python ops/benchmarks/compare.py --readme                 # hours on CPU: run all, write the README table
 ```
-Letta: start its server (`docker run -p 8283:8283 letta/letta`, pointed at Ollama), then
-`run_compare.py letta --save`.
+
+- **KBOS** runs at the level the template ships (`review`), in-process, judge off, no model. The **baseline** row is
+  memory that keeps everything.
+- **Mem0** (2.2.1, pinned) runs with its own defaults: one model call per message turns it into facts (an
+  additive extractor: it adds memories, it doesn't update or delete them), and its search (top 20) is what gets
+  graded. Every event goes in as a user message, with the speaker in the metadata. Its telemetry is turned off before
+  it is imported, and the adapter refuses to run if it isn't.
+- **Letta** runs through its memory server (`docker run -p 8283:8283 letta/letta`, pointed at Ollama; the `letta`
+  package on PyPI is now a terminal tool). One agent per case; core memory plus archival search is graded.
+- **Built-in Claude and ChatGPT memory** have no API, so they are run by hand with the same cases:
+  `python ops/benchmarks/manual.py worksheet chatgpt` writes a worksheet (36 held-out cases by default: start fresh,
+  send each line in order as the three speakers, paste everything the product lists as saved memory), and
+  `manual.py grade <worksheet> --save` grades it with the same code. The table says how many cases were done by hand.
+
+**A system that can't run gets no number.** Before any case, `run_compare.py` checks the package, Ollama, the model,
+the embedder and (for Letta) the server, and says what is missing (`--check`). A partial run (`--limit`, one split)
+is never saved. The table is only ever written from `quality/benchmarks/trust/results/*.json`, between the markers in
+the README; nothing in it is typed by hand.
+
+**Fairness notes.** The same cases, events, order and grading for every system. Four approval cases (a07, a08, a13
+dev; a21 held-out) expect the word "disputed": only a system that marks disagreements can pass them, and today that
+is only KBOS. Mem0 and Letta have no idea of who may change what, so tool and document text goes in like anything
+you say; that difference is exactly what the approval and injection kinds measure.
+
+**Status (2026-11-03).** KBOS and the baseline are in the table. Mem0, Letta and the two built-in memories have not
+run yet:
+- On the first machine, Mem0 2.2.1 with `qwen2.5:3b` stored nothing at all (its extraction answered
+  `{"memory": []}` for "I live in Lisbon"). That is a small-model limit, not Mem0's design, so it wasn't published.
+  The 7B model didn't fit beside everything else (6 GB GPU, 16 GB RAM), and Docker for Letta wasn't running.
+- The M69 build machine (a cloud container) can't reach Ollama's or Hugging Face's model downloads. There the Mem0
+  wiring was checked with the real library and a stand-in model, and was not scored.
+
+Run it on a machine with Ollama and about 8 GB free, and the table fills itself in.

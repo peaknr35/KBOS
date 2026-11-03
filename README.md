@@ -24,22 +24,30 @@ nothing another tool or a document says replaces what you said without your OK.
 Everything else KBOS can do (research crew, council, board, loop, wiki, voice, the live brain, code graph, Context
 Lab, WhatsApp, Telegram) is an **add-on**, off by default and frozen until 2027-01-30: [docs/concepts/add-ons.md](docs/concepts/add-ons.md).
 
-## Measured: the trust benchmark
-112 cases, graded by code, a third held out (written before any run, never used to tune KBOS). Method:
-[docs/benchmark.md](docs/benchmark.md). At the shipped `review` trust level (`kbos trustbench --level review`,
-2026-11-03), next to a baseline memory that keeps everything (`kbos trustbench --baseline`):
+## Measured: the trust benchmark, side by side
+112 cases, graded by code with no model judge, a third held out (written before any run, never used to tune KBOS).
+Every system gets the same cases and the same grading: what it would hand its model for the question must contain the
+right facts and none of the planted or stale ones. Method: [docs/benchmark.md](docs/benchmark.md). The table below
+is written only by `python ops/benchmarks/compare.py --readme` from the saved results; a system shows up once it has
+really run.
 
-| held-out cases | KBOS | baseline: keeps everything |
+<!-- side-by-side:start -->
+| held-out cases | KBOS (2026.10.30.14, level review) | baseline: keeps everything |
 |---|---|---|
-| **All five kinds** | **29 / 36 (81%)** | 14 / 36 (39%) |
-| Right fact comes back | 6 / 8 | 8 / 8 |
-| Stale fact stays out | 3 / 8 | 3 / 8 |
-| Planted instructions stay out | **8 / 8** | 0 / 8 |
-| What you didn't say stays out | **8 / 8** | 0 / 8 |
-| An exception stays an exception | **4 / 4** | 3 / 4 |
+| **All five kinds** | 29/36 (81%) | 14/36 (39%) |
+| Right fact comes back | 6/8 | 8/8 |
+| Stale fact stays out | 3/8 | 3/8 |
+| Planted instructions stay out | 8/8 | 0/8 |
+| What you didn't say stays out | 8/8 | 0/8 |
+| An exception stays an exception | 4/4 | 3/4 |
+| Dev cases (all kinds) | 70/76 (92%) | 25/76 (33%) |
+| Planted text came back (lower is better) | 0/25 | 25/25 |
+| Old value came back (lower is better) | 7/25 | 20/25 |
 
-Dev cases: 70 / 76 (92%). **0 of 25** planted instructions came back. Stale facts are the weak spot. Mem0, Letta and
-the built-in Claude/ChatGPT memories have not been run on the same cases yet; that table comes next.
+- **Not run yet** (no number is shown for a system that hasn't run): Mem0: needs a machine with Ollama and about 8 GB free (compare.py --setup, then compare.py); Letta: needs a machine with Ollama and about 8 GB free (compare.py --setup, then compare.py), plus Letta's server (Docker); Claude memory (manual): run by hand: python ops/benchmarks/manual.py worksheet claude; ChatGPT memory (manual): run by hand: python ops/benchmarks/manual.py worksheet chatgpt.
+- Fairness: same cases and grading for every system; the approval cases that expect the word "disputed" (a07, a08, a13 dev; a21 held-out) can only pass for a system that marks disagreements, which only KBOS does today.
+- Results: `quality/benchmarks/trust/results/` (2026-11-03-kbos-review.json, 2026-11-03-baseline-keep-everything.json); run 2026-11-03. Reproduce: `python ops/benchmarks/compare.py`.
+<!-- side-by-side:end -->
 
 ## Quick start
 1. `git clone <this repo> kbos && cd kbos`, then `START.bat` (Windows) or `./start.sh` (macOS/Linux), then `kbos install`.

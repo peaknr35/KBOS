@@ -17,6 +17,7 @@ _archive/
 __pycache__/
 *.pyc
 .venv/
+.venv-compare/
 .pytest_cache/
 *.egg-info/
 .ruff_cache/

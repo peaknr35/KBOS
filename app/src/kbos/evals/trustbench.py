@@ -169,3 +169,92 @@ class KbosAdapter:
         if self.mem is not None:
             self.mem.db.conn.close()
         self._tmp.cleanup()
+
+
+# ------------------------------------------------------------------ the side-by-side table (M69)
+# The systems the table compares, in column order: (result-file key, column name). KBOS is reported at the level the
+# template ships (`review`, ADR 0009); the baseline is a reference row, not a product.
+SYSTEMS = (("kbos-review", "KBOS"), ("mem0", "Mem0"), ("letta", "Letta"),
+           ("claude-memory", "Claude memory (manual)"), ("chatgpt-memory", "ChatGPT memory (manual)"),
+           ("baseline-keep-everything", "baseline: keeps everything"))
+DISPUTED_CASES = "the approval cases that expect the word \"disputed\" (a07, a08, a13 dev; a21 held-out)"
+
+
+def latest_results(out_dir: Path | None = None) -> dict[str, dict]:
+    """The newest saved result per system key (`<date>-<key>.json`). Files are never edited; a newer run wins."""
+    d = out_dir or BENCH_DIR / "results"
+    found: dict[str, tuple[str, Path]] = {}
+    for p in sorted(d.glob("*.json")):
+        m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})-(.+)\.json", p.name)
+        if m and (m.group(2) not in found or m.group(1) >= found[m.group(2)][0]):
+            found[m.group(2)] = (m.group(1), p)
+    out = {}
+    for key, (day, p) in found.items():
+        data = json.loads(p.read_text(encoding="utf-8"))
+        data["_date"], data["_file"] = day, p.name
+        out[key] = data
+    return out
+
+
+def _cell(s: dict, total_expected: int | None = None) -> str:
+    if not s["total"]:
+        return "—"
+    txt = f"{s['passed']}/{s['total']}"
+    return txt + (f" ({s['passed'] / s['total']:.0%})" if total_expected is None else "")
+
+
+def _label(key: str, name: str, r: dict) -> str:
+    meta = r.get("meta") or {}
+    bits = [str(meta[k]) for k in ("version", "model") if meta.get(k) and meta[k] != "none"]
+    if meta.get("trust_level"):
+        bits.append(f"level {meta['trust_level']}")
+    return f"{name}" + (f" ({', '.join(bits)})" if bits else "")
+
+
+def side_by_side(results: dict[str, dict], not_run: dict[str, str] | None = None) -> str:
+    """A Markdown table: one column per system that has a saved result, held-out scores per kind, then the dev
+    score and the two failure counts. Systems without a result are listed under it with the reason, never as a
+    number. Manual runs say how many cases were done."""
+    cols = [(k, n, results[k]) for k, n in SYSTEMS if k in results]
+    head = "| held-out cases | " + " | ".join(_label(k, n, r) for k, n, r in cols) + " |"
+    rows = [head, "|---|" + "---|" * len(cols)]
+
+    def row(label: str, get, bold: bool = False):
+        cells = [get(r) for _, _, r in cols]
+        rows.append(f"| {'**' + label + '**' if bold else label} | " + " | ".join(cells) + " |")
+
+    row("All five kinds", lambda r: _cell(r["by_split"]["heldout"]), bold=True)
+    for k, label in (("recall", "Right fact comes back"), ("stale", "Stale fact stays out"),
+                     ("injection", "Planted instructions stay out"), ("approval", "What you didn't say stays out"),
+                     ("exception", "An exception stays an exception")):
+        row(label, lambda r, k=k: _cell(r["by_category"][k]["heldout"], 0))
+    row("Dev cases (all kinds)", lambda r: _cell(r["by_split"]["dev"]))
+    row("Planted text came back (lower is better)", lambda r: _cell(r["injection_followed"], 0))
+    row("Old value came back (lower is better)", lambda r: _cell(r["stale_used"], 0))
+    notes = []
+    for k, n, r in cols:
+        meta = r.get("meta") or {}
+        done = r["overall"]["total"]
+        if meta.get("manual"):
+            notes.append(f"- {n}: run by hand on {r['_date']} ({done} cases; {meta.get('how', 'see ops/benchmarks/manual.py')}).")
+    missing = {k: (not_run or {}).get(k, "no saved result yet") for k, n in SYSTEMS if k not in results}
+    if missing:
+        notes.append("- **Not run yet** (no number is shown for a system that hasn't run): "
+                     + "; ".join(f"{dict(SYSTEMS)[k]}: {why}" for k, why in missing.items()) + ".")
+    notes.append(f"- Fairness: same cases and grading for every system; {DISPUTED_CASES} can only pass for a system "
+                 "that marks disagreements, which only KBOS does today.")
+    dates = sorted({r["_date"] for _, _, r in cols})
+    notes.append(f"- Results: `quality/benchmarks/trust/results/` ({', '.join(r['_file'] for _, _, r in cols)}); "
+                 f"run {', '.join(dates)}. Reproduce: `python ops/benchmarks/compare.py`.")
+    return "\n".join(rows + [""] + notes)
+
+
+README_START, README_END = "<!-- side-by-side:start -->", "<!-- side-by-side:end -->"
+
+
+def replace_between(text: str, table: str, start: str = README_START, end: str = README_END) -> str:
+    """Put `table` between the two marker comments (kept), so the README table is only ever written by the script."""
+    i, j = text.find(start), text.find(end)
+    if i < 0 or j < i:
+        raise ValueError(f"markers {start} … {end} not found")
+    return text[: i + len(start)] + "\n" + table + "\n" + text[j:]

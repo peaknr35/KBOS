@@ -4,6 +4,17 @@ Newest first. Each entry says what changed for you. To get a newer version safel
 `kbos update` (it backs up first and never touches your `data/`, `.env` or `settings.toml`). Steps for an AI agent
 doing it: [UPDATE-WITH-AI.md](UPDATE-WITH-AI.md).
 
+## Unreleased — The trust benchmark side by side (M69)
+
+- **One command compares KBOS with other memories**: `python ops/benchmarks/compare.py` runs KBOS, Mem0 and Letta on
+  the same 112 cases with the same local model, and writes the side-by-side table (into the README with `--readme`).
+  The built-in Claude and ChatGPT memories are run by hand with a worksheet (`ops/benchmarks/manual.py`) and graded
+  by the same code.
+- **No number without a real run.** A system that can't run on your machine (no Ollama, model not pulled, no Letta
+  server) is listed with the reason. `run_compare.py mem0 --wiring` checks the setup in seconds before the long run.
+- Fixed: Letta's archival results were read from the wrong field (the old code would have graded raw object text).
+- Mem0 and Letta have not been run yet: the table shows KBOS and the keep-everything baseline until they are.
+
 ## Unreleased — Pre-sale gate: KBOS Slim Core (M68)
 
 - **KBOS Slim Core.** A fresh install now shows only what makes KBOS trustworthy: memory with `--as-of`, the review
