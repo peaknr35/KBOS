@@ -10,6 +10,7 @@ other screen opens as a glass drawer over the dimmed brain. Nav = the icon rail 
 
 ## Start here
 - `src/App.tsx` — shell: brain canvas, rail, HUD on `/`, drawers for other routes, config load, token prompt on 401.
+  KBOS Slim Core (M68): `/api/config` `addons` decides what shows; `NavItem.addon` + `included()` (`lib/nav.ts`) hide add-on screens, and the brain canvas, voice bar, worker/board polls and WhatsApp share only appear when their add-on is on.
 - `src/lib/api.ts` — every request: base URL, bearer token, BYOK headers (`X-Provider`, `X-Provider-Key`), SSE.
 
 ## File map

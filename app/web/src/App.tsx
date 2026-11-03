@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ChevronDown, ChevronRight, Settings as Cog, X } from "lucide-react";
-import { SECTIONS } from "./lib/nav";
+import { SECTIONS, included } from "./lib/nav";
 import { api, loadConfig } from "./lib/api";
 import { useSettings } from "./store/settings";
 import { Toasts } from "./components/ui";
@@ -46,7 +46,9 @@ export function App() {
   const select = useBrainUI((s) => s.select);
   const personal = config?.mode !== "public";
   const home = loc.pathname === "/";
-  const inside = loc.pathname === "/brain";          // the full brain: regions, the brains inside it, senses
+  const addons = config?.addons;
+  const has = (name: string) => !!addons && (addons.includes(name) || addons.includes("all"));   // Slim Core (M68)
+  const inside = loc.pathname === "/brain" && has("brain");   // the full brain: regions, the brains inside it, senses
   const runningJobs = Object.values(useJobs((s) => s.jobs)).filter(isRunning).length;
   // Lab starts folded; your choice is remembered in this browser (a convenience, never needed)
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
@@ -86,8 +88,8 @@ export function App() {
   useEffect(() => {
     if (!personal || !config) return;
     const poll = () => {
-      api<any[]>("/api/workers").then((t) => setWaiting(t.filter((x) => x.status === "awaiting_input").length)).catch(() => {});
-      api<{ waiting_on_you: number }>("/api/board?status=waiting").then((b) => setBoardWaiting(b.waiting_on_you)).catch(() => {});
+      if (has("crew")) api<any[]>("/api/workers").then((t) => setWaiting(t.filter((x) => x.status === "awaiting_input").length)).catch(() => {});
+      if (has("board")) api<{ waiting_on_you: number }>("/api/board?status=waiting").then((b) => setBoardWaiting(b.waiting_on_you)).catch(() => {});
     };
     poll();
     const t = setInterval(poll, 5000);
@@ -96,12 +98,12 @@ export function App() {
 
   return (
     <div className="neuro-shell">
-      <BrainCanvas mode={inside ? "full" : home && personal ? "presence" : "dimmed"} />
+      {has("brain") && <BrainCanvas mode={inside ? "full" : home && personal ? "presence" : "dimmed"} />}
 
       <nav className="glass rail">
         <button className="rail-brand" onClick={() => nav("/")} title="KBOS — your trusted memory">K</button>
         {SECTIONS.map((sec) => {
-          const items = sec.items.filter((n) => personal || !n.personal);
+          const items = sec.items.filter((n) => (personal || !n.personal) && included(n, addons));
           if (!items.length) return null;
           const here = items.some((n) => (n.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(n.to)));
           const shown = !sec.folded || open[sec.key] || here;
@@ -160,25 +162,25 @@ export function App() {
         <main className="glass drawer fade" key={loc.pathname}>
           <button className="btn btn-ghost btn-icon drawer-close" onClick={() => nav("/")} aria-label="Back to the brain" title="Back to the brain"><X size={18} /></button>
           <Routes>
-            <Route path="/research" element={<Research />} />
+            {has("crew") && <Route path="/research" element={<Research />} />}
             <Route path="/compare" element={<Compare />} />
-            <Route path="/board" element={<Board />} />
+            {has("board") && <Route path="/board" element={<Board />} />}
             <Route path="/connections" element={<Connections />} />
-            <Route path="/workers" element={<Workers />} />
-            <Route path="/council" element={<Council />} />
-            <Route path="/loop" element={<Loop />} />
-            <Route path="/station" element={<Station />} />
+            {has("crew") && <Route path="/workers" element={<Workers />} />}
+            {has("council") && <Route path="/council" element={<Council />} />}
+            {has("loop") && <Route path="/loop" element={<Loop />} />}
+            {has("loop") && <Route path="/station" element={<Station />} />}
             <Route path="/pocket" element={<Pocket />} />
             <Route path="/today" element={<Today />} />
             <Route path="/knowledge" element={<Knowledge />} />
-            <Route path="/wiki" element={<Wiki />} />
+            {has("wiki") && <Route path="/wiki" element={<Wiki />} />}
             <Route path="/jobs" element={<Jobs />} />
             <Route path="/files" element={<Files />} />
             <Route path="/memory" element={<Memory />} />
-            <Route path="/agents" element={<Agents />} />
+            {has("crew") && <Route path="/agents" element={<Agents />} />}
             <Route path="/evals" element={<Evals />} />
-            <Route path="/contextlab" element={<ContextLab />} />
-            <Route path="/brainmap" element={<div className="page page-narrow"><BrainMap /></div>} />
+            {has("contextlab") && <Route path="/contextlab" element={<ContextLab />} />}
+            {has("brain") && <Route path="/brainmap" element={<div className="page page-narrow"><BrainMap /></div>} />}
             <Route path="/settings" element={<Settings />} />
           </Routes>
         </main>

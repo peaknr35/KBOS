@@ -1,5 +1,7 @@
 # A brain of brains
 
+> **Add-on, off by default, frozen until 2027-01-30** (KBOS Slim Core, M68). Turn it on with `[features] addons = ["brain"]`: [add-ons.md](add-ons.md).
+
 KBOS is one big brain made of many brains. Every folder you've imported is a brain, built exactly like the big one:
 the same twelve regions doing the same jobs, lit neurons that are its real items, activity from its own events. Only
 its size differs, set by how much its folder holds.

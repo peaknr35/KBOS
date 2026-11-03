@@ -7,7 +7,8 @@ name = "kbos"
 version = "2026.10.30.14"
 description = "Knowledgebase Operation System - one trusted memory for every AI tool: sources, dates and trust on every fact, shared over MCP"
 requires-python = ">=3.11"
-license = "MIT"
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
 readme = "README.md"
 dependencies = [
   "networkx>=3.2",

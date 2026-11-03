@@ -7,6 +7,7 @@ it. Eval cases import them into a fresh sandbox; nothing here is real or persona
 ## File map
 | File | Owns |
 |---|---|
+| `harbor.yaml` | 5 documents of a plumbing company and the M68 routing gate: 13 answerable questions (greeting-first, "tell me about", 3-word forms) that must be cited, 3 general ones that must stay general; `test_harbor_routing.py`, `ops/scripts/fresh_install_check.py` |
 | `retrieval-northwind.yaml` | 8 documents of a cleaning company (two price sheets dated only 2026-03-01 and 2026-09-01) and 22 questions with their gold document; eval case `retrieval-recall` |
 
 ## Invariants

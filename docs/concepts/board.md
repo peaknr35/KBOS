@@ -1,5 +1,7 @@
 # The shared board: people and agents on one list
 
+> **Add-on, off by default, frozen until 2027-01-30** (KBOS Slim Core, M68). Turn it on with `[features] addons = ["board"]`: [add-ons.md](add-ons.md).
+
 One board. You, the people you work with, and your agents work the same task list. The only difference between a
 human task and an AI task is who it's assigned to and one label.
 

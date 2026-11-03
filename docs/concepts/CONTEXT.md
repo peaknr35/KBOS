@@ -4,6 +4,7 @@ Plain-language explanations for people; each links to the code folder whose `CON
 
 | Page | Explains | Code |
 |---|---|---|
+| [add-ons.md](add-ons.md) | KBOS Slim Core: what a default install loads, the add-ons that are off and frozen until 2027-01-30, how to turn one on | `app/src/kbos/features.py` |
 | [computer.md](computer.md) | what KBOS learns about this computer and the three access levels (read, commands, full) with their hard limits | `app/src/kbos/computer/` |
 | [board.md](board.md) | the shared board: people and agents on one list, agent-ready + Next, comments revise, capture, board tokens | `app/src/kbos/board/` |
 | [proactive.md](proactive.md) | KBOS speaks up on its own: what it says, how much and where, what it does by itself, how it learns | `app/src/kbos/proactive/` |

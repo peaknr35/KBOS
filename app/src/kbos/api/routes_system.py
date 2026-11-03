@@ -64,6 +64,7 @@ def link(body: LinkIn, request: Request, _: Caller = Depends(caller)) -> dict:
 @router.get("/api/config")
 def public_config(request: Request, _: Caller = Depends(caller)) -> dict:
     """What the dashboard needs to render: mode, privacy, providers (never keys)."""
+    from ..features import enabled
     from ..privacy import notice
     s = request.app.state.services.settings
     return {
@@ -74,4 +75,5 @@ def public_config(request: Request, _: Caller = Depends(caller)) -> dict:
         "web_search": s.web_allowed,
         "require_spec_approval": s.runtime.require_spec_approval,
         "privacy_notice": notice(s),          # what leaves this computer, in plain words (M60)
+        "addons": enabled(s),                 # KBOS Slim Core (M68): the add-ons turned on; the dashboard hides the rest
     }

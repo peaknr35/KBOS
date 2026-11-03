@@ -439,6 +439,11 @@ class VoiceCfg(BaseModel):
     live_max_minutes: int = 10          # gemini_live: one session ends after this (or sooner when the budget runs low)
 
 
+class FeaturesCfg(BaseModel):
+    """KBOS Slim Core (M68, features.py): add-ons are off unless named here. "all" turns every one on."""
+    addons: list[str] = Field(default_factory=list)
+
+
 class Settings(BaseModel):
     _source: Path | None = PrivateAttr(default=None)   # the settings.toml these came from (None: example, tests, demos)
     server: ServerCfg = Field(default_factory=ServerCfg)
@@ -449,6 +454,7 @@ class Settings(BaseModel):
     runtime: RuntimeCfg = Field(default_factory=RuntimeCfg)
     claude_code: ClaudeCodeCfg = Field(default_factory=ClaudeCodeCfg)
     memory: MemoryCfg = Field(default_factory=MemoryCfg)
+    features: FeaturesCfg = Field(default_factory=FeaturesCfg)
     knowledge: KnowledgeCfg = Field(default_factory=KnowledgeCfg)
     web_search: WebSearchCfg = Field(default_factory=WebSearchCfg)
     sandbox: SandboxCfg = Field(default_factory=SandboxCfg)

@@ -1,5 +1,7 @@
 # Context Lab: which context actually works, measured
 
+> **Add-on, off by default, frozen until 2027-01-30** (KBOS Slim Core, M68). Turn it on with `[features] addons = ["contextlab"]`: [add-ons.md](add-ons.md).
+
 Most "second brains" assume that the right folder structure or the right retrieval makes answers better. Context
 Lab tests it. The same graded questions are asked under different **context strategies**, with deliberate
 **perturbations**, and you see accuracy, tokens, dollars and time side by side. Everything is graded by code from

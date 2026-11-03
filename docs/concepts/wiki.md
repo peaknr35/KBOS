@@ -1,5 +1,7 @@
 # The LLM wiki
 
+> **Add-on, off by default, frozen until 2027-01-30** (KBOS Slim Core, M68). Turn it on with `[features] addons = ["wiki"]`: [add-ons.md](add-ons.md).
+
 An idea from Andrej Karpathy: instead of re-reading raw files for every question, let a model **compile** your
 sources into a small wiki of linked Markdown pages (one per project, topic or person), keep an index and a log,
 and lint it for broken links and contradictions. Answers then start from the compiled page and use raw passages as

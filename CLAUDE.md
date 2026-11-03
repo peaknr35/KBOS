@@ -1,6 +1,7 @@
 # KBOS — Knowledgebase Operation System
-One trusted memory for every AI tool, self-hosted: grounded chat over your notes/PDFs/Notion/code, selective memory with trust and claims,
-a director + worker research crew, an LLM wiki, a live brain dashboard, and evals. Python + React. MIT.
+One trusted memory for every AI tool, self-hosted: grounded chat over your notes/PDFs/Notion, selective memory with trust and claims,
+and evals. Default install = KBOS Slim Core; crew, wiki, voice, brain and more are add-ons (`app/src/kbos/features.py`).
+Python + React. Proprietary (LICENSE).
 
 ## Where things live
 | Folder | Holds |
@@ -12,6 +13,7 @@ a director + worker research crew, an LLM wiki, a live brain dashboard, and eval
 | `ops/` | `deploy/` (Docker, Cloud Run) and `scripts/` (smoke, ICM check, publish) |
 | `history/` | `milestones/M*/spec.md`; the `status:` frontmatter is the project status |
 | `data/` | Your private product (database, runs, teams, graphs, backups). Gitignored, never commit. Map: `data/CONTEXT.md` |
+| `founder/` | The owner's business plan and pre-sale gate scorecard. Gitignored except its CONTEXT.md; code never reads it |
 | `KB OS/` | Your wiki vault (14k pages). Gitignored. Router: `KB OS/AGENTS.md`; find pages by search, never by listing |
 | `references-private/` `_archive/` | Outside material (code, docs, papers, exports) and retired material. Gitignored, never imported. Each has a CONTEXT.md |
 

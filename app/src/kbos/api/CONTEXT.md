@@ -6,7 +6,7 @@ Validate requests (Pydantic), authenticate (`auth.py`), call services, stream ev
 ## File map
 | File | Routes |
 |---|---|
-| `app.py` | `create_app()`; trusted-host check in personal mode (`[server] allowed_hosts`; the WhatsApp webhook is exempt); provider-error mapping; `/mcp` (Claude bridge, personal mode, `kbos.mcp`); mounts `app/web/dist` with SPA fallback |
+| `app.py` | `create_app()`; trusted-host check in personal mode (`[server] allowed_hosts`; the WhatsApp webhook is exempt); provider-error mapping; `/mcp` (Claude bridge, personal mode, `kbos.mcp`); mounts `app/web/dist` with SPA fallback (unknown `/api/` and `/v1/` paths answer 404); `_core_only()` drops the routes of add-ons that are off and the lifespan starts only their loops when on (M68, `features.py`) |
 | `auth.py` | `caller` dependency (personal bearer token, never in a URL: signed links `sign_link`/`verify_link` for one path, once, 10 min / public BYOK headers), `personal_only`, startup refusal (exposed host or a tunnel domain in `allowed_hosts` without a token), `board_person` (board routes only) |
 | `sse.py` | `sse()` formatter, `stream()` response |
 | `snapshot.py` | `Snapshot`: `/api/brain` + `/api/knowledge` counts stay exact while fast; once slow (big library, busy disk) the last one is served at once and refreshed in the background (`data/cache/<name>.json`) |

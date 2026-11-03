@@ -132,6 +132,9 @@ def create_app(services: Services | None = None, embed_worker: bool | None = Non
         import asyncio
         import threading
         from contextlib import AsyncExitStack
+
+        from ..features import on as addon                    # KBOS Slim Core (M68): add-ons that are off don't run
+        st = services.settings
         if not services.settings.public:              # big libraries: build the search map now, not on the first question
             from ..knowledge.search import warm
             threading.Thread(target=lambda: _quietly(warm, services.settings.db_path, services.settings.cache.preload_fts),
@@ -140,15 +143,16 @@ def create_app(services: Services | None = None, embed_worker: bool | None = Non
             from .routes_brain import brain_stats
             from .routes_knowledge import overview_snapshot
             from .snapshot import snapshot
-            snapshot(_app, "brain", brain_stats).warm(services)
+            if addon(st, "brain"):
+                snapshot(_app, "brain", brain_stats).warm(services)
             overview_snapshot(_app).warm(services)
         task = None
-        if embed and not services.settings.public:
+        if embed and not services.settings.public and any(addon(st, n) for n in ("crew", "board", "council", "loop")):
             from ..runtime.worker import worker_main
             task = asyncio.create_task(worker_main(services))
             log.info("embedded worker started")
         storage = None
-        if embed and not services.settings.public:
+        if embed and not services.settings.public and addon(st, "telegram"):
             from ..storage_remote.scheduler import storage_loop      # M15: idle unless Telegram storage is configured
             storage = asyncio.create_task(storage_loop(services))
         sleeper = None
@@ -156,15 +160,15 @@ def create_app(services: Services | None = None, embed_worker: bool | None = Non
             from ..memory.loop.consolidate import sleep_loop                     # M10: consolidates memories when idle
             sleeper = asyncio.create_task(sleep_loop(services))
         team_clock = None
-        if embed and not services.settings.public:
+        if embed and not services.settings.public and addon(st, "loop"):
             from ..runtime.teams import team_loop                    # M26: scheduled teams + the daily log clock
             team_clock = asyncio.create_task(team_loop(services))
         alerts = None
-        if embed and not services.settings.public:
+        if embed and not services.settings.public and addon(st, "telegram"):
             from ..notify import notify_loop                         # M27: phone alerts; idle unless they're on
             alerts = asyncio.create_task(notify_loop(services))
         thinker = None
-        if embed and not services.settings.public:
+        if embed and not services.settings.public and addon(st, "brain"):
             from ..brains.reflect import reflect_loop                # M41: background thinking; idle unless [brains] reflect
             thinker = asyncio.create_task(reflect_loop(services))
         speaker = None
@@ -208,13 +212,26 @@ def create_app(services: Services | None = None, embed_worker: bool | None = Non
     from . import routes_system
     app.include_router(routes_system.router)
     for mod in _feature_routers():
-        app.include_router(mod.router)
+        app.include_router(_core_only(mod.router, services.settings))
     if not services.settings.public:
         mcp_server = _mount_mcp(app, services)
 
     _mount_web(app)
     log.info("KBOS %s started in %s mode (privacy=%s)", __version__, services.settings.server.mode, services.settings.privacy.level)
     return app
+
+
+def _core_only(router, settings):
+    """The router without the routes of add-ons that are off (KBOS Slim Core, M68): they answer 404."""
+    from fastapi import APIRouter
+
+    from ..features import api_off
+    keep = [r for r in router.routes if not api_off(settings, getattr(r, "path", ""))]
+    if len(keep) == len(router.routes):
+        return router
+    slim = APIRouter()
+    slim.routes.extend(keep)
+    return slim
 
 
 def _feature_routers() -> list:
@@ -253,6 +270,8 @@ def _mount_web(app: FastAPI) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
+        if path.startswith(("api/", "v1/")) or path in ("api", "v1"):   # an unknown (or add-on that's off) API path: 404
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
         target = (WEB_DIST / path).resolve()
         if path and target.is_file() and WEB_DIST.resolve() in target.parents:
             return FileResponse(target)

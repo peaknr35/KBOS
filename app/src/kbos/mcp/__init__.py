@@ -76,10 +76,15 @@ def _memory_line(m: dict, conn=None) -> str:
 
 def _traced(svc, server: MCPServer):
     """server.tool, but each call is logged as a `tool` event so the live brain shows outside AIs using KBOS."""
+    from ..features import mcp_off
+    off = mcp_off(svc.settings)                # KBOS Slim Core (M68): an add-on that is off lists no tools
+
     def tool(annotations=None, **kw):
         register = server.tool(annotations=annotations, **kw)
 
         def deco(fn):
+            if fn.__name__ in off:
+                return fn
             data = {"via": "mcp", "tool": fn.__name__, "role": "researcher" if annotations is READ else "tools"}
 
             def trace():

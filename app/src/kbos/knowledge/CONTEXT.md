@@ -6,12 +6,12 @@ bounded **evidence packet** (MemCompile principle) so every answer cites `[S#]` 
 
 ## Start here
 - `__init__.py` — `Knowledge` service: `ingest_path`, `ingest_file`, `ingest_text`, `search`, `evidence`, `documents`.
-- `intent.py` — `classify()`: chat (small talk) / learn (general questions, and explain/teach requests) / mine (your notes, projects, people, "where is") / maybe (anything else, and a what/who/when fact question whose words a passage shares (`_library_covers`): your notes only if they clearly cover it). Local and instant; `notes` = auto | always | never overrides. Chat and learn never search or recall memory.
+- `intent.py` — `classify()`: chat (small talk) / learn (general questions, and explain/teach requests) / mine (your notes, projects, people, "where is") / maybe (anything else, and a what/who/when fact question whose words a passage shares (`_library_covers`): your notes only if they clearly cover it). Local and instant; `notes` = auto | always | never overrides. Chat and learn never search or recall memory. M68 (13/13 Harbor cited, `test_harbor_routing.py`): a greeting before a real question is classified without it; explain/tell-me-about and ≤3-word queries search when `_library_covers`; a broken index fails open; an empty project list is never cached.
 - Semantic similarity counts as covering the question only at `[knowledge] semantic_strong` (0.78) or above; below it, it
   still helps ranking. The semantic list keeps each document's best passage (`_best_per_document`). Wiki pages back up
   your own passages instead of leading when those already cover the question; compiled lines whose figures or quotes no
   source states go to the page's `unverified_claims`, not its body (`wiki.compile.verified`).
-- `answer.py` — `answer_stream()`: intent (chat and learn answer plainly via `_plain`) → answer cache → memory recall → search → web fallback → router → assistant profile + PII masking → streamed cited answer → archive → memory.observe.
+- `answer.py` — `answer_stream()`: intent (chat and learn answer plainly via `_plain`) → answer cache → memory recall → search → web fallback → router → assistant profile + PII masking → streamed cited answer → archive → memory.observe. Never silent (M68): the public `answer_stream` wraps `_answer_stream` so every stream ends in `done` or `error`; an empty reply (`EmptyAnswer`) falls back to the next untried provider, in `_plain` too.
 - `router.py` — `route()`: a short factual question with strong evidence goes to `[models] cheap`; reasoning, follow-ups, weak evidence stay on the default. The reason goes in the ledger.
 - `cache.py` — answer cache (`answer_cache`, migration 0016): key = normalized question + library/memory/claims version + model + profile; `[cache] answers_ttl_s`; `stats()` for Today, doctor and `/metrics`.
 

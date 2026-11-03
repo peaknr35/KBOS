@@ -1,5 +1,9 @@
 # The brain that learns
 
+> **The living-brain dashboard, gauges and background reflection are an add-on, off by default and frozen until
+> 2027-01-30** (KBOS Slim Core, M68): `[features] addons = ["brain"]`, see [add-ons.md](add-ons.md). Sleep (synapses,
+> insights, claims) is core memory and always runs.
+
 ## Sleep
 While you're idle (or when you run `kbos sleep` / click *Sleep now*), KBOS replays recent memories and builds
 structure around them, without ever editing what a memory says:

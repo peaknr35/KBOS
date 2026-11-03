@@ -2,9 +2,13 @@
 
 **KBOS is one trusted memory for every AI tool you use, running on your own computer.** Every fact it keeps has a
 source, a date and a trust level, and nothing you said is overwritten without your OK. You point it at your folders
-(notes, PDFs, Word docs, Notion, code). It then answers questions *from your own material* with clickable sources, remembers what matters
-about you (with a trust level and a source for every memory), researches long goals with a small team of AI workers,
-keeps an LLM-written wiki of your projects, and plugs into the AI tools you already use (Claude, Cursor, ChatGPT-style apps).
+(notes, PDFs, Word docs, Notion). It then answers questions *from your own material* with clickable sources, remembers what matters
+about you (with a trust level, a source and dates for every memory, so it knows what was true when), and plugs into the AI tools you
+already use (Claude, Cursor, ChatGPT-style apps). What another tool or a document tries to save waits in your review inbox.
+
+A fresh install is **KBOS Slim Core**: memory, the review inbox, provenance, cited answers, MCP and export. The research
+crew, council, board, loop, wiki, voice, the live brain, the code graph, Context Lab, WhatsApp and Telegram are add-ons,
+off by default and frozen until 2027-01-30: [concepts/add-ons.md](concepts/add-ons.md).
 
 Your data stays in one SQLite file in `data/`. The AI models are whichever you choose: cloud (Claude, GPT, Gemini,
 Kimi, Grok) with your own API key, or fully local with Ollama.
@@ -28,9 +32,9 @@ Something off? `kbos doctor` checks every part and tells you the fix.
 | You want to | Read |
 |---|---|
 | Connect KBOS to your services, computer and business | [connect/connectors.md](connect/connectors.md), [concepts/computer.md](concepts/computer.md) |
-| Work one task list with your people and your agents | [concepts/board.md](concepts/board.md) |
-| Grow what KBOS knows about you and your work | [concepts/second-brain.md](concepts/second-brain.md) |
-| Understand what each part does (knowledge, memory, brain, wiki, research) | [concepts/](concepts/CONTEXT.md) |
+| Understand memory you can trust, and how it knows what was true when | [concepts/memory.md](concepts/memory.md), [concepts/trust-you-can-check.md](concepts/trust-you-can-check.md) |
+| Turn on an add-on (crew, board, wiki, voice, brain…) | [concepts/add-ons.md](concepts/add-ons.md) |
+| Understand what each part does | [concepts/](concepts/CONTEXT.md) |
 | Browse your wiki vault (in Obsidian or any editor) | `KB OS/index.md` → a folder → a letter; each folder's `CONTEXT.md` says what's in it |
 | Keep folders in sync nightly, back up, fix problems | [operations/](operations/CONTEXT.md) |
 | Use KBOS from Claude, Cursor, Codex, any OpenAI app, or code | [connect/](connect/CONTEXT.md) |

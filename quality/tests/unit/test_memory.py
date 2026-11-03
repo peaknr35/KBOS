@@ -29,9 +29,9 @@ def test_repetition_never_raises_confidence(services):
     assert m["confidence"] == conf and len(m["sources"]) == 2
 
 
-def test_an_implicit_contradiction_from_someone_else_is_a_conflict_not_an_overwrite(services):
+def test_implicit_contradiction_is_a_conflict_not_an_overwrite(services):
     a = services.memory.observe("My timezone is Europe/Lisbon.")[0]
-    b = services.memory.remember("My timezone is America/New_York", source=("board", "card_1"))
+    b = services.memory.observe("My timezone is America/New_York.")[0]
     assert b.action == "conflict"
     assert services.memory.get(a.memory_id)["status"] == "active"  # newest does not automatically win
     c = services.memory.observe("My timezone is Asia/Tokyo now.")[0]   # you said it changed (M56): that one replaces

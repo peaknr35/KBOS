@@ -8,6 +8,7 @@ import { ago } from "../lib/format";
 import type { BoardCard, BoardContext, BoardData, BoardPerson } from "../lib/types";
 import { useResearch } from "../store/research";
 import { Modal, toast, pressable } from "../components/ui";
+import { useSettings } from "../store/settings";
 
 type Status = BoardCard["status"];
 const LANES: { key: Status; title: string; color: string; hint: string }[] = [
@@ -142,6 +143,8 @@ const DELIVER: Record<string, string> = {
 
 function CardDrawer({ id, data, onOpen, onClose }: { id: string; data: BoardData; onOpen: (id: string) => void; onClose: () => void }) {
   const people: BoardPerson[] = data.people;
+  const addons = useSettings((st) => st.config?.addons);
+  const waOn = !!addons && (addons.includes("whatsapp") || addons.includes("all"));   // Slim Core (M68)
   const [c, setC] = useState<BoardCard | null>(null);
   const [comment, setComment] = useState("");
   const [edit, setEdit] = useState({ brief: "", done_when: "" });
@@ -215,7 +218,7 @@ function CardDrawer({ id, data, onOpen, onClose }: { id: string; data: BoardData
           <ExternalLink size={13} /> Open run</button>}
         <button className="btn btn-sm btn-ghost btn-icon" onClick={() => share("copy")} title="Copy the brief to send"><Copy size={14} /></button>
         <button className="btn btn-sm btn-ghost btn-icon" onClick={() => share("mail")} title="Email it"><Mail size={14} /></button>
-        {assignee?.kind === "human" && <button className="btn btn-sm btn-ghost btn-icon" onClick={() => share("wa")} title="WhatsApp it"><Share2 size={14} /></button>}
+        {assignee?.kind === "human" && waOn && <button className="btn btn-sm btn-ghost btn-icon" onClick={() => share("wa")} title="WhatsApp it"><Share2 size={14} /></button>}
       </div>
       <div className="kb-drawer">
         <div className="kb-pane">

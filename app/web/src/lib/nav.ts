@@ -6,6 +6,7 @@ import type { LucideIcon } from "lucide-react";
 export interface NavItem {
   to: string; label: string; icon: LucideIcon; region: string;
   personal?: boolean; badge?: boolean; boardBadge?: boolean; jobs?: boolean;
+  addon?: string;                   // KBOS Slim Core (M68): shown only when this add-on is on ([features] addons)
 }
 export interface NavSection { key: string; label: string; short: string; folded?: boolean; items: NavItem[] }
 
@@ -21,26 +22,31 @@ export const SECTIONS: NavSection[] = [
   { key: "knowledge", label: "Knowledge", short: "Know", items: [
     { to: "/knowledge", label: "Knowledge", icon: Library, region: "temporal", personal: true },
     { to: "/files", label: "Files", icon: FolderLock, region: "hippocampus", personal: true },
-    { to: "/wiki", label: "Wiki", icon: BookOpenText, region: "temporal", personal: true },
+    { to: "/wiki", label: "Wiki", icon: BookOpenText, region: "temporal", personal: true, addon: "wiki" },
     { to: "/connections", label: "Connections", icon: Cable, region: "thalamus", personal: true },
   ] },
   { key: "agents", label: "Agents", short: "Agents", items: [
-    { to: "/research", label: "Research", icon: FlaskConical, region: "prefrontal" },
-    { to: "/board", label: "Board", icon: FolderKanban, region: "prefrontal", personal: true, boardBadge: true },
-    { to: "/workers", label: "Workers", icon: Users, region: "cerebellum", personal: true, badge: true },
-    { to: "/council", label: "Council", icon: Gavel, region: "prefrontal", personal: true },
-    { to: "/loop", label: "Loop", icon: Repeat, region: "cingulate", personal: true },
-    { to: "/agents", label: "Agents", icon: Bot, region: "motor", personal: true },
+    { to: "/research", label: "Research", icon: FlaskConical, region: "prefrontal", addon: "crew" },
+    { to: "/board", label: "Board", icon: FolderKanban, region: "prefrontal", personal: true, boardBadge: true, addon: "board" },
+    { to: "/workers", label: "Workers", icon: Users, region: "cerebellum", personal: true, badge: true, addon: "crew" },
+    { to: "/council", label: "Council", icon: Gavel, region: "prefrontal", personal: true, addon: "council" },
+    { to: "/loop", label: "Loop", icon: Repeat, region: "cingulate", personal: true, addon: "loop" },
+    { to: "/agents", label: "Agents", icon: Bot, region: "motor", personal: true, addon: "crew" },
     { to: "/jobs", label: "Jobs", icon: Activity, region: "occipital", personal: true, jobs: true },
   ] },
   { key: "lab", label: "Lab", short: "Lab", folded: true, items: [
-    { to: "/brain", label: "Look inside the brain", icon: BrainCircuit, region: "thalamus", personal: true },
+    { to: "/brain", label: "Look inside the brain", icon: BrainCircuit, region: "thalamus", personal: true, addon: "brain" },
     { to: "/compare", label: "Compare models", icon: Columns3, region: "brainstem" },
-    { to: "/contextlab", label: "Context Lab", icon: Microscope, region: "cingulate", personal: true },
-    { to: "/station", label: "Station", icon: Warehouse, region: "cerebellum", personal: true },
+    { to: "/contextlab", label: "Context Lab", icon: Microscope, region: "cingulate", personal: true, addon: "contextlab" },
+    { to: "/station", label: "Station", icon: Warehouse, region: "cerebellum", personal: true, addon: "loop" },
     { to: "/pocket", label: "Pocket", icon: Smartphone, region: "cerebellum", personal: true },
   ] },
 ];
+
+/** Is this screen part of the install? Core screens always are; an add-on's only when it is turned on (M68). */
+export function included(n: NavItem, addons: string[] | undefined): boolean {
+  return !n.addon || (addons || []).includes(n.addon) || (addons || []).includes("all");
+}
 
 /** Every screen, flat (for anything that only needs the list). */
 export const NAV: NavItem[] = SECTIONS.flatMap((s) => s.items);

@@ -1,13 +1,14 @@
 id: memory-probe-plain-move
 area: memory
 description: >
-  Pre-sale memory probe (M68): where you live is one value at a time. "I live in Berlin" after "I live in Lisbon", from
-  you, closes Lisbon (valid_until, superseded_by) without a "moved" cue; recall holds only Berlin.
+  Pre-sale memory probe (M68): where you live is the primary_residence slot, one value at a time. "I moved to Berlin"
+  after "I live in Lisbon" closes Lisbon (valid_until, superseded_by); recall holds only Berlin. Without a cue word
+  ("I live in Berlin") it is DISPUTED until you resolve it: memory-temporal-conflict-labelled.
 input:
   type: memory_script
   steps:
     - observe: "I live in Lisbon."
-    - observe: "I live in Berlin."
+    - observe: "I moved to Berlin."
   ask: where do I live
 expect:
   equals: { actions: "accept accept", disputed: 0, active: 1 }

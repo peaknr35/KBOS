@@ -230,6 +230,9 @@ def handle(svc, tg, update: dict) -> str:
         return f"answered {item['key']}: {answer}"
     msg = update.get("message") or {}
     if msg.get("voice") or msg.get("audio"):           # a voice note from your own chat (voice/, M48)
+        from ..features import on
+        if not on(svc.settings, "voice"):             # KBOS Slim Core (M68): voice is an add-on
+            return "ignored: voice is off"
         from ..voice.telegram import voice_note
         return voice_note(svc, tg, msg)
     text = (msg.get("text") or "").strip()

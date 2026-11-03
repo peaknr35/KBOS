@@ -6,10 +6,13 @@ import { api } from "../lib/api";
 import { onActivity } from "../brain/feed";
 import { Nudges } from "./Nudges";
 import { VoiceBar } from "./VoiceBar";
+import { useSettings } from "../store/settings";
 
 /** The home screen's voice (M46): what matters now, what needs you, and how today's loop is going — calm, readable,
  *  one focus. Everything comes from the briefing (/api/memory/today); nothing here is decorative. */
 export function Assistant() {
+  const addons = useSettings((s) => s.config?.addons);
+  const voiceOn = !!addons && (addons.includes("voice") || addons.includes("all"));   // Slim Core (M68): voice is an add-on
   const [b, setB] = useState<any>(null);
   const nav = useNavigate();
   const root = useRef<HTMLElement>(null);
@@ -43,7 +46,7 @@ export function Assistant() {
       <p className="assistant-greet">{greet}</p>
       <h1 className="assistant-focus">{b.suggested_focus}</h1>
       <Nudges />
-      <VoiceBar />
+      {voiceOn && <VoiceBar />}
       {needs.length > 0 && (
         <div className="assistant-needs">
           {needs.map((n) => (

@@ -19,11 +19,12 @@ def test_a_new_city_from_another_writer_conflicts_and_both_are_labelled_in_recal
     assert "DISPUTED" in p.text and "Berlin" in p.text and "Lisbon" in p.text
 
 
-def test_a_plain_new_city_from_you_replaces_the_old_one(services):
+def test_a_plain_new_city_from_you_is_disputed_not_guessed(services):
     lisbon = services.memory.observe("I live in Lisbon.")[0]
-    berlin = services.memory.observe("I live in Berlin.")[0]              # M68: one home at a time, "moved" or not
-    assert berlin.action == "accept" and berlin.supersedes == lisbon.memory_id
-    assert _status(services, lisbon.memory_id) == "superseded"
+    berlin = services.memory.observe("I live in Berlin.")[0]              # no "moved"/"now": you resolve it
+    assert berlin.action == "conflict" and _status(services, lisbon.memory_id) == "active"
+    p = services.memory.recall("where do I live")
+    assert berlin.memory_id in p.disputed and "DISPUTED" in p.text
 
 
 def test_a_stated_move_replaces_the_old_city_and_any_open_conflict(services):

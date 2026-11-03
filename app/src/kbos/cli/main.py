@@ -3289,12 +3289,38 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _addons_off() -> dict[str, str]:
+    """CLI command → add-on, for add-ons that are off in your settings (none if settings can't be read)."""
+    from ..features import cli_off
+    try:
+        from ..config import get_settings
+        return cli_off(get_settings())
+    except Exception:  # noqa: BLE001 - broken settings: `kbos doctor` must still run and say why
+        return {}
+
+
+def _hide(parser: argparse.ArgumentParser, off: dict[str, str]) -> None:
+    """Take add-ons that are off out of `kbos --help`; the commands still parse, then explain themselves."""
+    if not off:
+        return
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            action._choices_actions = [a for a in action._choices_actions if a.dest not in off]
+            action.metavar = "{" + ",".join(c for c in action.choices if c not in off) + "}"
+
+
 def main(argv: list[str] | None = None) -> None:
     for stream_ in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
         if hasattr(stream_, "reconfigure"):
             stream_.reconfigure(encoding="utf-8", errors="replace")
     setup_logging("WARNING")
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    off = _addons_off()
+    _hide(parser, off)
+    args = parser.parse_args(argv)
+    if args.cmd in off:                     # KBOS Slim Core (M68): an add-on that is off says how to turn it on
+        from ..features import message
+        sys.exit(message(off[args.cmd]))
     from ..storage.db import MigrationFailed
     try:
         args.fn(args)

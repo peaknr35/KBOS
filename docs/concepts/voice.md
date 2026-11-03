@@ -1,5 +1,7 @@
 # Talk to KBOS
 
+> **Add-on, off by default, frozen until 2027-01-30** (KBOS Slim Core, M68). Turn it on with `[features] addons = ["voice"]`: [add-ons.md](add-ons.md).
+
 Speak to KBOS and it answers out loud. What it heard, what it's doing and its sources stay on screen. Voice-first,
 not voice-only.
 

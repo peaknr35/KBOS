@@ -1,5 +1,7 @@
 # Research runs
 
+> **Add-on, off by default, frozen until 2027-01-30** (KBOS Slim Core, M68). Turn it on with `[features] addons = ["crew"]`: [add-ons.md](add-ons.md).
+
 For goals bigger than one question ("compare the three vendors and write a recommendation").
 
 ## The pipeline

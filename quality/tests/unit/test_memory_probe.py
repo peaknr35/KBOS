@@ -34,10 +34,13 @@ def test_2_a_stated_move_closes_the_old_city(services):
     assert old["status"] == "superseded" and old["superseded_by"] == berlin.memory_id and old["valid_until"]
 
 
-def test_3_a_plain_new_value_from_you_closes_the_old_one(services):
+def test_3_an_unexplained_new_value_is_disputed_until_you_resolve_it_then_auto_closes(services):
     lisbon = services.memory.observe("I live in Lisbon.")[0]
-    berlin = services.memory.observe("I live in Berlin.")[0]          # no "moved", no "now": still one home at a time
-    assert berlin.action == "accept"
+    berlin = services.memory.observe("I live in Berlin.")[0]          # no "moved", no "now": KBOS doesn't guess
+    assert berlin.action == "conflict"
+    p = services.memory.recall("where do I live")
+    assert "DISPUTED" in p.text and "Berlin" in p.text and "Lisbon" in p.text
+    services.memory.resolve_conflict(berlin.memory_id, lisbon.memory_id)   # your one click in Review
     old = _get(services, lisbon.memory_id)
     assert old["status"] == "superseded" and old["superseded_by"] == berlin.memory_id and old["valid_until"]
     p = services.memory.recall("where do I live")
@@ -52,7 +55,7 @@ def test_3b_another_ai_tool_still_cannot_close_what_you_said(services):
 
 def test_4_a_new_employer_closes_the_old_one(services):
     acme = services.memory.observe("I work at Acme Corp.")[0]
-    beta = services.memory.observe("I work at Beta Labs.")[0]
+    beta = services.memory.observe("I joined Beta Labs.")[0]
     assert _get(services, acme.memory_id)["predicate"] == "employer"
     assert beta.action == "accept"
     old = _get(services, acme.memory_id)

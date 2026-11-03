@@ -1,5 +1,7 @@
 # Project graphs (`kbos graphify`)
 
+> **Add-on, off by default, frozen until 2027-01-30** (KBOS Slim Core, M68). Turn it on with `[features] addons = ["graph"]`: [add-ons.md](add-ons.md).
+
 Point KBOS at any project folder and it maps the whole thing into one graph you can question: code across many
 languages, docs, SQL, shell scripts, PDFs, Word files, images, and audio/video. Instead of grepping, you ask
 "what is this", "how does A reach B", or a plain question, and get back the exact links with the file and line

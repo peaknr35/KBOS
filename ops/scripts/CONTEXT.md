@@ -4,6 +4,7 @@
 |---|---|---|
 | `demo_trust.py` | the 60-second trust demo: a clean made-up install that shows every trust feature, `--serve` runs it (shot list: `docs/demo-script.md`) | `.venv/Scripts/python ops/scripts/demo_trust.py --serve` |
 | `build_release.py` | the PyPI package: bundles shipped files + the built dashboard into `kbos/_bundle`, builds, `twine check`, cleans up (no upload) | `<venv with build+twine>/python ops/scripts/build_release.py` |
+| `fresh_install_check.py` | pre-sale gate 2 (M68): a clean install from the template imports the Harbor fixture and must answer question #1 completely, with a source; `--provider <name>` for a real model | `.venv/Scripts/python ops/scripts/fresh_install_check.py --provider ollama` |
 | `smoke.py` | snapshot of CLI, API, MCP and web; `--compare` shows any difference (proves a refactor changed no behavior) | `.venv/Scripts/python ops/scripts/smoke.py --save before`, later `--compare before` |
 | `bench_search.py` | times the three searches behind one answer on a real database (read-only) and checks results match the plain join | `.venv/Scripts/python ops/scripts/bench_search.py data/kbos.sqlite` |
 | `check_icm.py` | every folder has a `CONTEXT.md`, entry files stay short, links and routes resolve | `.venv/Scripts/python ops/scripts/check_icm.py` (also a unit test + CI) |

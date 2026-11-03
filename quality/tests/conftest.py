@@ -29,6 +29,13 @@ def _no_real_secrets(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _every_addon_on(monkeypatch):
+    """Settings read from the environment (the CLI, `kbos mcp`) turn every add-on on, so their tests run. The shipped
+    default is KBOS Slim Core (M68); test_slim_core.py removes this to check it."""
+    monkeypatch.setenv("KBOS_FEATURES__ADDONS", '["all"]')
+
+
+@pytest.fixture(autouse=True)
 def _no_rate_limit_waits(monkeypatch):
     """A mocked 429 retries at once (real use waits seconds between tries)."""
     from kbos.providers import base
@@ -65,6 +72,7 @@ def make_settings(tmp_path, **overrides) -> Settings:
         },
         "runtime": {"require_spec_approval": False, "lease_seconds": 2},
         "memory": {"auto_accept": True},              # most tests exercise the auto level; the shipped default is gated (M68)
+        "features": {"addons": ["all"]},             # every add-on on, so their tests run; the shipped default is Slim Core (M68)
         "web_search": {"backend": "none"},
     })
     for section, values in overrides.items():

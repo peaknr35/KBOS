@@ -65,6 +65,7 @@ to report status, scan these files; don't keep a separate table.
 | `M65-notes-to-features` | from the owner's notes: access that ends (grants for one job), the launch check (49 items, fix prompts), the privacy statement and erasing one person; faster voice skipped for the feature freeze |
 | `M66-proving-it-learns` | proving it learns: scoped exceptions, claims that keep them, the learning bake-off, the session-start brief and Claude Code hook, standing questions, the comparison with a KBOS row |
 | `M67-ari-ideas` | five borrowed ideas (freeze exception): the reasoning gate, context packs with needles and routing by task shape, stages that go stale, counterfactual memories from council, the session observer (log-only first) |
+| `M68-presale-gate` | the pre-sale gate: routing 13/13 cited, no blank first answer, strictly local `local`, memory probe 9/9 (quarantine, primary_residence, polarity), KBOS Slim Core (add-ons off and frozen until 2027-01-30), proprietary license |
 | `M64-local-and-launch` | privacy local really means local (named exceptions, every connection in the notice), the 60-second demo script, a PyPI build that works without the repo, a keeps-everything baseline in the benchmark |
 | `M63-this-phone` | Your iPhone through Apple Shortcuts: off / capture / sync (one Notes folder, one Reminders list, 7 days of calendar) / act (suggested reminders, asked first) |
 | `M62-hardening` | Optional encryption at rest (SQLCipher), tree-sitter optional, check_icm without git, dashboard in five sections with Proof, dashboard tests |

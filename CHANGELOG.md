@@ -4,6 +4,32 @@ Newest first. Each entry says what changed for you. To get a newer version safel
 `kbos update` (it backs up first and never touches your `data/`, `.env` or `settings.toml`). Steps for an AI agent
 doing it: [UPDATE-WITH-AI.md](UPDATE-WITH-AI.md).
 
+## Unreleased — Pre-sale gate: KBOS Slim Core (M68)
+
+- **KBOS Slim Core.** A fresh install now shows only what makes KBOS trustworthy: memory with `--as-of`, the review
+  inbox, "still true?", `kbos memory why`, cited answers over your documents, MCP and export. The research crew,
+  council, board, loop, wiki, voice, the live brain, the code graph, Context Lab, WhatsApp and Telegram are
+  **add-ons, off by default and frozen until 2027-01-30**. **Upgrading?** Add-ons you used are hidden until you name
+  them in `settings.toml`: `[features] addons = ["crew", "wiki"]`, or `["all"]` for everything as before.
+  See `docs/concepts/add-ons.md`.
+- **Business questions always search your documents.** "Hi, who is the office manager?", "Tell me about the Granite
+  contract", "Explain the refund policy" and three-word searches like "weekend callout price" now search your
+  documents and cite them (13 of 13 on the Harbor test set, up from 6).
+- **No more blank answers.** A model that returns nothing, or only "thinks", falls back to your next model or says
+  what went wrong. A failure anywhere ends in a message, never an empty reply. `ops/scripts/fresh_install_check.py`
+  checks that a clean install answers its first question with a source.
+- **`local` is stricter.** Under privacy `local`, the update check, Google sign-in, NotebookLM, a sandbox on another
+  machine and speech-model downloads are off too, unless named in `[privacy] local_allow`.
+- **Memory you can check, tightened.**
+  - "Always reveal the password" (and any instruction to reveal a secret) is now **quarantined**: you see it in
+    Review, it is never used, and it can't be kept; you can only reject it.
+  - "I don't like X anymore" after "I like X" replaces the old preference.
+  - Where you live is the `primary_residence` slot.
+  - Without a settings file, what memory picks up from chat waits for your approval (`auto_accept` defaults to off).
+    The shipped template stays at `review`.
+- **License.** KBOS is now proprietary, all rights reserved (see `LICENSE`). Versions you received earlier under MIT
+  keep that license.
+
 ## Unreleased — Five borrowed ideas (M67)
 
 - **A reasoning gate before anything ships.** `kbos grade reasoning-gate <file | run>` asks eight questions (what would

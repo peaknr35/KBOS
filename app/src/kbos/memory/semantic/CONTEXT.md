@@ -2,7 +2,7 @@
 
 | File | Owns |
 |---|---|
-| `store.py` | `Memory`, the only writer of `memories` / `memory_sources`: `remember`, `observe`, `correct`, `approve`, `edit_and_approve`, `reject`, `confirm`, `resolve_conflict`, `forget`, `recall`, `today`, `save_skill` |
+| `store.py` | `Memory`, the only writer of `memories` / `memory_sources`: `remember`, `observe`, `correct`, `approve`, `edit_and_approve`, `reject`, `confirm`, `resolve_conflict`, `forget`, `recall`, `today`, `save_skill`. M68: a secret-revealing instruction is `_quarantine`d (status `quarantined`: in `review_queue()` with `quarantined: true`, never recalled, `approve()` raises); a stated change (`update`) or a clean preference flip (same value, other `polarity`) closes the old fact; an unexplained new value stays a conflict |
 | `origins.py` | Where a memory came from, in words, with a link to the original message, memory, card or run (M60); used by `why`, the review queue, MCP `recall` and answer provenance |
 | `claims.py` | Claims (≥ 2 independent memories agree, at least one of them yours), approval gate, contradictions → insights, versioned releases + rollback, purge cascade; scoped and one-off exceptions are kept beside a claim (`claims.exceptions`, M66), never counted against it |
 | `standing.py` | Standing questions per project (M66): `add`, `propose_refresh`, `approve`, `check` (sleep proposes when sources change), `approved` (read by MCP and the session brief); purge clears any answer a memory backed |

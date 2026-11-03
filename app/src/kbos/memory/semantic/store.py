@@ -272,13 +272,13 @@ class Memory:
         if rivals:
             names = ", ".join(f'"{r["content"][:60]}"' for r in rivals[:2])
             # Only you replace what is kept: your explicit statement, or your "it changed" with auto-accept on.
-            # M68: one value at a time means a new one from you closes the old one, said "moved" or not
-            # and a preference you now hold the other way ("I like X" → "I don't like X") does too; one that only
-            # differs in degree ("long reports" / "very short reports") still waits as a conflict
+            # M68: a preference you now hold the other way ("I like X" → "I don't like X") replaces the old one like a
+            # stated change does; one that only differs in degree ("long reports" / "very short reports"), and a new
+            # value with no "moved"/"now", still wait as a conflict (DISPUTED) for you to resolve
             bare = lambda v: (v or "").replace(" (against)", "")  # noqa: E731
             flip = (cand.predicate or "").startswith("prefers:") and all(
                 bare(r["value"]) == bare(cand.value) and r.get("polarity") != policy.polarity(cand.content) for r in rivals)
-            one_at_a_time = cand.update or cand.predicate in policy.SINGLE_VALUE or flip
+            one_at_a_time = cand.update or flip
             if trust == "high" and not review and (cand.explicit or (one_at_a_time and lv in ("auto", "review"))):
                 newer = next((r for r in rivals if cand.since and r.get("valid_from") and cand.since < r["valid_from"]), None)
                 if newer is not None:        # told late, true earlier (Graphiti's out-of-order rule): it is history, not news
