@@ -17,7 +17,7 @@ type Status = { access: string; last: Record<string, { at: string; items: number
 
 export function ThisPhone({ compact }: { compact?: boolean }) {
   const [st, setSt] = useState<Status | null>(null);
-  const load = () => api<Status>("/api/phone").then(setSt).catch(() => {});
+  const load = () => api<Status>("/api/phone").then(setSt).catch(() => {});   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
   useEffect(() => { load(); }, []);
   const set = (access: string) => api("/api/phone/access", { body: { access } })
     .then(() => { toast(`Phone access: ${access}`, "ok"); load(); }).catch((e) => toast(e.message, "bad"));

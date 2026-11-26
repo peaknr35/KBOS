@@ -28,5 +28,16 @@ It replaces KBOS's fragile regexes and thresholds wherever it's available. Brain
 - Constructing the Judge never touches the database (public mode must store nothing).
 - Every call is accounted for: tokens in (billable) and cost appear in the brain's context ledger.
 
+## Work here (the contract)
+- **Load:** this file, then `questions.py` (every question and threshold: the only file to edit when tuning), or `decisions.py` for a new decision.
+- **Skip:** `__init__.py` (the client) unless availability rules change; the callers in `memory/` and `knowledge/`.
+- **Process:**
+    1. Add the question and its thresholds in `questions.py`; add the decision in `decisions.py` with a heuristic fallback.
+    2. A failed call is `JudgeUnavailable`, never a "no": the caller falls back to rules.
+    3. Mock Jev in `test_judge.py`. Run Verify.
+- **Outputs:** one question plus thresholds, a decision function with its fallback, and a mocked test.
+- **Human check:** The owner checks that turning the judge off (`[judge] enabled = false`) still gives a sensible answer from the rules.
+- **System role:** A go / no-go gate in several loops (what to remember, which passages to keep, whether a citation holds). Its thresholds (0.70, 0.30, 0.45…) are hand-set constants: logged decisions go to `lab/` but never tune them back. An open loop, named in M72.
+
 ## Verify
-`pytest quality/tests/unit/test_judge.py` (Jev mocked). Claude Code helper: the `jev` subagent in `.claude/agents/jev.md`.
+`pytest quality/tests/unit/runtime/test_judge.py` (Jev mocked). Claude Code helper: the `jev` subagent in `.claude/agents/jev.md`.

@@ -15,7 +15,7 @@ export function RunFiles({ runId, status }: { runId: string; status: string }) {
 
   useEffect(() => {
     let live = true;
-    const load = () => api<OutFile[]>(`/api/runs/${runId}/files`).then((f) => live && setFiles(f)).catch(() => {});
+    const load = () => api<OutFile[]>(`/api/runs/${runId}/files`).then((f) => live && setFiles(f)).catch(() => {});   // quiet on purpose: the files gallery is an extra under a run whose own view reports failures
     load();
     const t = ["done", "failed", "canceled"].includes(status) ? undefined : setInterval(load, 4000);
     return () => { live = false; if (t) clearInterval(t); };

@@ -28,6 +28,10 @@ In everything below, `https://YOUR-PC.ts.net` is your phone address without `/po
 Use it: Share → **Save to KBOS** from any app, or "Hey Siri, save to KBOS" and say your idea. A note goes into your
 notes. "Remember that I prefer…" goes to memory, and waits for your approval when your trust level asks it to.
 
+A Shortcut that POSTs straight to `/api/memory` instead must send `"as_owner": true` in the JSON to count as you;
+without it KBOS treats the call as an app, which can only propose replacing a fact you kept
+([rest-api.md](rest-api.md#who-a-memory-write-is-from)).
+
 ## 2. "KBOS sync" (Sync): one Notes folder, one Reminders list, your next 7 days
 In Notes, make a folder called **KBOS** for what you want KBOS to know; in Reminders, a list called **KBOS**. Only
 those are sent.

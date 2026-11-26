@@ -7,7 +7,7 @@ import { usd } from "../lib/format";
  *  and your own use, never taken from a leaderboard. */
 export function ModelScoreboard() {
   const [d, setD] = useState<any>(null);
-  useEffect(() => { api("/api/evals/scoreboard").then(setD).catch(() => {}); }, []);
+  useEffect(() => { api("/api/evals/scoreboard").then(setD).catch(() => {}); }, []);   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
   if (!d || (!d.evals.length && !d.usage.length)) return null;
   return (
     <div className="card">

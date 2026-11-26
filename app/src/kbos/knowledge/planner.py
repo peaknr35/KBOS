@@ -42,6 +42,7 @@ class Plan:
     counts: Counter = field(default_factory=Counter)
     external: list[str] = field(default_factory=list)                    # external repo roots found
     per_project: dict = field(default_factory=lambda: defaultdict(Counter))
+    duplicates: dict = field(default_factory=dict)                      # left-out copy → the file kept (M75: ICM map)
 
     def summary(self) -> dict:
         return {"import": len(self.files), **dict(self.counts), "external_repos": len(self.external)}
@@ -242,6 +243,7 @@ def plan(root: Path, settings, exclude: set[str] | None = None, project_for=None
             key = (size, fp)
             if key in seen_hash:
                 dupes.add(f)
+                out.duplicates[str(f)] = str(seen_hash[key])
             else:
                 seen_hash[key] = f
     if dupes:

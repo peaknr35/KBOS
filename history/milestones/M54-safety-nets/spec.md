@@ -41,6 +41,6 @@ The first fixes came from an outside "gap pack"; they're built into KBOS instead
 - The secret scan uses key-shaped patterns only (`looks_like_key`); every `token = ...` line in code isn't a leak.
 
 ## Verify
-- [x] `quality/tests/unit/test_safety_nets.py`; full pytest, evals (stub), ruff, ICM, secret scan
+- [x] `quality/tests/unit/system/test_safety_nets.py`; full pytest, evals (stub), ruff, ICM, secret scan
 - [ ] `kbos review` with the owner's local model on a test diff (an f-string SQL query must block)
 - [ ] The GitHub check, once the public copy is on GitHub

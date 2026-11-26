@@ -42,7 +42,7 @@ dashboard that reads as five products at once, no dashboard tests, and tooling t
 - A lint fix in M57 code (`zip(..., strict=True)`).
 
 ## Acceptance test
-- `quality/tests/unit/test_encryption.py`:
+- `quality/tests/unit/system/test_encryption.py`:
   - the encrypted file doesn't contain the text, and KBOS refuses without the key or with a wrong one;
   - encrypt → use → decrypt round-trips with row counts checked;
   - a backup stays encrypted.

@@ -11,7 +11,7 @@ export function Grants() {
   const [job, setJob] = useState("");
   const [level, setLevel] = useState("commands");
   const [minutes, setMinutes] = useState(60);
-  const load = () => api<any>("/api/grants").then(setData).catch(() => {});
+  const load = () => api<any>("/api/grants").then(setData).catch(() => {});   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
   useEffect(() => { load(); }, []);
   const give = () => api("/api/grants", { body: { scope: "computer", level, job, minutes } })
     .then(() => { toast("Granted for that job", "ok"); setJob(""); load(); }).catch((e) => toast(e.message, "bad"));

@@ -26,7 +26,7 @@ https://docs.typesafe.ai/llms.txt and https://api.typesafe.ai/openapi.json — n
 - Yes/no bands: act at ≥ 0.70, reject at ≤ 0.30, route the middle to a human ("proposed") or fall back.
 - A failed call is an error, never a "no": raise `JudgeUnavailable`, and the caller keeps KBOS's heuristic.
 - Never send secrets (`logging_setup.looks_secret` / `redact` first). The Judge is off in privacy `local` and public mode.
-- Every new decision gets a mocked test in `quality/tests/unit/test_judge.py` (httpx MockTransport; no live calls).
+- Every new decision gets a mocked test in `quality/tests/unit/runtime/test_judge.py` (httpx MockTransport; no live calls).
 - Live calls only with the owner's explicit permission and a stated budget; report tokens and cost afterwards.
 
 ## When asked to find opportunities

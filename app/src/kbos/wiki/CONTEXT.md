@@ -32,7 +32,18 @@ current. The brain dashboard is the graph view; the folder also opens fine in Ob
   pages, which also rewrites links to them). Backups before either: `data/backups/vault-<time>/`.
 - Each compile logs a `usage` event (persona `wiki`) and a `wiki` event, so cost shows in the brain.
 
+## Work here (the contract)
+- **Load:** this file, then `__init__.py` (pages, links, index) or `compile.py` (one source → pages) or `layout.py` (the vault's guides).
+- **Skip:** the vault itself (`KB OS/`: find pages by search, never by listing); `runtime/`, `app/web/`.
+- **Process:**
+    1. Reproduce on a temp vault in `test_wiki.py` (never the real one).
+    2. The model proposes pages as JSON; code validates and writes. Keep it that way.
+    3. Anything that rewrites pages backs up first (`data/backups/vault-<time>/`). Run Verify.
+- **Outputs:** code plus a test; never hand-edited vault pages.
+- **Human check:** The owner opens two compiled pages in the Wiki screen: each claim links to its source, and a contradiction is listed, not silently overwritten.
+- **System role:** A stock of compiled pages (about 14k) built from sources. Compiling costs tokens, so it only runs when asked: an owner-triggered loop. `source_hash` is the balancing check that skips unchanged sources. Pages aren't re-checked when their sources change meaning: an open loop.
+
 ## Verify
-`.venv/Scripts/python -m pytest quality/tests/unit/test_wiki.py quality/tests/unit/test_vault_layout.py`
+`.venv/Scripts/python -m pytest quality/tests/unit/knowledge/test_wiki.py quality/tests/unit/knowledge/test_vault_layout.py`
 
 Skip: `runtime/`, `app/web/`.

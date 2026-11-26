@@ -37,7 +37,7 @@ Tell the user what `--check` printed (the CHANGELOG entries) before you run the 
 4. **Reinstall.** `uv pip install -e .` (or `pip install -e .`) inside `.venv`. Then, if `app/web/` changed:
    `cd app/web && npm ci && npm run build`.
 5. **Verify.** `kbos doctor`, then `kbos up --restart`, and open the dashboard.
-6. **Report.** Summarise the new `CHANGELOG.md` entries in plain words.
+6. **Report.** Summarise the new `changelog/CHANGELOG.md` entries in plain words.
 
 ## Rolling back
 - **Git:** `git reset --keep <the pre-update tag>`.

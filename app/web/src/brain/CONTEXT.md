@@ -56,6 +56,16 @@ fires, logs and counts only its events (`inBrain`). A child's event pulses its d
 - Server events are the single source for the ledger in personal mode (no double counting from the chat stream).
 - three.js stays lazy-loaded (`import("./scene")`); `lowPower` (phones, ≤4 cores) drops bloom and point count.
 
+## Work here (the contract)
+- **Load:** this file, then the one screen, component or module the change needs.
+- **Skip:** `../components/`, `../graphview/`, `../lib/`, `../screens/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Change the one file; requests go through `src/lib/api.ts`.
+    2. Run `npm run build` in `app/web` (typecheck + bundle).
+    3. Open the screen in the browser and check it.
+- **Outputs:** the changed source, built by `npm run build`.
+- **Human check:** The owner opens the screen: it shows what changed, and shows bad news (what waits, what failed) as clearly as good news.
+
 ## Verify
 `npm run build`; open the dashboard, ask a question: occipital → thalamus → hippocampus → temporal → broca fire in
 order, the CONTEXT tab gets a row, and `/api/brain` `model_calls_24h` rises by 1.

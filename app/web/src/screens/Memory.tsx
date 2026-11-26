@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Brain, Check, GitBranch, Loader2, Moon, Pencil, Pin, PinOff, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { Claims, Insights, Releases, TRUST_BADGE } from "./MemoryLayers";
 import { useBrainStats } from "../brain/feed";
 import { api } from "../lib/api";
+import { useLoad } from "../lib/useLoad";
 import { ago } from "../lib/format";
 import type { Memory as Mem } from "../lib/types";
-import { Empty, toast } from "../components/ui";
+import { Empty, LoadError, toast } from "../components/ui";
 import { ReviewInbox, StillTrue, WhyModal } from "../components/TrustReview";
 
 const KINDS = ["preference", "fact", "decision", "commitment", "thread", "note", "handoff"];
@@ -22,8 +23,6 @@ const LAYERS = new Set(["claims", "releases", "insights", "review", "still"]);
 
 export function Memory() {
   const [tab, setTab] = useState("active");
-  const [items, setItems] = useState<Mem[]>([]);
-  const [review, setReview] = useState<Mem[]>([]);
   const [text, setText] = useState("");
   const [kind, setKind] = useState("preference");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -33,11 +32,14 @@ export function Memory() {
 
   const [sleeping, setSleeping] = useState(false);
   const stats = useBrainStats((s) => s.stats);
-  const load = async () => {
+  const mem = useLoad(async () => {
     const [p, c] = await Promise.all([api<Mem[]>("/api/memory?status=proposed"), api<Mem[]>("/api/memory?status=conflict")]);
-    setReview([...c, ...p]);
-    if (!LAYERS.has(tab)) setItems(await api<Mem[]>(`/api/memory?status=${tab}`));
-  };
+    return { tab, review: [...c, ...p], items: LAYERS.has(tab) ? [] : await api<Mem[]>(`/api/memory?status=${tab}`) };
+  }, [tab]);
+  const listed = mem.data && mem.data.tab === tab;       // false while this tab's list is still loading (or failed)
+  const items = listed ? mem.data!.items : [];
+  const review = mem.data?.review || [];
+  const load = mem.reload;
   const sleepNow = async () => {
     setSleeping(true);
     try {
@@ -46,7 +48,6 @@ export function Memory() {
       load();
     } catch (e: any) { toast(e.message, "bad"); } finally { setSleeping(false); }
   };
-  useEffect(() => { load().catch((e) => toast(e.message, "bad")); }, [tab]); // eslint-disable-line
 
   const act = (p: Promise<any>, msg?: string) => p.then(() => { if (msg) toast(msg, "ok"); load(); }).catch((e) => toast(e.message, "bad"));
 
@@ -110,13 +111,14 @@ export function Memory() {
         </div>
       </div>
 
+      {mem.error && <LoadError what="your memories" error={mem.error} retry={mem.retry} busy={mem.loading} />}
       {tab === "review" && <ReviewInbox onChange={load} />}
       {tab === "still" && <StillTrue onChange={load} />}
       {tab === "claims" && <Claims onChange={load} />}
       {tab === "releases" && <Releases />}
       {tab === "insights" && <Insights onChange={load} />}
       {!LAYERS.has(tab) && <div className="card">
-        {items.length === 0 ? (
+        {!listed ? (mem.error ? <div className="muted small">Not loaded (see the error above).</div> : <Loader2 className="spin" />) : items.length === 0 ? (
           <Empty icon={<Brain size={30} />} title="No memories here yet">
             Tell KBOS things in chat ("I prefer…", "I decided…", "remember that…") or add one above.
           </Empty>

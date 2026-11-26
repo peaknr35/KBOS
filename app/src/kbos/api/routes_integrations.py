@@ -3,13 +3,12 @@ and the X-Hub-Signature-256 HMAC (POST) instead. Point Meta's webhook at https:/
 
 from __future__ import annotations
 
-import hmac
-
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 
 from ..config import secret
 from ..integrations.whatsapp import handle_webhook
+from .auth import same_secret
 
 router = APIRouter(prefix="/api/integrations")
 
@@ -19,7 +18,7 @@ def verify(request: Request, mode: str = Query(alias="hub.mode", default=""), to
            challenge: str = Query(alias="hub.challenge", default="")):
     s = request.app.state.services.settings
     expected = secret(s.integrations.whatsapp_verify_token_env)
-    if s.integrations.whatsapp_enabled and mode == "subscribe" and expected and hmac.compare_digest(token, expected):
+    if s.integrations.whatsapp_enabled and mode == "subscribe" and expected and same_secret(token, expected):
         return PlainTextResponse(challenge)
     raise HTTPException(403, "verification failed")
 

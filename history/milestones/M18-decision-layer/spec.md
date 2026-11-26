@@ -20,6 +20,6 @@ reasoning behind them and revisit them, and test KBOS by changing premises rathe
 - `docs/concepts/decisions.md`.
 
 ## Acceptance test
-- `quality/tests/unit/test_verifier_logic.py` and `test_decisions.py` pass.
+- `quality/tests/unit/runtime/test_verifier_logic.py` and `test_decisions.py` pass.
 - `kbos eval run` passes the whole suite on the stub; `--only decision` passes on a real model (Gemini: launch → wait
   when runway drops, launch kept when only the wording changes).

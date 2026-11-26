@@ -31,8 +31,19 @@ tap a board card (`card`, Inbox) or a started card (`agent`, Next → drafted �
 - Telegram buttons carry an HMAC per nudge (`notify.sign`); Inbox items Telegram already sends aren't sent twice.
 - "Less of this" multiplies the kind's weight by 0.6; below 0.3 a kind is stored but not said (urgent still is).
 
+## Work here (the contract)
+- **Load:** this file, then `__init__.py` (`pass_once`: collect → rank → decide → deliver; `act`: your answer).
+- **Skip:** `notify/` internals (the Telegram client); `voice/`.
+- **Process:**
+    1. Reproduce in the nudge tests with a fixed clock.
+    2. A fingerprint is said once; quiet hours and the daily cap hold everything but an imminent meeting.
+    3. Never message anyone but the owner, and never start paid work without their tap. Run Verify.
+- **Outputs:** code plus a test.
+- **Human check:** The owner taps "less" and "do" on two nudges and sees the next pass respect both.
+- **System role:** A closed balancing loop on its own noise: "less" multiplies a nudge kind's weight by 0.6, "do" by 1.1, and nudges expire in 7 days. One trap: three "less" taps drop a kind below 0.3, after which it is never shown, so it can never earn its weight back.
+
 ## Verify
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_proactive.py`
+`.venv/Scripts/python -m pytest -q quality/tests/unit/runtime/test_proactive.py`
 
 ## Read next only if needed
 - `docs/concepts/proactive.md` — what you see and how to tune it

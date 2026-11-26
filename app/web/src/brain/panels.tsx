@@ -34,12 +34,16 @@ export function NeuralStats() {
   return (
     <div className="glass neural-stats movable" {...mv}>
       <button className="panel-title as-btn" onClick={() => setOpen(!open)}>
-        KBOS NEURAL ACTIVITY
+        {(config?.brand?.organization || config?.brand?.name || "KBOS").toUpperCase()} NEURAL ACTIVITY
         <span className={`live ${alive ? "" : "off"}`} title={alive ? "Server answered the last health check" : "Server not answering"}><i />{alive ? "LIVE" : "OFFLINE"}</span>
         <span className="spacer" />{open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
       </button>
       {open && (
         <>
+          {config?.brand?.pitch && <div className="brand-pitch">{config.brand.pitch}</div>}
+          {!!config?.brand?.standouts?.length && (
+            <ul className="brand-standouts">{config.brand.standouts.map((x) => <li key={x}>{x}</li>)}</ul>
+          )}
           <div className="stat-group">STORED</div>
           <div className="stat" title="Lit neurons in the brain = these items"><span>Neurons</span><b>{s ? <GlideNum value={s.passages + s.memories} /> : "—"}</b></div>
           <div className="stat"><span>Knowledge</span><b>{s ? <GlideNum value={s.passages} /> : "—"} <em>passages / {s?.documents ?? 0} docs</em></b></div>

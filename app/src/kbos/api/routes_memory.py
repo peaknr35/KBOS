@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .auth import Caller, caller, personal_only
+from .auth import Caller, caller, is_owner, personal_only
 
 router = APIRouter(prefix="/api/memory", dependencies=[Depends(personal_only)])
 Kind = Literal["preference", "fact", "commitment", "decision", "note", "thread"]
@@ -17,14 +19,17 @@ class RememberIn(BaseModel):
     text: str = Field(min_length=1, max_length=5000)
     kind: Kind = "note"
     pinned: bool = False
+    as_owner: bool = False     # "this is my own word" (the phone's "remember this"): only the owner's credential may say so
 
 
 class ObserveIn(BaseModel):
     text: str = Field(min_length=1, max_length=20000)
+    as_owner: bool = False
 
 
 class CorrectIn(BaseModel):
     text: str = Field(min_length=1, max_length=5000)
+    as_owner: bool = False     # correct: only the owner's credential may say "this is my own word" (see writer)
 
 
 class ResolveIn(BaseModel):
@@ -36,6 +41,36 @@ def _mem(request: Request):
     return request.app.state.services.memory
 
 
+_CLIENT = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}")
+
+
+def writer(request: Request, as_owner: bool, owner_source: tuple[str, str]) -> tuple[str, str]:
+    """Who a REST memory write is from. Only the owner's word replaces a kept fact, and a script, the Obsidian plugin
+    or kbos-memory-js holding the token is not the owner speaking: it is ("app", <X-KBOS-Client or "api">), trusted
+    like another AI tool (its replacements wait for your yes). The owner's word is the dashboard (the owner's
+    credential + X-KBOS-Client: dashboard + a same-origin browser fetch), or an explicit as_owner=true, which
+    only the owner's credential may set."""
+    settings = request.app.state.services.settings
+    owner = is_owner(request, settings)
+    if as_owner:
+        if not owner:
+            raise HTTPException(403, "as_owner=true needs the owner's API token (or Tailscale login): "
+                                     "this credential may only propose memories")
+        return owner_source
+    client = (request.headers.get("x-kbos-client") or "").strip().lower()
+    client = client if _CLIENT.fullmatch(client) else "api"
+    if client == "dashboard" and owner and request.headers.get("sec-fetch-site") == "same-origin":
+        return owner_source
+    return ("app", client)
+
+
+def _known(request: Request, memory_id: str) -> str:
+    """The id, or 404: a write to an id that doesn't exist must not answer ok (M74)."""
+    if _mem(request).get(memory_id) is None:
+        raise HTTPException(404, f"memory not found: {memory_id}")
+    return memory_id
+
+
 @router.get("")
 def list_memories(request: Request, _: Caller = Depends(caller), status: str | None = "active", kind: str | None = None):
     return _mem(request).list(status=status or None, kind=kind)
@@ -43,12 +78,14 @@ def list_memories(request: Request, _: Caller = Depends(caller), status: str | N
 
 @router.post("")
 def remember(body: RememberIn, request: Request, _: Caller = Depends(caller)):
-    return _mem(request).remember(body.text, kind=body.kind, pinned=body.pinned).as_dict()
+    source = writer(request, body.as_owner, ("user", "explicit"))
+    return _mem(request).remember(body.text, kind=body.kind, pinned=body.pinned, source=source).as_dict()
 
 
 @router.post("/observe")
 def observe(body: ObserveIn, request: Request, _: Caller = Depends(caller)):
-    return [d.as_dict() for d in _mem(request).observe(body.text, source=("user", "api"))]
+    source = writer(request, body.as_owner, ("user", "api"))
+    return [d.as_dict() for d in _mem(request).observe(body.text, source=source)]
 
 
 @router.get("/recall")
@@ -157,37 +194,48 @@ def confirm(memory_id: str, request: Request, _: Caller = Depends(caller)):
 
 @router.post("/{memory_id}/correct")
 def correct(memory_id: str, body: CorrectIn, request: Request, _: Caller = Depends(caller)):
+    m = _mem(request)
+    kw = {}
+    if "source" in inspect.signature(m.correct).parameters:      # who corrected it (M74): a script is not the owner
+        kw["source"] = writer(request, body.as_owner, ("user", "correction"))
     try:
-        return _mem(request).correct(memory_id, body.text).as_dict()
+        return m.correct(memory_id, body.text, **kw).as_dict()
     except KeyError:
         raise HTTPException(404, "memory not found")
+    except ValueError as exc:                    # forgotten or rejected: nothing to correct
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/{memory_id}/approve")
 def approve(memory_id: str, request: Request, _: Caller = Depends(caller)):
-    _mem(request).approve(memory_id)
+    _mem(request).approve(_known(request, memory_id))
     return {"ok": True}
 
 
 @router.post("/{memory_id}/pin")
 def pin(memory_id: str, request: Request, _: Caller = Depends(caller), pinned: bool = True):
-    _mem(request).pin(memory_id, pinned)
+    _mem(request).pin(_known(request, memory_id), pinned)
     return {"ok": True}
 
 
 @router.post("/{memory_id}/close")
 def close(memory_id: str, request: Request, _: Caller = Depends(caller)):
-    _mem(request).close_thread(memory_id)
+    _mem(request).close_thread(_known(request, memory_id))
     return {"ok": True}
 
 
 @router.post("/resolve")
 def resolve(body: ResolveIn, request: Request, _: Caller = Depends(caller)):
-    _mem(request).resolve_conflict(body.keep, body.drop)
+    try:
+        _mem(request).resolve_conflict(_known(request, body.keep), _known(request, body.drop))
+    except KeyError as exc:
+        raise HTTPException(404, f"memory not found: {exc.args[0] if exc.args else ''}") from exc
+    except ValueError as exc:                    # not a pair that can be resolved (e.g. the same id twice)
+        raise HTTPException(400, str(exc)) from exc
     return {"ok": True}
 
 
 @router.delete("/{memory_id}")
 def forget(memory_id: str, request: Request, _: Caller = Depends(caller), purge: bool = False):
-    _mem(request).forget(memory_id, purge=purge)
+    _mem(request).forget(_known(request, memory_id), purge=purge)
     return {"ok": True}

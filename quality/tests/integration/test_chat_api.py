@@ -77,3 +77,53 @@ def test_validation_rejects_empty_message(tmp_path, monkeypatch):
     monkeypatch.delenv("KBOS_API_TOKEN", raising=False)
     c, _ = make_client(tmp_path)
     assert c.post("/api/chat", json={"message": ""}).status_code == 422
+
+
+def test_other_requests_are_answered_while_a_chat_is_still_searching(tmp_path, monkeypatch):
+    """Retrieval runs off the event loop: with the embedder stuck mid-question, /healthz on the same loop still answers."""
+    import asyncio
+    import threading
+
+    import httpx
+    import numpy as np
+
+    from kbos.providers import embeddings as E
+
+    monkeypatch.delenv("KBOS_API_TOKEN", raising=False)
+    E._INDEX.clear()
+    svc = Services(make_settings(tmp_path), db_path=tmp_path / "k.sqlite")
+
+    class StuckEmbedder:
+        available, key = True, "fake/stuck@4"
+        entered, release = threading.Event(), threading.Event()
+        gave_up = False
+
+        def embed_one(self, text):
+            self.entered.set()
+            self.gave_up = not self.release.wait(10)      # held until /healthz has answered (or 10 s: the loop was blocked)
+            return np.asarray([1, 0, 0, 0], dtype=np.float32)
+
+    fake = StuckEmbedder()
+    svc.knowledge.embedder = fake
+    svc.knowledge.ingest_text("Atlas decisions", "# Atlas\n\nWe chose Postgres for the ledger in March.")
+    for (cid,) in svc.db.conn.execute("SELECT id FROM chunks").fetchall():
+        svc.db.conn.execute("INSERT OR REPLACE INTO embeddings (chunk_id, model, dim, vector) VALUES (?,?,?,?)",
+                            (cid, fake.key, 4, E._blob(np.asarray([1, 0, 0, 0], dtype=np.float32))))
+    app = create_app(svc)
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver", timeout=30) as c:
+            chat = asyncio.create_task(c.post("/api/chat", json={"message": "Which database did we choose for the Atlas ledger?"}))
+            while not fake.entered.is_set() and not chat.done():
+                await asyncio.sleep(0.01)
+            assert fake.entered.is_set(), "the chat finished without searching"
+            health = await c.get("/healthz")
+            during = not fake.release.is_set() and not chat.done()
+            fake.release.set()
+            return health, during, await chat
+
+    health, during, chat = asyncio.run(scenario())
+    assert health.status_code == 200
+    assert during and not fake.gave_up                    # answered while the chat was still inside retrieval
+    done = parse_sse(chat.text)[-1]
+    assert done["type"] == "done" and done["citations"][0]["title"] == "Atlas decisions"

@@ -4,6 +4,7 @@ Plain-language explanations for people; each links to the code folder whose `CON
 
 | Page | Explains | Code |
 |---|---|---|
+| [how-kbos-learns.md](how-kbos-learns.md) | KBOS's learning loop held against micrograd's (loss, gradient, zero_grad, learning rate): what's missing, and principle P9 | `app/src/kbos/memory/loop/reconsolidate.py`, `memory/retrieval/recall.py` |
 | [computer.md](computer.md) | what KBOS learns about this computer and the three access levels (read, commands, full) with their hard limits | `app/src/kbos/computer/` |
 | [board.md](board.md) | the shared board: people and agents on one list, agent-ready + Next, comments revise, capture, board tokens | `app/src/kbos/board/` |
 | [proactive.md](proactive.md) | KBOS speaks up on its own: what it says, how much and where, what it does by itself, how it learns | `app/src/kbos/proactive/` |
@@ -32,6 +33,17 @@ Plain-language explanations for people; each links to the code folder whose `CON
 | [wiki.md](wiki.md) | the LLM-maintained wiki of your projects | `app/src/kbos/wiki/` |
 | [graph.md](graph.md) | project graphs: map a folder, explain / path / ask, EXTRACTED vs INFERRED | `app/src/kbos/graphify/` |
 | [observer.md](observer.md) | the session observer (drift, stalls, one outside offer, log-only until it earns speaking) and counterfactual notes from council options that lost (M67) | `app/src/kbos/observer/`, `memory/semantic/counterfactual.py` |
+| [context-capsules.md](context-capsules.md) | receipts and capsules: one ID any AI can load, labels for who said what, versions, shares, paste and CTP export, the portability test (M68) | `app/src/kbos/capsules/` |
 | [research.md](research.md) | director + crew research runs, approvals, tools and plugins | `app/src/kbos/runtime/`, `app/src/kbos/tools/` |
 
 Read one page for the idea, then the code folder's `CONTEXT.md` if you are changing it.
+
+## Work here (the contract)
+- **Load:** this file, then the one page the task names.
+- **Skip:** `../architecture/`, `../assets/`, `../business/`, `../connect/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Write for the user: what changes for them, in plain words, with the exact command.
+    2. One home per fact: link to the page that owns it, don't copy it.
+    3. Run `.venv/Scripts/python -m pytest -q quality/tests/unit/repo/test_docs_commands.py` (every `kbos` command named must exist) and `python ops/scripts/check_icm.py` (links resolve).
+- **Outputs:** one page, and its row in this guide.
+- **Human check:** The owner follows the page once, as written, and gets the result it promises.

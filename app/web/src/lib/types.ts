@@ -22,6 +22,7 @@ export interface AppConfig {
   web_search: boolean;
   require_spec_approval: boolean;
   privacy_notice?: string;          // what leaves this computer, in plain words (M60)
+  brand?: { name: string; organization: string; accent: string; pitch?: string; standouts?: string[]; examples?: string[] };   // [assistant]: a client's name and colour ("" = KBOS)
 }
 
 export interface EvidenceItem {

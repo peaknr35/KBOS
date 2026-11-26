@@ -70,18 +70,48 @@ def prepare() -> list[str]:
         npm = shutil.which("npm")
         if npm:
             print("Building the dashboard (first run only)…")
-            subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=WEB_DIR, check=False)
-            subprocess.run([npm, "run", "build"], cwd=WEB_DIR, check=False)
-            done.append("built the dashboard")
+            ok = subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=WEB_DIR, check=False).returncode == 0
+            ok = ok and subprocess.run([npm, "run", "build"], cwd=WEB_DIR, check=False).returncode == 0
+            if ok and (WEB_DIST / "index.html").exists():
+                done.append("built the dashboard")
+            else:                                   # say so: "built" over a failed npm hides why the page is blank
+                done.append("dashboard NOT built: npm failed (its error is above). The CLI and API still work; "
+                            "to retry run `npm install && npm run build` in app/web/")
         else:
             done.append("dashboard not built: install Node.js, then run `npm install && npm run build` in app/web/")
+    from ..connectors.claude_code import refresh_hooks
+    if changed := refresh_hooks():  # only for people who already installed the KBOS hooks
+        done.append(f"updated your KBOS Claude Code hooks ({', '.join(changed)}); restart Claude Code to use them")
+    from ..connectors import harness
+    if changed := harness.refresh_hooks():  # Cursor, Codex, Gemini hooks and Windsurf/VS Code rules, only where opted in
+        done.append(f"updated KBOS hooks/rules in {'; '.join(changed)}; restart those tools to use them")
     return done
+
+
+def first_run_setup() -> bool:
+    """On a brand-new copy, run `kbos install` before the server starts: the server never returns, so "start it, then
+    run kbos install" can't work. With a person at the keyboard it asks the setup questions; without one (an agent,
+    a script) it takes the defaults. Returns True when it ran. An install that has a database is left alone."""
+    from . import install
+    if not install.needs_first_setup():
+        return False
+    interactive = bool(sys.stdin and sys.stdin.isatty())
+    print("First run: setting KBOS up before it starts" + ("." if interactive else " (nobody to ask, so with defaults)."))
+    try:
+        install.run_install(interactive=interactive)
+    except (SystemExit, KeyboardInterrupt, EOFError) as exc:       # stopped half-way: start anyway, setup can continue
+        if isinstance(exc, SystemExit) and exc.code not in (None, 0):
+            print(exc.code)
+        print(f'\n  Setup is not finished. Continue any time with: "{install.kbos_command()}" install')
+    return True
 
 
 def run_up(restart: bool = False, open_browser: bool = True, port: int | None = None) -> None:
     import uvicorn
 
     from ..config import get_settings, secret
+    from .install import kbos_command
+    first_run_setup()
     for line in prepare():
         print(f"  · {line}")
     s = get_settings()
@@ -114,7 +144,10 @@ def run_up(restart: bool = False, open_browser: bool = True, port: int | None = 
     print(f"\n  KBOS is starting at {url}")
     print(f"  Model: {s.models.default} · privacy: {s.privacy.level} · worker: built in")
     if token:
-        print(f"  If the page asks for an API token, paste the value of {s.server.api_token_env} from .env")
+        print(f"  If the page says it needs your API token: open Settings on the page and paste the value of "
+              f"{s.server.api_token_env} from .env")
+    if not shutil.which("kbos"):                # the launchers don't put `kbos` on PATH: give the command that works
+        print(f'  Commands, in a second terminal: "{kbos_command()}" <command>   (e.g. ... ask "a question")')
     print("  Press Ctrl+C to stop.\n")
 
     if open_browser:

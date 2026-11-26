@@ -3,9 +3,10 @@ import { useListIn } from "../lib/motion";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, Brain, CalendarDays, CheckCircle2, Circle, Compass, HelpCircle, Lightbulb, ListChecks, ListTodo, Loader2, MoonStar, Plus, Rocket, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
+import { useLoad } from "../lib/useLoad";
 import { ago } from "../lib/format";
 import { useResearch } from "../store/research";
-import { toast, pressable } from "../components/ui";
+import { LoadError, toast, pressable } from "../components/ui";
 import { WhatsNew } from "../components/WhatsNew";
 import { LessonsReview } from "../components/LessonsReview";
 import { VocabReview } from "../components/VocabReview";
@@ -13,28 +14,33 @@ import { onActivity } from "../brain/feed";
 import { LearningReview } from "../components/LearningReview";
 
 export function Today() {
-  const [b, setB] = useState<any>(null);
+  const today = useLoad<any>(() => api("/api/memory/today"));
+  const b = today.data;
   const [event, setEvent] = useState({ title: "", start: "" });
   const [handoff, setHandoff] = useState("");
   const nav = useNavigate();
   const { select, watch } = useResearch();
-  const load = () => api("/api/memory/today").then(setB).catch((e) => toast(e.message, "bad"));
-  useEffect(() => { load(); }, []);
+  const load = today.reload;
   useEffect(() => {                              // live: a finished run, a new memory or insight refreshes Today at once
     let timer: ReturnType<typeof setTimeout> | null = null;
     return onActivity((e) => {
       if (!["memory", "insight", "claims", "done", "question", "sleep", "decision", "board", "feedback"].includes(e.type) || timer) return;
-      timer = setTimeout(() => { timer = null; api("/api/memory/today").then(setB).catch(() => {}); }, 600);
+      timer = setTimeout(() => { timer = null; load(); }, 600);
     });
   }, []);
   const openRun = (id: string) => { select({ kind: "run", id }); watch(id); nav("/research"); };
   const pageRef = useRef<HTMLDivElement>(null);
   useListIn(pageRef, ".card, .list-item", [b]);              // sections and rows flow in; refreshes only animate what's new
 
-  if (!b) return <div className="page"><Loader2 className="spin" /></div>;
+  if (!b) return (
+    <div className="page"><div className="page-narrow">
+      {today.error ? <LoadError what="today's brief" error={today.error} retry={today.retry} busy={today.loading} /> : <Loader2 className="spin" />}
+    </div></div>
+  );
   return (
     <div className="page" ref={pageRef}>
       <div className="page-narrow col" style={{ gap: 16 }}>
+        {today.error && <LoadError what="the latest brief (this is the last one that loaded)" error={today.error} retry={today.retry} busy={today.loading} />}
         <div className="focus-hero fade">
           <div className="row small muted"><Compass size={14} /> {b.date} · suggested focus</div>
           <h2>{b.suggested_focus}</h2>
@@ -129,7 +135,8 @@ export function Today() {
                 ))}
                 {b.needs_review.length > 0 && (
                   <div className="list-item" {...pressable(() => nav("/memory"))}>
-                    <Brain size={15} /> {b.needs_review.length} memory item(s) need your decision
+                    <Brain size={15} /> {b.review_backlog?.waiting ?? b.needs_review.length} memory item(s) need your decision
+                    {b.review_backlog?.oldest_days > 0 && <span className="muted small"> · oldest waiting {b.review_backlog.oldest_days} day(s)</span>}
                   </div>
                 )}
               </div>

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 640" width="1600" height="640" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <title>KBOS: the flow on one page</title>
+  <rect width="1600" height="640" fill="#F6F4EE"/>
+  <text x="40" y="58" font-size="34" font-weight="700" fill="#14213D">KBOS: the flow on one page</text>
+  <text x="40" y="94" font-size="20" fill="#4A5568">Input → process → output. Orange = the owner decides. Everything else is code you can test.</text>
+
+  <!-- guard band -->
+  <rect x="40" y="122" width="1520" height="56" rx="12" fill="#14213D"/>
+  <text x="60" y="157" font-size="20" fill="#F6F4EE"><tspan font-weight="700" fill="#F2A672">Guard</tspan>  checked before every AI action: no reading secrets · no changing KBOS from elsewhere · no company reaching into another’s folder</text>
+
+  <!-- stage boxes -->
+  <g font-size="18" fill="#14213D">
+    <rect x="40"   y="210" width="225" height="250" rx="16" fill="#FFFDF8" stroke="#DDD8CC" stroke-width="2"/>
+    <text x="60" y="248" font-size="15" font-weight="700" fill="#E07A3F">1 · IN</text>
+    <text x="60" y="280" font-size="22" font-weight="700">Your sources</text>
+    <text x="60" y="314">Notes, PDFs, Word,</text><text x="60" y="338">Notion, code, Gmail</text><text x="60" y="362">(read-only), meeting</text><text x="60" y="386">transcripts, your words</text>
+
+    <rect x="295"  y="210" width="225" height="250" rx="16" fill="#FFFDF8" stroke="#DDD8CC" stroke-width="2"/>
+    <text x="315" y="248" font-size="15" font-weight="700" fill="#E07A3F">2 · SORT</text>
+    <text x="315" y="280" font-size="22" font-weight="700">ICM map</text>
+    <text x="315" y="314">Every file gets a role:</text><text x="315" y="338">catalog, contract,</text><text x="315" y="362">factory, product, dead.</text><text x="315" y="386">Junk and secrets</text><text x="315" y="410">skipped.</text>
+
+    <rect x="550"  y="210" width="225" height="250" rx="16" fill="#FFF3EA" stroke="#E07A3F" stroke-width="3"/>
+    <text x="570" y="248" font-size="15" font-weight="700" fill="#E07A3F">3 · THE GATE</text>
+    <text x="570" y="280" font-size="22" font-weight="700">Who said it?</text>
+    <text x="570" y="314">Your word → true.</text><text x="570" y="338">Anyone else →</text><text x="570" y="362">a proposal.</text><text x="570" y="386">Planted instructions</text><text x="570" y="410">and secrets refused.</text>
+
+    <rect x="805"  y="210" width="225" height="250" rx="16" fill="#14213D"/>
+    <text x="825" y="248" font-size="15" font-weight="700" fill="#F2A672">4 · KEEP</text>
+    <text x="825" y="280" font-size="22" font-weight="700" fill="#F6F4EE">One memory</text>
+    <text x="825" y="314" fill="#C9D3E3">One SQLite file on</text><text x="825" y="338" fill="#C9D3E3">your computer: facts</text><text x="825" y="362" fill="#C9D3E3">with source, date,</text><text x="825" y="386" fill="#C9D3E3">trust and history.</text><text x="825" y="410" fill="#C9D3E3">One per company.</text>
+
+    <rect x="1060" y="210" width="225" height="250" rx="16" fill="#FFFDF8" stroke="#DDD8CC" stroke-width="2"/>
+    <text x="1080" y="248" font-size="15" font-weight="700" fill="#E07A3F">5 · FIND</text>
+    <text x="1080" y="280" font-size="22" font-weight="700">Right tool</text>
+    <text x="1080" y="314">Named fact: keyword.</text><text x="1080" y="338">Described: meaning.</text><text x="1080" y="362">People, counts,</text><text x="1080" y="386">“the latest”: linked</text><text x="1080" y="410">records, ICM map.</text>
+
+    <rect x="1315" y="210" width="245" height="250" rx="16" fill="#FFFDF8" stroke="#DDD8CC" stroke-width="2"/>
+    <text x="1335" y="248" font-size="15" font-weight="700" fill="#E07A3F">6 · OUT</text>
+    <text x="1335" y="280" font-size="22" font-weight="700">Every AI tool</text>
+    <text x="1335" y="314">Claude Code, Cursor,</text><text x="1335" y="338">Codex, any OpenAI-</text><text x="1335" y="362">style app, your phone.</text><text x="1335" y="386">Answers cite [S1] or</text><text x="1335" y="410">say “I don’t know”.</text>
+  </g>
+
+  <!-- arrows -->
+  <g fill="#E07A3F">
+    <path d="M290 335 l-20 -12 v24 z"/><path d="M545 335 l-20 -12 v24 z"/><path d="M800 335 l-20 -12 v24 z"/>
+    <path d="M1055 335 l-20 -12 v24 z"/><path d="M1310 335 l-20 -12 v24 z"/>
+  </g>
+
+  <!-- human checkpoints -->
+  <text x="40" y="510" font-size="22" font-weight="700" fill="#14213D">Where the human stays</text>
+  <g font-size="19" fill="#14213D">
+    <circle cx="56" cy="548" r="12" fill="#E07A3F"/><text x="78" y="555">Approve what other sources proposed  ·  kbos memory review</text>
+    <circle cx="56" cy="584" r="12" fill="#E07A3F"/><text x="78" y="591">Approve any file move  ·  kbos icm apply (with undo)</text>
+    <circle cx="856" cy="548" r="12" fill="#E07A3F"/><text x="878" y="555">Press send: KBOS drafts, never sends, books or pays</text>
+    <circle cx="856" cy="584" r="12" fill="#3A86C8"/><text x="878" y="591">Measured: trust benchmark 81% vs 39% · 1,300 tests</text>
+  </g>
+</svg>

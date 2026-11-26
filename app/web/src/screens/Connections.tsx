@@ -43,7 +43,7 @@ export function Connections() {
   const load = () => api<{ connectors: Conn[]; computer_access: string }>("/api/connectors").then(setData).catch((e) => toast(e.message, "bad"));
   useEffect(() => {
     load();
-    api<Profile>("/api/computer").then(setProfile).catch(() => {});
+    api<Profile>("/api/computer").then(setProfile).catch(() => {});   // quiet on purpose: the This-computer profile is optional; the connectors load above reports a failure
   }, []);
   const act = async (key: string, fn: () => Promise<any>, ok?: string) => {
     setBusy(key);

@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Settings as Cog, X } from "lucide-react";
 import { SECTIONS } from "./lib/nav";
 import { api, loadConfig } from "./lib/api";
 import { useSettings } from "./store/settings";
-import { Toasts } from "./components/ui";
+import { NotFound, Toasts } from "./components/ui";
 import { BrainCanvas } from "./brain/BrainCanvas";
 import { NeuralStats, RegionsPanel } from "./brain/panels";
 import { startBrainFeed } from "./brain/feed";
@@ -83,11 +83,27 @@ export function App() {
     document.documentElement.dataset.theme = "dark";
     if (!inside) select(null);
   }, [inside]); // eslint-disable-line
+  // a client's KBOS ([assistant] in its settings) shows the client's name, letter and colour instead of KBOS's
+  const brand = config?.brand;
+  const brandName = brand?.organization || brand?.name || "";
+  useEffect(() => {
+    document.title = brandName || "KBOS";
+    const root = document.documentElement.style;
+    const hex = brand?.accent || "";
+    if (hex) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      root.setProperty("--accent", hex);
+      root.setProperty("--accent-soft", `rgba(${r}, ${g}, ${b}, 0.12)`);
+    } else {
+      root.removeProperty("--accent");
+      root.removeProperty("--accent-soft");
+    }
+  }, [brandName, brand?.accent]);
   useEffect(() => {
     if (!personal || !config) return;
     const poll = () => {
-      api<any[]>("/api/workers").then((t) => setWaiting(t.filter((x) => x.status === "awaiting_input").length)).catch(() => {});
-      api<{ waiting_on_you: number }>("/api/board?status=waiting").then((b) => setBoardWaiting(b.waiting_on_you)).catch(() => {});
+      api<any[]>("/api/workers").then((t) => setWaiting(t.filter((x) => x.status === "awaiting_input").length)).catch(() => {});   // quiet on purpose: a 5 s badge poll; a server that can't be reached already shows in the banner
+      api<{ waiting_on_you: number }>("/api/board?status=waiting").then((b) => setBoardWaiting(b.waiting_on_you)).catch(() => {});   // quiet on purpose: a 5 s badge poll; a server that can't be reached already shows in the banner
     };
     poll();
     const t = setInterval(poll, 5000);
@@ -99,7 +115,7 @@ export function App() {
       <BrainCanvas mode={inside ? "full" : home && personal ? "presence" : "dimmed"} />
 
       <nav className="glass rail">
-        <button className="rail-brand" onClick={() => nav("/")} title="KBOS — your trusted memory">K</button>
+        <button className="rail-brand" onClick={() => nav("/")} title={brandName ? `${brandName} — powered by KBOS` : "KBOS — your trusted memory"}>{(brandName || "K").charAt(0).toUpperCase()}</button>
         {SECTIONS.map((sec) => {
           const items = sec.items.filter((n) => personal || !n.personal);
           if (!items.length) return null;
@@ -180,6 +196,7 @@ export function App() {
             <Route path="/contextlab" element={<ContextLab />} />
             <Route path="/brainmap" element={<div className="page page-narrow"><BrainMap /></div>} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </main>
       )}

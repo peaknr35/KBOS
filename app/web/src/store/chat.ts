@@ -38,12 +38,14 @@ export interface ChatMessage {
 
 interface ChatState {
   conversationId: string | null;
+  capsule: { id: string; title: string } | null;   // M68: this chat continues from saved context (sent with every question)
   messages: ChatMessage[];
   busy: boolean;
   ask: (text: string, notes?: "auto" | "always" | "never") => Promise<void>;
   stop: () => void;
   newChat: () => void;
   load: (conversationId: string, messages: ChatMessage[]) => void;
+  continueFrom: (capsule: { id: string; title: string } | null) => void;
 }
 
 let controller: AbortController | null = null;
@@ -57,10 +59,22 @@ export const useChat = create<ChatState>()(
 
       return {
         conversationId: null,
+        capsule: null,
         messages: [],
         busy: false,
-        newChat: () => set({ conversationId: null, messages: [], busy: false }),
-        load: (conversationId, messages) => set({ conversationId, messages, busy: false }),
+        newChat: () => {
+          // Same as load(): end an answer that is still streaming, so its "done" can't point the new chat at the old one.
+          controller?.abort();
+          controller = null;
+          set({ conversationId: null, messages: [], busy: false, capsule: null });
+        },
+        load: (conversationId, messages) => {
+          // Opening a stored chat ends an answer that is still streaming, so its "done" can't point this chat at the old one.
+          controller?.abort();
+          controller = null;
+          set({ conversationId, messages, busy: false, capsule: null });
+        },
+        continueFrom: (capsule) => set({ conversationId: null, messages: [], busy: false, capsule }),
         stop: () => {
           controller?.abort();
           set({ busy: false });
@@ -74,7 +88,7 @@ export const useChat = create<ChatState>()(
           let lastTokenFire = 0;
           controller = new AbortController();
           try {
-            const body = { message: text, conversation_id: get().conversationId, provider: provider || null, model: model || null, use_web: useWeb, notes };
+            const body = { message: text, conversation_id: get().conversationId, provider: provider || null, model: model || null, use_web: useWeb, notes, capsule_id: get().capsule?.id || null };
             for await (const ev of stream("/api/chat", body, { signal: controller.signal })) {
               const d = ev.data;
               if (ev.event === "status") {
@@ -112,7 +126,7 @@ export const useChat = create<ChatState>()(
     {
       name: "kbos.chat",
       storage: createJSONStorage(() => sessionStorage),
-      partialize: (s) => ({ conversationId: s.conversationId, messages: s.messages }),
+      partialize: (s) => ({ conversationId: s.conversationId, messages: s.messages, capsule: s.capsule }),
       onRehydrateStorage: () => (state) => {
         // A reload kills an in-flight fetch; mark it instead of showing a spinner forever.
         state?.messages.forEach((m) => {

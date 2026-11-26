@@ -22,7 +22,7 @@ into a pitch, offer or proposal for one named person. Based on the owner's own h
   (`app/src/kbos/pitch.py`): only PUBLIC / NO NAMES claims (ASK FIRST with `--may-name`), never PRIVATE or me.md's
   private section; numbers (with their units) and sales words the folder can't back up are flagged; saved to
   `outputs/<date>-<who>.md`.
-- Unit test: `quality/tests/unit/test_next_yes.py`.
+- Unit test: `quality/tests/unit/system/test_next_yes.py`.
 
 ## Part 2: the setup interview
 A new install asks the questions of a first sales call and configures KBOS from the answers instead of defaults;
@@ -38,7 +38,7 @@ record, steps re-runnable one at a time, ending with a real first task), rewritt
   `--step <id>`; every change shown before writing; existing installs without those flags behave as before.
   Ends by importing the folder and running the questions live.
 - `kbos acceptance [--save]`; sample answers `factory/templates/next-yes/answers.example.yaml`; `docs/setup.md`.
-- Tests: `quality/tests/unit/test_onboard.py`.
+- Tests: `quality/tests/unit/system/test_onboard.py`.
 - Live check 2026-10-31, scratch root with customer defaults, Harbor sample documents, local qwen2.5 7B:
   `kbos install --answers` changed 8 settings (comments kept); `kbos acceptance --save` scored 6 of 7 answered with a
   source, 6 of 6 matching the given answers, the truck question "not in your documents"; `kbos pitch --check` then
@@ -48,7 +48,7 @@ record, steps re-runnable one at a time, ending with a real first task), rewritt
 Funding search, syncing the folder into search, a dashboard page, a dashboard or voice version of the interview.
 
 ## Acceptance test
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_next_yes.py`; then on a fresh clone, `kbos install --yes`,
+`.venv/Scripts/python -m pytest -q quality/tests/unit/system/test_next_yes.py`; then on a fresh clone, `kbos install --yes`,
 open `data/next-yes/CONTEXT.md`, fill `me.md` and one `work/` file, and run `kbos pitch "<who>"`.
 Live check 2026-10-31 (local qwen2.5 7B, customer-default settings): the first draft copied me.md's private section
 and an invented "2 hours a day" slipped past a bare-number check; both fixed (private section stripped, numbers

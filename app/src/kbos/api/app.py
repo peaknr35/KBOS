@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -53,6 +54,21 @@ def _trusted_hosts(app: FastAPI, server) -> None:
         return await call_next(request)
 
 
+MAX_BODY = 8 * 1024 * 1024   # JSON bodies (chat, notes, MCP calls); file uploads are multipart and capped per route (50 MB)
+
+
+def _body_limit(app: FastAPI) -> None:
+    """Refuse an oversized request before anything reads it: one huge body can't tie up memory or a worker."""
+
+    @app.middleware("http")
+    async def body_limit(request: Request, call_next):
+        size = request.headers.get("content-length", "")
+        multipart = request.headers.get("content-type", "").startswith("multipart/form-data")
+        if size.isdigit() and int(size) > MAX_BODY and not multipart:
+            return JSONResponse({"error": f"request body larger than {MAX_BODY // (1024 * 1024)} MB"}, status_code=413)
+        return await call_next(request)
+
+
 def _rate_limits(app: FastAPI, settings) -> None:
     """Token bucket per caller (api/ratelimit.py). Over the limit = 429 + Retry-After."""
     from .ratelimit import Limiter, caller_key
@@ -69,6 +85,15 @@ def _rate_limits(app: FastAPI, settings) -> None:
             return JSONResponse({"error": "too many requests: slow down and retry"}, status_code=429,
                                 headers={"Retry-After": str(max(1, int(wait + 0.999)))})
         return await call_next(request)
+
+
+_TOKEN_IN_PATH = re.compile(r"^(/api/capsules/shared/)[^/]+")
+
+
+def log_path(path: str) -> str:
+    """The path as the access log writes it. A share link's token is the key to that capsule (only its hash is
+    stored), so it never goes into the log file in the clear."""
+    return _TOKEN_IN_PATH.sub(r"\1[token]", path)
 
 
 def _request_ids(app: FastAPI) -> None:
@@ -100,7 +125,7 @@ def _request_ids(app: FastAPI) -> None:
             if status != 429:                              # the limiter already counted it
                 REQUESTS.add(status, ms)
             if request.url.path.startswith(("/api/", "/v1/", "/mcp", "/metrics")):
-                access.info("%s %s %s %.0f ms", request.method, request.url.path, status, ms)
+                access.info("%s %s %s %.0f ms", request.method, log_path(request.url.path), status, ms)
             request_id.reset(token)
 
 
@@ -199,6 +224,7 @@ def create_app(services: Services | None = None, embed_worker: bool | None = Non
     if not services.settings.public:
         _trusted_hosts(app, services.settings.server)
     _rate_limits(app, services.settings)
+    _body_limit(app)
     _request_ids(app)
 
     @app.exception_handler(ProviderError)
@@ -224,7 +250,7 @@ def _feature_routers() -> list:
     out = []
     for name in ("routes_chat", "routes_knowledge", "routes_memory", "routes_runs", "routes_research",
                  "routes_compare", "routes_tools", "routes_integrations", "routes_evals", "routes_brain", "routes_wiki", "routes_claims", "routes_files", "routes_openai",
-                 "routes_board", "routes_connectors", "routes_council", "routes_teams", "routes_loops", "routes_feedback", "routes_vocab", "routes_pocket", "routes_contextlab", "routes_learning", "routes_gateway", "routes_nudges", "routes_voice", "routes_voice_live", "routes_proof", "routes_troubleshoot", "routes_phone", "routes_grants", "routes_privacy", "routes_standing"):
+                 "routes_board", "routes_connectors", "routes_council", "routes_teams", "routes_loops", "routes_feedback", "routes_vocab", "routes_pocket", "routes_contextlab", "routes_learning", "routes_gateway", "routes_nudges", "routes_voice", "routes_voice_live", "routes_proof", "routes_troubleshoot", "routes_phone", "routes_grants", "routes_privacy", "routes_standing", "routes_capsules"):
         try:
             out.append(importlib.import_module(f"kbos.api.{name}"))
         except ModuleNotFoundError as exc:

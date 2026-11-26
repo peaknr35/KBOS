@@ -13,7 +13,8 @@ import time
 
 EXEMPT = ("/healthz", "/readyz", "/assets/")
 HEAVY = ("/api/chat", "/api/ask", "/api/research", "/api/runs", "/api/compare", "/api/evals", "/api/claims/grade", "/api/council", "/api/teams", "/api/loops",
-         "/api/knowledge/import", "/api/knowledge/upload", "/v1/chat/completions", "/mcp")
+         "/api/knowledge/import", "/api/knowledge/upload", "/v1/chat/completions", "/mcp",
+         "/api/voice/turn", "/api/contextlab", "/api/brains/think", "/api/standing", "/api/nudges/run")
 
 
 class Bucket:
@@ -57,7 +58,18 @@ class Limiter:
 
 
 def caller_key(request) -> str:
-    auth = request.headers.get("authorization") or ""
-    if auth:
+    """The owner's token (hashed) or the client IP. Any other Authorization value counts as its IP: a new made-up token
+    on every request must not buy a fresh bucket (unlimited token guesses, unlimited calls)."""
+    ip = "ip:" + (request.client.host if request.client else "?")
+    auth = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+    if not auth:
+        return ip
+    try:
+        from ..config import secret
+        from .auth import same_secret
+        token = secret(request.app.state.services.settings.server.api_token_env)
+    except AttributeError:          # no app state (a bare request in a test)
+        token = ""
+    if token and same_secret(auth, token):
         return "t:" + hashlib.sha256(auth.encode()).hexdigest()[:16]
-    return "ip:" + (request.client.host if request.client else "?")
+    return ip

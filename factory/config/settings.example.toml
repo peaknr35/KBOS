@@ -1,4 +1,5 @@
-# KBOS settings. `kbos install` copies this to config/settings.toml (gitignored) — edit that copy.
+# KBOS settings. `kbos install` (the launcher runs it on the first start) copies this to config/settings.toml
+# (gitignored) — edit that copy. With no API key, a no-questions install sets [models] default to ollama or stub.
 # Secrets never go here: each provider names the ENV VAR that holds its key (set it in .env).
 # Any value can be overridden with an env var: KBOS_<SECTION>__<KEY>, e.g. KBOS_SERVER__MODE=public
 
@@ -223,6 +224,10 @@ voice = ""                   # e.g. "Warm, brief, plain words. No jargon."
 topics = []                  # stay on these, e.g. ["deliveries", "refunds", "drivers"]
 never_recommend = []         # competitors; an answer that names one is flagged (Evals: profile-*)
 extra_rules = []
+accent = ""                  # the dashboard's accent colour for this organisation, e.g. "#1d4ed8" ("" = KBOS blue)
+pitch = ""                   # one line the brain screen shows under the name, e.g. the client's one job
+standouts = []               # up to three short lines under the pitch
+examples = []                # up to four try-it questions on the home screen ([] = KBOS's own)
 
 [observability]
 log_file = true              # data/logs/kbos.log (rotating JSON lines, redacted)
@@ -234,7 +239,7 @@ keep_prompts_days = 0        # > 0: keep the exact prompt of each answer/run ste
 # itself; chat keeps working. Tokens count too, because a provider without `prices` costs $0 on paper. 0 = no cap.
 daily_usd = 0
 daily_tokens = 0
-hard_daily_usd = 0           # past this, chat stops paying too: it answers with a local model (or refuses). 0 = off
+hard_daily_usd = 0           # past this, every paid call stops, chat included: it answers with a local model (or refuses). 0 = off
 
 [review]
 # `kbos review` (docs/concepts/safety-nets.md): an AI review of your diff that fails closed. Local = free and private.
@@ -447,3 +452,9 @@ model = ""
 # [roles.researcher]
 # provider = "anthropic"
 # model = "claude-haiku-5-5"
+
+[guard]
+# The guard (M73 part 1): blocks secret reads, engine edits from other projects, and one company reaching into
+# another's folder. Installed only when you run `kbos connect claude-code --guard`. Off for one session: KBOS_GUARD=off.
+on = true
+isolate = []                   # folders whose children are companies kept apart, e.g. ["E:/kbos-business/clients"]

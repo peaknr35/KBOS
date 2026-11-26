@@ -15,6 +15,9 @@ import httpx
 from ..config import Settings, secret
 
 
+MAX_PAGE_BYTES = 2_000_000   # most of a page's raw HTML that fetch_page will read before it stops
+
+
 class WebSearchUnavailable(Exception):
     pass
 
@@ -60,16 +63,21 @@ async def fetch_page(settings: Settings, url: str, max_chars: int = 6000, transp
     async with httpx.AsyncClient(transport=transport, timeout=20, headers={"User-Agent": "KBOS-research/0.1"}) as c:
         for _ in range(4):  # follow redirects by hand so every hop is checked
             if transport is None:
-                r = await c.get(_pinned(url), headers={"Host": httpx.URL(url).netloc.decode()},
-                                extensions={"sni_hostname": httpx.URL(url).host})
+                req = c.build_request("GET", _pinned(url), headers={"Host": httpx.URL(url).netloc.decode()},
+                                      extensions={"sni_hostname": httpx.URL(url).host})
             else:
-                r = await c.get(url)
+                req = c.build_request("GET", url)
+            r = await c.send(req, stream=True)   # streamed: the body is read below, and only up to the cap
             if r.is_redirect and "location" in r.headers:
+                await r.aclose()
                 url = str(httpx.URL(url).join(r.headers["location"]))
                 continue
             break
-        r.raise_for_status()
-    text = r.text
+        try:
+            r.raise_for_status()
+            text = await read_capped(r, MAX_PAGE_BYTES)
+        finally:
+            await r.aclose()
     title = _strip(re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I).group(1)) if "<title" in text.lower() else url
     return {"url": url, "title": title, "text": _strip(text)[:max_chars]}
 
@@ -85,7 +93,7 @@ def _block_private(url: str) -> str:
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            raise ValueError(f"refusing to fetch internal address {host}")
+            raise ValueError(f"refusing to fetch {host}: it resolves to a private or internal address")
     return infos[0][4][0]
 
 
@@ -93,6 +101,19 @@ def _pinned(url: str) -> str:
     """The URL with its host swapped for the address `_block_private` checked (no second DNS lookup to rebind)."""
     ip = _block_private(url)
     return str(httpx.URL(url).copy_with(host=ip))
+
+
+async def read_capped(r: httpx.Response, cap: int) -> str:
+    """The text of a streamed response, reading at most about `cap` bytes: a huge body is never held in memory."""
+    buf = bytearray()
+    async for chunk in r.aiter_bytes(chunk_size=min(cap, 65536)):
+        buf += chunk
+        if len(buf) >= cap:
+            break
+    try:
+        return bytes(buf[:cap]).decode(r.encoding or "utf-8", errors="replace")
+    except LookupError:   # a charset the server made up
+        return bytes(buf[:cap]).decode("utf-8", errors="replace")
 
 
 def _strip(s: str) -> str:

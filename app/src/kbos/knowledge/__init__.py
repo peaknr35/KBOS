@@ -124,6 +124,25 @@ ACTIVITY_INTENT = re.compile(r"\b(latest|newest|most recent|recent(ly)?|current(
                              r"(list|all) (of )?my (projects|work)|what am i)\b", re.I)
 
 
+def _same_meta(stored: str | None, meta: dict) -> bool:
+    """The stored metadata (JSON) says the same as this import's."""
+    try:
+        return json.loads(stored or "{}") == json.loads(json.dumps(meta))
+    except (TypeError, ValueError):
+        return False
+
+
+SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def fix_surrogates(text: str) -> str:
+    """Text that can be stored (M74): a lone UTF-16 surrogate (a cut emoji, a bad decode) becomes U+FFFD instead of
+    crashing the write; a split pair is joined back into its character."""
+    if not isinstance(text, str) or not SURROGATE.search(text):
+        return text
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def fts_title(title: str, project: str) -> str:
     """The searchable title carries the project label, so "my Harbor notes" finds files by their folder."""
     return f"{title} · {project}" if project else title
@@ -208,7 +227,23 @@ class Knowledge:
         finally:
             if conn.in_transaction:
                 conn.execute("COMMIT")
+        if plan is not None:
+            stats["icm"] = self.map_icm(p, plan)
         return stats
+
+    def map_icm(self, root: Path, plan) -> dict:
+        """M75: the ICM map of this folder (roles, router, folder guides) and each document's role. Never fails the
+        import: a problem is reported in the result instead."""
+        from . import icm
+        try:
+            m = icm.build(root, plan, root.resolve().name)   # the map is named after the folder you ingested
+            out = icm.save(m, self.settings.icm_dir)
+            from ..storage import tx
+            with tx(self.db.conn):
+                labelled = icm.annotate(self.db.conn, m)
+            return {"map": str(out), "roles": m["roles"], "labelled": labelled, "moves": len(icm.plan_moves(m))}
+        except Exception as exc:  # noqa: BLE001 - the map is extra; the import already succeeded
+            return {"error": f"{type(exc).__name__}: {exc}"[:200]}
 
     def import_workers(self, n_files: int) -> int:
         """Parse workers for an import: [knowledge] import_workers (0 = auto, up to 4); small imports stay in-process."""
@@ -410,13 +445,16 @@ class Knowledge:
         from ..privacy import is_login_mail, looks_like_mail
         if looks_like_mail(source, meta) and is_login_mail(title, "\n".join(p.text for p in pieces)):
             return {"result": "skipped_sensitive", "chunks": 0, "document_id": None}   # login codes are never stored
-        title = redact(title)
-        pieces = [Piece(p.heading, redact(p.text)) for p in pieces if p.text.strip()]  # mask secrets before storing
+        title = redact(fix_surrogates(title))
+        source_id, location = fix_surrogates(source_id), fix_surrogates(location)
+        pieces = [Piece(fix_surrogates(p.heading), redact(fix_surrogates(p.text))) for p in pieces if p.text.strip()]  # mask secrets
         digest = hashlib.sha256("\n".join(p.text for p in pieces).encode()).hexdigest()
         conn = self.db.conn
-        existing = conn.execute("SELECT id, content_hash, collection, project FROM documents WHERE source=? AND source_id=?",
-                                (source, source_id)).fetchone()
-        if existing and existing["content_hash"] == digest:
+        existing = conn.execute("SELECT id, content_hash, collection, project, title, metadata FROM documents "
+                                "WHERE source=? AND source_id=?", (source, source_id)).fetchone()
+        # Unchanged = same text, same title, same front matter (M74): a renamed note or edited metadata is re-indexed.
+        if existing and existing["content_hash"] == digest and existing["title"] == title \
+                and _same_meta(existing["metadata"], meta):
             if existing["collection"] != collection:  # re-import may move a file between main and reference
                 conn.execute("UPDATE documents SET collection=? WHERE id=?", (collection, existing["id"]))
             if project and existing["project"] != project:
@@ -547,12 +585,14 @@ class Knowledge:
     # ---------- read ----------
     embedder = None   # set by Services when [models] embedding is configured (semantic search, M11)
 
-    def search(self, query: str, limit: int = 8, source: str | None = None, collection: str | None = None) -> list[Hit]:
+    def search(self, query: str, limit: int = 8, source: str | None = None, collection: str | None = None,
+               vector=None) -> list[Hit]:
+        """vector: a providers.embeddings.QueryVector for this query, when the caller runs several searches for it."""
         semantic = None
         if self.embedder is not None and self.embedder.available:
             from ..providers.embeddings import nearest
-            semantic = _best_per_document(self.db.conn, nearest(self.db.conn, self.embedder, query, k=limit * 12),
-                                          limit * 4) or None
+            semantic = _best_per_document(self.db.conn, nearest(self.db.conn, self.embedder, query, k=limit * 12,
+                                                                vector=vector), limit * 4) or None
         floor = self.settings.knowledge.semantic_strong
         hits = _by_date(self.db.conn, query, search(self.db.conn, query, limit, source, collection, semantic=semantic,
                                                     semantic_strong=floor))
@@ -622,18 +662,22 @@ class Knowledge:
             pinned += self.opening_hits(d["id"])
         seen = {h.chunk_id for h in pinned}
         limit = max(k.top_k * 2, 8)
+        qv = None                                # the question is embedded once for all the collections below
+        if self.embedder is not None and self.embedder.available:
+            from ..providers.embeddings import QueryVector
+            qv = QueryVector(self.embedder, query)
         # Your own projects/notes first. Reference material (kept for ideas/upgrades) joins only when you ask for
         # upgrades/ideas, or when your own files don't cover the question — and is labelled as reference.
-        main = [h for h in self.search(query, limit=limit, collection="main") if h.chunk_id not in seen]
+        main = [h for h in self.search(query, limit=limit, collection="main", vector=qv) if h.chunk_id not in seen]
         wants_reference = bool(REFERENCE_INTENT.search(query))
         main_covers = bool(main) and main[0].coverage >= k.min_coverage
         ref: list[Hit] = []
         if wants_reference or not main_covers:
-            ref = [h for h in self.search(query, limit=limit, collection="reference") if h.chunk_id not in seen]
+            ref = [h for h in self.search(query, limit=limit, collection="reference", vector=qv) if h.chunk_id not in seen]
         # Compiled wiki pages (synthesis across sources) lead when they cover the question; raw passages back them up.
-        wiki = [h for h in self.search(query, limit=4, collection="wiki") if h.coverage >= k.min_coverage][:2]
+        wiki = [h for h in self.search(query, limit=4, collection="wiki", vector=qv) if h.coverage >= k.min_coverage][:2]
         # Your finished work (M37: a run's deliverable, how it was judged) joins when it covers the question.
-        work = [h for h in self.search(query, limit=4, collection="work") if h.coverage >= k.min_coverage][:2]
+        work = [h for h in self.search(query, limit=4, collection="work", vector=qv) if h.coverage >= k.min_coverage][:2]
         if wants_reference and ref:
             # reserve room: your best passages first, then up to 3 reference passages, then the rest
             keep = max(2, k.top_k - 3 - len(wiki) - len(work))

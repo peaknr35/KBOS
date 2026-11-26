@@ -53,6 +53,10 @@ These call KBOS on its tailnet address, so the phone needs Tailscale on. They us
 | **Capture** | Share sheet input → POST `/api/pocket/capture`, JSON `{"text": "<Shortcut Input>"}` | share-to target → the same POST |
 | **Ask** | POST `/v1/chat/completions`, JSON `{"model": "kbos", "messages": [{"role": "user", "content": "<Ask for Text>"}]}`, then "Get dictionary value" `choices.1.message.content` → Speak | the same; read `choices[0].message.content` |
 | **Today** | GET `/api/memory/today` → Show result | GET → notification |
+| **Remember this** (as you) | POST `/api/memory`, JSON `{"text": "<Ask for Text>", "as_owner": true}` | the same POST |
+
+`as_owner: true` marks it as your own word, so it can replace what KBOS kept (your Tailscale login allows it). Without
+it a POST to `/api/memory` counts as an app and only proposes a change. The capture routes need no flag.
 
 Every endpoint is in [rest-api.md](rest-api.md).
 

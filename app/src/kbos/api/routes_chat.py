@@ -20,6 +20,7 @@ class ChatIn(BaseModel):
     model: str | None = Field(default=None, max_length=120)
     use_web: bool = True
     notes: str = Field(default="auto", pattern="^(auto|always|never)$")   # auto: knowledge/intent.py decides
+    capsule_id: str | None = Field(default=None, max_length=20)          # M68: continue from saved context
 
 
 @router.post("/chat")
@@ -29,7 +30,8 @@ async def chat(body: ChatIn, request: Request, who: Caller = Depends(caller)):
     async def gen():
         async for ev in answer_stream(svc, body.message, conversation_id=body.conversation_id,
                                       provider=body.provider or who.provider, model=body.model,
-                                      byok_key=who.byok_key, use_web=body.use_web, notes=body.notes):
+                                      byok_key=who.byok_key, use_web=body.use_web, notes=body.notes,
+                                      capsule_id=body.capsule_id):
             yield sse(ev["type"], ev)
     return stream(gen())
 

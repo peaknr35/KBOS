@@ -18,8 +18,8 @@ export function VocabReview() {
   const [type, setType] = useState("concept");
   const [alts, setAlts] = useState("");
   const [scope, setScope] = useState("global");
-  const load = () => api<Term[]>("/api/vocab/review").then(setReview).catch(() => {});
-  useEffect(() => { load(); api<Types>("/api/vocab/types").then(setTypes).catch(() => {}); }, []);
+  const load = () => api<Term[]>("/api/vocab/review").then(setReview).catch(() => {});   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
+  useEffect(() => { load(); api<Types>("/api/vocab/types").then(setTypes).catch(() => {}); }, []);   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
   const set = (t: Term, status: string) =>
     api<{ tagged: number }>(`/api/vocab/terms/${t.id}`, { method: "PATCH", body: { status, type: pick[t.id] || t.type } })
       .then((r) => { if (status === "active") toast(`${t.pref_label} approved: tagged ${r.tagged} document(s)`, "ok"); load(); })

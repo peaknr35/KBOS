@@ -1,5 +1,5 @@
 # KBOS app image: builds the React dashboard, then runs the Python API (or worker) serving it.
-# Build from the repo root:  docker build -f deploy/Dockerfile -t kbos .
+# Build from the repo root:  docker build -f ops/deploy/Dockerfile -t kbos .
 
 # ---- 1. dashboard ----
 FROM node:22-alpine AS web
@@ -21,7 +21,8 @@ COPY factory/config/ ./factory/config/
 COPY factory/workflows/ ./factory/workflows/
 COPY factory/contracts/ ./factory/contracts/
 COPY quality/evals/ ./quality/evals/
-COPY --from=web /web/dist ./web/dist
+# The app serves the dashboard from <KBOS_ROOT>/app/web/dist (WEB_DIST in app/src/kbos/paths.py), i.e. /app/app/web/dist.
+COPY --from=web /web/dist ./app/web/dist
 RUN mkdir -p /app/data && chown -R kbos /app
 USER kbos
 ENV KBOS_SERVER__HOST=0.0.0.0 KBOS_SERVER__PORT=8787 KBOS_ROOT=/app

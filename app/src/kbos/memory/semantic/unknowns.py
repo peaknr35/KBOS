@@ -52,6 +52,10 @@ def add(mem, question: str, *, decision: str = "", category: str = "technical", 
         raise UnknownError("write the question you need answered")
     if category not in CATEGORIES:
         raise UnknownError(f"category is one of {', '.join(CATEGORIES)}")
+    try:                                     # every check before anything is written (no orphan draft decision)
+        due_on = review_date(due) if due else None
+    except ValueError:
+        raise UnknownError("due is YYYY-MM-DD, or 3d / 2w / 1m") from None
     decisions = Decisions(mem)
     decision_id, note = None, ""
     if decision.strip().startswith("dec_"):
@@ -68,10 +72,6 @@ def add(mem, question: str, *, decision: str = "", category: str = "technical", 
     else:
         status = "open"
     uid = new_id("unk")
-    try:
-        due_on = review_date(due) if due else None
-    except ValueError:
-        raise UnknownError("due is YYYY-MM-DD, or 3d / 2w / 1m") from None
     conn.execute("INSERT INTO unknowns (id, scope, question, category, decision_id, evidence_needed, cheapest_test, due_on, "
                  "status, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                  (uid, scope, question[:500], category, decision_id, evidence.strip()[:500], test.strip()[:500], due_on,

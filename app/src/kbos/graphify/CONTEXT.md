@@ -40,8 +40,18 @@ the first three in `<folder>/graphify-out/` (skip with `--no-project-copy`). Sch
 - EXTRACTED edges have confidence 1.0; INFERRED edges carry the reason/evidence that produced them.
 - The per-file cache key includes a hash of `extract/*.py`, so a parser change re-parses everything.
 
+## Work here (the contract)
+- **Load:** this file, then only the file(s) the change needs (the table above says which). If the task is in a subfolder (`extract/`), read that folder's guide next and stop reading here.
+- **Skip:** `../api/`, `../board/`, `../brains/`, `../capsules/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Reproduce the behaviour in a test first, and see it fail.
+    2. Change the one file; keep this folder's rules (above) true.
+    3. Run Verify; update this guide if a file's job changed.
+- **Outputs:** the changed code plus its test.
+- **Human check:** The owner runs the verify command and tries the one behaviour that changed; it must do what the change said, and nothing else may differ.
+
 ## Verify
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_graphify.py`
+`.venv/Scripts/python -m pytest -q quality/tests/unit/knowledge/test_graphify.py`
 
 ## Read next only if needed
 - `docs/concepts/graph.md` — what the commands do, for people

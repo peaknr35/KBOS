@@ -9,7 +9,7 @@
   /board                  → cards waiting on you
 
 Security: every POST is verified with X-Hub-Signature-256 (HMAC-SHA256 of the raw body with the app secret) BEFORE parsing;
-only numbers in `whatsapp_allowed_numbers` get answers; each message id is processed once (idempotency table).
+only numbers in `whatsapp_allowed_numbers` get answers (empty = nobody); each message id is processed once (idempotency table).
 """
 
 from __future__ import annotations
@@ -66,8 +66,9 @@ def _claim(svc, msg_id: str) -> bool:
 
 async def handle_message(svc, msg: dict) -> str | None:
     allowed = svc.settings.integrations.whatsapp_allowed_numbers
-    if allowed and msg["from"] not in allowed:
-        log.info("ignored message from unlisted number")
+    if msg["from"] not in allowed:     # an empty list answers nobody: anyone can text a business number
+        log.info("ignored message from unlisted number" if allowed else
+                 "ignored a WhatsApp message: [integrations] whatsapp_allowed_numbers is empty, so nobody gets answers")
         return None
     if not _claim(svc, msg["id"]):
         return None

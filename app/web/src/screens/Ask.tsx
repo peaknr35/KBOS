@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fold, unfold } from "../lib/motion";
-import { ArrowUp, Brain, ChevronDown, Globe, Loader2, Plus, Square, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, Globe, History, Loader2, Plus, Square, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
 import { useChat, type ChatMessage } from "../store/chat";
 import { useSettings } from "../store/settings";
 import { Markdown } from "../components/Markdown";
@@ -12,6 +12,8 @@ import { api } from "../lib/api";
 import { toast } from "../components/ui";
 import { useBrainUI } from "../brain/bus";
 import { HowMade } from "../components/TrustReview";
+import { ContinueBanner, SaveSnapshot } from "../components/Snapshot";
+import { ChatHistory } from "../components/ChatHistory";
 
 const SUGGESTIONS = [
   "What did I decide about the project database?",
@@ -24,6 +26,7 @@ export function Ask() {
   const { messages, busy, ask, stop, newChat } = useChat();
   const { useWeb, set, config } = useSettings();
   const [text, setText] = useState("");
+  const [history, setHistory] = useState(false);   // past chats, from the server (nothing is stored in public mode)
   const scroller = useRef<HTMLDivElement>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   // The conversation folds up so the brain shows; asking something opens it again. Remembered per browser.
@@ -79,12 +82,14 @@ export function Ask() {
             <div className="feed-hint-title">Ask me anything</div>
             <div className="feed-hint-sub">I recall what I know about you, search your notes{config?.web_search ? ", fall back to the web" : ""}, and answer with sources.</div>
             <div className="suggestions">
-              {SUGGESTIONS.map((s) => (
+              {(config?.brand?.examples?.length ? config.brand.examples : SUGGESTIONS).map((s) => (
                 <button key={s} className="suggestion" onClick={() => send(s)}>{s}</button>
               ))}
             </div>
           </div>
         )}
+        <ContinueBanner />
+        {history && <ChatHistory onClose={() => setHistory(false)} onOpened={() => toggle(true)} />}
         <div className="glass composer">
           <textarea
             ref={ta}
@@ -109,6 +114,10 @@ export function Ask() {
               <button className={`pill ${useWeb ? "on" : ""}`} onClick={() => set({ useWeb: !useWeb })} title="Fall back to web search when notes don't cover it">
                 <Globe size={13} /> Web
               </button>
+            )}
+            {config?.mode !== "public" && (
+              <button className={`pill ${history ? "on" : ""}`} onClick={() => setHistory(!history)} aria-expanded={history}
+                title="Past chats: reopen or delete one"><History size={13} /> History</button>
             )}
             {messages.length > 0 && (
               <button className="pill" onClick={newChat} title="New chat"><Plus size={13} /> New</button>
@@ -182,6 +191,7 @@ function Answer({ m, question }: { m: ChatMessage; question: string }) {
           <span className="spacer" />
           <ExportMenu title={question.slice(0, 80) || "KBOS answer"} markdown={m.content} sources={m.sources} />
           {m.status === "done" && m.content && <SaveToWiki question={question} answer={m.content} citations={m.citations || []} />}
+          {m.status === "done" && m.content && <SaveSnapshot question={question} m={m} />}
         </div>
       )}
       {m.status === "done" && m.memoryAbstained && (

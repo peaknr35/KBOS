@@ -101,7 +101,7 @@ export function BrainCanvas({ mode = "full" }: { mode?: "full" | "presence" | "d
     scene.current.setBrainScale(share);
     if (node.children.length > 1)                // the nerves between the brains inside this one (M41)
       api<{ a: string; b: string; weight: number }[]>(`/api/brains/nerves?id=${encodeURIComponent(node.id)}`)
-        .then((e) => { if (useBrainNav.getState().id === node.id) scene.current?.setNerves(e); }).catch(() => {});
+        .then((e) => { if (useBrainNav.getState().id === node.id) scene.current?.setNerves(e); }).catch(() => {});   // quiet on purpose: decoration; the brain still draws without its nerves
   }, [node, rootTotal, status]);
   useEffect(() => {                               // Esc: up one brain (when nothing else is open)
     const up = (e: KeyboardEvent) => {
@@ -127,7 +127,7 @@ export function BrainCanvas({ mode = "full" }: { mode?: "full" | "presence" | "d
       scene.current?.setLinks(g.edges_idx || []);
       wikiIndex.current = Object.fromEntries((g.order || []).map((slug, i) => [slug, i]));
       if (item && "wiki" in item) scene.current?.highlightItem("temporal", wikiIndex.current[item.wiki] ?? -1);
-    }).catch(() => {});
+    }).catch(() => {});   // quiet on purpose: decoration; the brain still draws without the wiki links
   }, [wikiPages, status, brain]); // eslint-disable-line
 
   // the item open in the reader lights its neuron (and, for a wiki page, its links), wherever it was opened from

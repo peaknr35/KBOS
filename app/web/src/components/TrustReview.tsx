@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { Check, CheckCircle2, ExternalLink, Pencil, X } from "lucide-react";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
-import { useChat, type ChatMessage } from "../store/chat";
+import { useChat } from "../store/chat";
+import { toChatMessages } from "./conversations";
 import { Empty, Modal, toast } from "./ui";
 
 /** Trust you can check (M60): the review inbox, "Still true?", and where a memory came from. */
@@ -19,9 +20,7 @@ export function useOpenConversation() {
   return async (cid: string) => {
     try {
       const c = await api<any>(`/api/conversations/${cid}`);
-      const msgs: ChatMessage[] = (c.messages || []).map((m: any) => ({ id: m.id, role: m.role, content: m.content, status: "done",
-        citations: m.citations || [], answerId: m.role === "assistant" ? m.id : null }));
-      useChat.getState().load(cid, msgs);
+      useChat.getState().load(cid, toChatMessages(c));
       nav("/");
     } catch (e: any) { toast(e.message, "bad"); }
   };
@@ -200,7 +199,7 @@ export function HowMade({ p }: { p: any }) {
 export function MemoryToCheck() {
   const [h, setH] = useState<{ waiting: number; conflicts: number; unconfirmed: number } | null>(null);
   const [open, setOpen] = useState<"" | "review" | "still">("");
-  const load = () => api<any>("/api/memory/health").then(setH).catch(() => {});
+  const load = () => api<any>("/api/memory/health").then(setH).catch(() => {});   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
   useEffect(() => { load(); }, []);
   if (!h) return null;
   const review = h.waiting + h.conflicts;

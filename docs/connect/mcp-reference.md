@@ -34,6 +34,10 @@ KBOS research workers can use Claude Code as their engine (see the last section)
 | `report` | A run's final report | no |
 | `brain_state` | Counts for every brain region, plus tokens and cost over 24h | no |
 | `jobs` | Background jobs (imports, syncs, wiki builds) | no |
+| `save_context` | Save this context as a capsule another AI can load by ID: items labelled you_said, ai_suggested, decision, constraint, open_question (M68). Only when the user asks; never becomes memory by itself | **yes** |
+| `load_context` | Load a capsule by its `ctx_` ID: tagged items (an earlier AI answer marked unverified) and its version chain | no |
+| `list_contexts` | Saved capsules, newest first, for a scope | no |
+| `latest_receipt` | The receipt IDs (`rcpt_`) of the latest Claude Code answers (pointers; nothing saved) | no |
 
 With memory governance and sleep installed, three more tools appear: read-only `claims` (statements that
 independent memories agree on) and `insights`, plus `sleep`, which runs a consolidation pass now and **changes data**

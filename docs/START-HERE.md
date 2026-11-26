@@ -10,23 +10,41 @@ Your data stays in one SQLite file in `data/`. The AI models are whichever you c
 Kimi, Grok) with your own API key, or fully local with Ollama.
 
 ## The 5-minute path
-1. **Install**: double-click `START.bat` (Windows) or run `./start.sh` (macOS/Linux), then `kbos install`: one API
-   key (or the offline `stub` model, or local Ollama), and the privacy level, with what leaves your computer said
-   plainly. Full details: [setup.md](setup.md).
-2. **Connect your AI tool**: one command for Claude Code, a config line for Cursor/Claude Desktop, or a base URL
+From the KBOS folder:
+
+<!-- quick-start -->
+```bash
+./start.sh                                    # Windows: START.bat. The first run sets KBOS up, then starts it; leave it running
+.venv/bin/kbos ingest "<your notes folder>"   # in a second terminal. Windows: .venv\Scripts\kbos (kbos is not on PATH)
+.venv/bin/kbos ask "what do my notes say about <topic>?"
+.venv/bin/kbos doctor                         # checks every part and prints the fix for anything wrong
+```
+<!-- /quick-start -->
+
+The first time the dashboard says it needs your API token, open its Settings screen and paste the value of
+`KBOS_API_TOKEN` from `.env` (setup created it; the launcher prints this reminder too).
+
+1. **Start**: the launcher (double-click `START.bat` on Windows) creates `.venv`, installs KBOS and, the first time,
+   runs `kbos install` before the server starts: your documents folder, one API key (or local Ollama), and the
+   privacy level, with what leaves your computer said plainly. It then prints the full path of the `kbos` command,
+   because `kbos` is not on your PATH; the lines below write `kbos` for short. Full details: [setup.md](setup.md).
+2. **Import**: `kbos ingest "C:\path\to\notes"`, or Knowledge screen → *Index a folder*. (`kbos sync` re-imports
+   the folders you named in setup.)
+3. **Ask**: `kbos ask "…"`, in your AI tool, or on the dashboard (http://127.0.0.1:8787). Answers cite `[S1]`,
+   `[S2]`…; "How this answer was made" lists what was used and what was left out.
+4. **Connect your AI tool**: one command for Claude Code, a config line for Cursor/Claude Desktop, or a base URL
    for OpenAI-style apps. See [connect/](connect/CONTEXT.md). This is the main way to use KBOS: every tool shares
    one memory you can check.
-3. **Import**: `kbos ingest "C:\path\to\notes"`, or Knowledge screen → *Index a folder*.
-4. **Ask**: in your AI tool, or on the dashboard (http://127.0.0.1:8787). Answers cite `[S1]`, `[S2]`…; "How this
-   answer was made" lists what was used and what was left out.
 5. **Check what it keeps**: `kbos memory review` (keep, edit & keep, or reject what your tools proposed),
    `kbos memory why <id>` (where a memory came from), `kbos memory health` (what needs a look).
 
-Something off? `kbos doctor` checks every part and tells you the fix.
+Something off? `kbos doctor` checks every part and tells you the fix. Needs Python 3.11+; Node.js 20+ only to build
+the dashboard (without it the command line, the API and the AI-tool connection still work).
 
 ## Where to go next
 | You want to | Read |
 |---|---|
+| Understand how KBOS remembers and finds things, and why it's built this way | [foundation.md](foundation.md) |
 | Connect KBOS to your services, computer and business | [connect/connectors.md](connect/connectors.md), [concepts/computer.md](concepts/computer.md) |
 | Work one task list with your people and your agents | [concepts/board.md](concepts/board.md) |
 | Grow what KBOS knows about you and your work | [concepts/second-brain.md](concepts/second-brain.md) |

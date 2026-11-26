@@ -21,4 +21,4 @@ carries the day into tomorrow's brief. Workers can call HTTP APIs, use spreadshe
 - personas `coder.yaml`, `analyst.yaml`; researchers get `http_request` + `plugins`
 
 ## Acceptance test
-`pytest tests/unit/test_actions.py`
+`pytest tests/unit/runtime/test_actions.py`

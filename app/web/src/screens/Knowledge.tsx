@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { BookOpen, FolderInput, FolderKanban, Loader2, NotebookPen, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { api } from "../lib/api";
+import { useLoad } from "../lib/useLoad";
 import { ago } from "../lib/format";
-import { Empty, toast, pressable } from "../components/ui";
+import { Empty, LoadError, toast, pressable } from "../components/ui";
 import { useBrainUI } from "../brain/bus";
 
 interface Doc { id: string; source: string; title: string; location: string; ts: string; ingested_at: string; chunks: number; collection: string; project?: string }
@@ -12,15 +13,16 @@ interface Project { project: string; files: number; last_change: string; first_s
 
 /** Your projects, as KBOS labels them (the folder each file lives in), most recently changed first. */
 function Projects() {
-  const [list, setList] = useState<Project[] | null>(null);
+  const pr = useLoad(() => api<Project[]>("/api/knowledge/projects?limit=200"));
+  const list = pr.data;
   const [all, setAll] = useState(false);
   const openItem = useBrainUI((s) => s.openItem);
-  useEffect(() => { api<Project[]>("/api/knowledge/projects?limit=200").then(setList).catch(() => setList([])); }, []);
   const shown = (list || []).slice(0, all ? 200 : 12);
   return (
     <div className="card" style={{ marginBottom: 16 }}>
       <h3><FolderKanban size={15} /> Projects · {list?.length ?? "—"} <span className="muted small" style={{ textTransform: "none", letterSpacing: 0 }}>— ranked by last change; this is what “what am I working on?” answers from</span></h3>
-      {!list ? <Loader2 size={14} className="spin" /> : list.length === 0 ? <div className="muted small">No labelled files yet — import a folder.</div> : (
+      {pr.error && <LoadError what="your projects" error={pr.error} retry={pr.retry} busy={pr.loading} />}
+      {!list ? (pr.error ? null : <Loader2 size={14} className="spin" />) : list.length === 0 ? <div className="muted small">No labelled files yet — import a folder.</div> : (
         <table className="table">
           <thead><tr><th>Project</th><th>Last change</th><th>Files</th><th>Most recent files</th></tr></thead>
           <tbody>
@@ -45,7 +47,8 @@ function Projects() {
 }
 
 export function Knowledge() {
-  const [data, setData] = useState<{ stats: any; documents: Doc[] } | null>(null);
+  const know = useLoad<{ stats: any; documents: Doc[] }>(() => api("/api/knowledge"));
+  const data = know.data;
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<any[] | null>(null);
   const [over, setOver] = useState(false);
@@ -54,8 +57,7 @@ export function Knowledge() {
   const [path, setPath] = useState("");
   const file = useRef<HTMLInputElement>(null);
 
-  const load = () => api("/api/knowledge").then(setData).catch((e) => toast(e.message, "bad"));
-  useEffect(() => { load(); }, []);
+  const load = know.reload;
 
   const upload = async (files: FileList | File[]) => {
     const form = new FormData();
@@ -85,6 +87,7 @@ export function Knowledge() {
         </button>
       </div>
 
+      {know.error && <LoadError what="your documents and their counts" error={know.error} retry={know.retry} busy={know.loading} />}
       <div className="grid grid-3" style={{ marginBottom: 16 }}>
         <div className="card kpi"><b>{s?.documents ?? "—"}</b><span>documents</span></div>
         <div className="card kpi"><b>{s?.chunks ?? "—"}</b><span>searchable passages</span></div>
@@ -149,7 +152,7 @@ export function Knowledge() {
 
       <div className="card">
         <h3><BookOpen size={15} /> Documents</h3>
-        {!data ? <Loader2 className="spin" /> : data.documents.length === 0 ? (
+        {!data ? (know.error ? <div className="muted small">Not loaded (see the error at the top).</div> : <Loader2 className="spin" />) : data.documents.length === 0 ? (
           <Empty title="Nothing indexed yet">Add files above, or run <code>kbos ingest ~/your-vault</code>.</Empty>
         ) : (
           <div style={{ overflowX: "auto" }}>

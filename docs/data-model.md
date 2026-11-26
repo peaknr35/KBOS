@@ -31,6 +31,7 @@ Schema source of truth: `app/src/kbos/storage/migrations/*.sql`. This page says 
 | `idempotency` | tools | `tools/calendar.py`, integrations | external writes happen once |
 | `calendar_events` | tools | `tools/calendar.py` | local calendar (+ mirror of Google-created events) |
 | `eval_runs`, `eval_results` | evals | `evals/runner.py` | quality, tokens, latency, cost per case |
+| `world_people`, `world_orgs`, `world_aliases`, `world_identifiers`, `world_meetings`, `world_meeting_people`, `world_actions`, `world_interactions`, `world_proposals` | world | `world/store.py` | the people in your work and what's owed both ways (M73); the owner writes, everything else is proposed |
 
 ## Retention
 `factory/config/policies/retention.yaml`, applied by `kbos maintenance`. Backups: copy `data/` while the app is stopped, or

@@ -121,7 +121,7 @@ def check(root: Path = ROOT, src: str = "") -> dict:
     cur = read_version(root)
     info = source(root, src)
     notes: list[dict] = []
-    text = _source_text(root, info, "CHANGELOG.md")
+    text = _source_text(root, info, "changelog/CHANGELOG.md") or _source_text(root, info, "CHANGELOG.md")   # new home, then the old one
     if text:
         notes = changelog(text, after=cur, upto=info["version"])
     return {"current": cur, "latest": info["version"], "update_available": vkey(info["version"]) > vkey(cur),

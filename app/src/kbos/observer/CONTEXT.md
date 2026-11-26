@@ -34,8 +34,19 @@ offset, user prompts only); memories and their vectors (read-only connection). O
 - An offer always includes something from outside the session's project; with nothing from elsewhere there is no offer.
 - Per-turn logs go to `soak.jsonl`, never into memories.
 
+## Work here (the contract)
+- **Load:** this file, then `hook.py` (runs on every prompt: must stay tiny) or `daemon.py` (the background half).
+- **Skip:** `memory/` writes (the observer never writes the knowledge store); `providers/` from `hook.py`.
+- **Process:**
+    1. Keep `hook.py` free of numpy, httpx, providers and the CLI: it runs inside a 5-second hook.
+    2. The hook returns 0 and prints nothing on any error; say so in the log, never to the session.
+    3. Run `test_observer.py` (it checks the hook loads no models or network).
+- **Outputs:** code plus a test.
+- **Human check:** The owner reads `data/observer/` after a session: offers were logged, and at most one was shown per prompt.
+- **System role:** A sensor on the session (topic drift, loops). It is off in the live settings and starts log-only. Speaking is switched on once (50 labels, 70% useful) and never switched back off if usefulness drops: a one-way ratchet, like the trust ladder.
+
 ## Verify
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_observer.py`
+`.venv/Scripts/python -m pytest -q quality/tests/unit/memory/test_observer.py`
 
 ## Read next only if needed
 - `docs/concepts/observer.md` — the idea in plain words

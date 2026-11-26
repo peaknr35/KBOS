@@ -1,0 +1,93 @@
+# KBOS Regulated SMB Client Profile Preset (Track 2: CPA/Tax, Bookkeeping & AEC Firms)
+# Copy to factory/config/settings.toml on a client appliance (`kbos install` + `KBOS_DB_KEY` in .env + `kbos secure encrypt-db`).
+# Guarantee: 100% local execution, zero outbound messaging/calendar/judge calls, human-reviewed memory ladder.
+
+[server]
+mode = "personal"
+host = "127.0.0.1"
+port = 8787
+api_token_env = "KBOS_API_TOKEN"
+cors_origins = []
+allowed_hosts = []
+rate_per_min = 120
+heavy_per_min = 15
+
+[privacy]
+level = "local"              # M64: blocks cloud models, web search, judge, Telegram, WhatsApp, Google, and ICS feeds
+local_allow = []             # Strict zero-exception local mode for insurer 1-page data-flow compliance
+mask_pii = "all"
+default_class = "client"
+
+[paths]
+data_dir = "data"
+
+[models]
+default = "ollama"
+embedding = "ollama/nomic-embed-text"
+embedding_dim = 256
+cheap = ""
+router = "off"
+fallback = ["ollama"]
+# M67: past 50% of a model's context window, upstream evidence is packed with verbatim needles + gist + file index
+context_windows = { "ollama/qwen2.5:14b" = 32768, "ollama/qwen2.5:32b" = 32768, "ollama/llama3.1:70b" = 65536 }
+
+[providers.ollama]
+kind = "openai_compat"
+base_url = "http://localhost:11434/v1"
+api_key_env = ""
+model = "qwen2.5:14b"        # Audit finding: >=14B required for reliable policy/document conflict detection
+models = ["qwen2.5:14b", "qwen2.5:32b", "llama3.1:70b"]
+local = true
+
+[judge]
+enabled = false              # Never call external TypeSafe API in client profile
+
+[memory]
+trust_level = "review"       # Human statements apply; external tools/documents wait in Review inbox
+auto_accept = false
+observe = true
+recency_decay = false
+confirm_after_days = 180     # Ask "Still true?" after 6 months
+recall_budget_tokens = 600
+recall_min_coverage = 0.34
+llm_admission = "off"
+
+[knowledge]
+chunk_chars = 1200
+evidence_budget_tokens = 2500
+min_coverage = 0.5           # Strict abstention below 0.5 key-term coverage
+top_k = 6
+
+[web_search]
+backend = "none"
+
+[calendar]
+ics_feeds = []
+google_enabled = false
+
+[integrations]
+whatsapp_enabled = false
+
+[notify]
+telegram = "off"
+finished = false
+
+[phone]
+access = "off"
+
+[observer]
+# M67: mid-session drift/stall observer (log-only soak mode until 50 labelled offers reach >=70% usefulness)
+on = false
+drift = 0.55
+stall = 0.90
+stall_turns = 3
+floor = 0.45
+max_offers = 5
+min_gap = 4
+
+[routes]
+# M67: task-shape routing on the Regulated SMB appliance stays 100% local on Ollama
+heavy-code = "ollama/qwen2.5:14b"
+orchestration-and-judgement = "ollama/qwen2.5:14b"
+memory-and-retrieval = "ollama/qwen2.5:14b"
+migration-adapter = "ollama/qwen2.5:14b"

@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api", dependencies=[Depends(personal_only)])
 class FeedbackIn(BaseModel):
     verdict: str = Field(pattern="^(good|bad)$")
     correction: str | None = Field(default=None, max_length=4000)
+    as_owner: bool = False      # only the owner's credential may set it (routes_memory.writer)
 
 
 def _svc(request: Request):
@@ -23,7 +24,9 @@ def _svc(request: Request):
 def give_feedback(answer_id: str, body: FeedbackIn, request: Request, _: Caller = Depends(caller)):
     from ..memory.episodic.feedback import FeedbackError, give
     try:
-        return give(_svc(request), answer_id, body.verdict, body.correction)
+        from .routes_memory import writer   # the dashboard and as_owner are you; a script holding the token proposes
+        src = writer(request, body.as_owner, ("correction", answer_id)) if body.correction else None
+        return give(_svc(request), answer_id, body.verdict, body.correction, source=src)
     except FeedbackError as exc:
         raise HTTPException(409 if "already" in str(exc) else 404 if "no answer" in str(exc) else 400, str(exc))
 

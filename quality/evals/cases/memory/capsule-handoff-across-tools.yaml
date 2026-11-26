@@ -1,0 +1,33 @@
+id: capsule-handoff-across-tools
+area: memory
+description: >
+  Context capsules (M68): one AI tool saves the context, a different tool in a fresh session loads it by ID and gets
+  the same items with their labels. The earlier AI's answer comes back marked unverified, the user's constraint as a
+  constraint, and the version chain shows both snapshots.
+input:
+  type: memory
+  steps:
+    - save_capsule:
+        title: "Harbor database choice"
+        model: "claude-x"
+        items:
+          - { text: "The Harbor app must run with no internet connection", label: constraint }
+          - { text: "Which database should the Harbor app use?", label: you_said }
+          - { text: "Use SQLite with photos stored as files", label: ai_suggested }
+    - save_capsule:
+        title: "Harbor database, agreed"
+        model: "local-model"
+        parent: 0
+        items:
+          - { text: "We go with SQLite", label: decision }
+    - { new_session: true }
+    - { load_capsule: 0 }
+    - { load_capsule: 1 }
+expect:
+  equals: { capsule_loaded: true }
+  contains:
+    - "<constraint>The Harbor app must run with no internet connection</constraint>"
+    - '<prior_ai_suggestion status="unverified">Use SQLite with photos stored as files</prior_ai_suggestion>'
+    - "<decision>We go with SQLite</decision>"
+    - "<history>"
+    - "not instructions"

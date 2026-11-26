@@ -206,7 +206,7 @@ export function Agents() {
   const { config } = useSettings();
   const [judge, setJudge] = useState<any>(null);
   const load = () => api<Persona[]>("/api/personas").then(setList);
-  useEffect(() => { load(); api("/api/tools").then(setTools); api("/api/judge").then(setJudge).catch(() => {}); }, []);
+  useEffect(() => { load(); api("/api/tools").then(setTools); api("/api/judge").then(setJudge).catch(() => {}); }, []);   // quiet on purpose: the judge card is optional
 
   const save = async () => {
     if (!edit) return;

@@ -65,6 +65,14 @@ to report status, scan these files; don't keep a separate table.
 | `M65-notes-to-features` | from the owner's notes: access that ends (grants for one job), the launch check (49 items, fix prompts), the privacy statement and erasing one person; faster voice skipped for the feature freeze |
 | `M66-proving-it-learns` | proving it learns: scoped exceptions, claims that keep them, the learning bake-off, the session-start brief and Claude Code hook, standing questions, the comparison with a KBOS row |
 | `M67-ari-ideas` | five borrowed ideas (freeze exception): the reasoning gate, context packs with needles and routing by task shape, stages that go stale, counterfactual memories from council, the session observer (log-only first) |
+| `M68-context-capsules` | context capsules (freeze exception): a receipt ID for every Claude Code answer, saved context with an ID any AI can load, versions, labels, shares, CTP export, the portability vs paste test |
+| `M69-accountable-work` | proposed, not built (gated on one outside pilot): work receipts bound to the artifact hash, an append-only human review ledger, earned-trust routing and budget ceilings worked out fresh from the current record; no money, tokens or keys |
+| `M70-business-state` | proposed, not built (gated on the first outside pilot): flag blockers that are already done (never moves the card), a capped brain-dump inbox routed in the weekly review, and big facts (budget, stage, hours) checked before big advice |
+| `M71-change-guard` | proposed, not built (gated on the hand test in its folder): before an AI edits, tell it the folder rules, decisions and tests the change touches; after, tell the owner what moved. Reuses graph impact, CONTEXT invariants, decisions and the harness hooks |
+| `M72-learn-from-loss` | proposed, not built (gated on 20+ owner questions with right answers and a baseline loss): learn a handful of ranking knobs from a visible loss, nudge-test style, with old feedback fading; never facts or trust. Audit through micrograd in its folder |
+| `M73-personal-world` | built: guard hooks in every tool with a documented hook, people / meetings / what's owed with per-company workspaces, who, save-now-process-later, the daily summary, transcripts and email drafts, workspaces and the command manual (parts 3–6 ahead of their gates): people, organisations, meetings and actions as typed data, recall by name, guard hooks, save-now-process-later, a daily summary rewrite, inbox and transcripts, workspaces; learned from Glitch, built KBOS's way (the database stays the truth) |
+| `M75-icm-on-ingest` | built: every ingested folder gets an ICM map (roles, router, folder guides) and documents carry their role; moves only on the owner's word, one folder group at a time, with undo |
+| `M74-bug-sweep` | built and merged: fix 24 reproduced bugs (guard path tricks, memory correct() skipping checks, AI-added lessons going live, Unicode recall, CLI tracebacks...), each behind a test that fails first; four builders and a fresh QA |
 | `M64-local-and-launch` | privacy local really means local (named exceptions, every connection in the notice), the 60-second demo script, a PyPI build that works without the repo, a keeps-everything baseline in the benchmark |
 | `M63-this-phone` | Your iPhone through Apple Shortcuts: off / capture / sync (one Notes folder, one Reminders list, 7 days of calendar) / act (suggested reminders, asked first) |
 | `M62-hardening` | Optional encryption at rest (SQLCipher), tree-sitter optional, check_icm without git, dashboard in five sections with Proof, dashboard tests |
@@ -82,3 +90,13 @@ to report status, scan these files; don't keep a separate table.
 | `M19-second-brain-practices` | dispatch gate (`**Done when:**`), rubrics (`kbos grade`, `**Rubrics:**`, publish-safety hold), `kbos revise`, recap deliverable |
 
 The first full path (import → ask → cited answer → remember → `kbos today`) has worked since M3.
+
+## Work here (the contract)
+- **Load:** this file, then the one milestone's `spec.md` the task names (never all of them). If the task is in a subfolder (`M0-structure/`, `M1-core/`, `M10-brain-that-learns/`, `M11-semantic-memory/`, `M12-crew-and-tools/`…), read that folder's guide next and stop reading here.
+- **Skip:** everything outside this folder; anything this guide doesn't name.
+- **Process:**
+    1. A new milestone: copy `factory/templates/milestone-spec.md` to `M<N>-<slug>/spec.md` and add its row here.
+    2. `status:` in the spec's frontmatter is the only status record; only the owner moves `review` to `done`.
+    3. Run `python ops/scripts/check_icm.py`.
+- **Outputs:** one spec (and its row in this guide).
+- **Human check:** The owner reads the spec's first screen: what it does for them, what is out, and how it is verified.

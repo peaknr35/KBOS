@@ -86,10 +86,31 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 30000")
     if str(path) != ":memory:":
-        conn.execute("PRAGMA journal_mode = WAL")
+        _use_wal(conn)
         conn.execute("PRAGMA synchronous = NORMAL")
         conn.execute("PRAGMA journal_size_limit = 67108864")   # shrink the WAL back to 64 MB after a checkpoint
     return conn
+
+
+WAL_WAIT_S = 30.0   # the same wait as busy_timeout
+
+
+def _use_wal(conn) -> None:
+    """Switch the file to WAL. A brand-new file needs it alone for a moment, and SQLite answers "database is locked"
+    at once (busy_timeout doesn't cover a journal-mode change) when another process opens the same new file then,
+    e.g. the server and `kbos mcp` on a first start. So retry for as long as busy_timeout would have waited.
+    A file already in WAL (every existing install) never retries: the mode is kept in the file."""
+    import time
+    deadline, delay = time.monotonic() + WAL_WAIT_S, 0.01
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            return
+        except DBOperationalError as exc:
+            if "locked" not in str(exc) and "busy" not in str(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.25)
 
 
 def open_file(path: Path | str, readonly: bool = True):
@@ -104,7 +125,9 @@ def open_file(path: Path | str, readonly: bool = True):
             conn.execute("PRAGMA query_only = 1")
         return conn
     if readonly:
-        return sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True, timeout=60)
+        # percent-encoded (M74): a "#" or "%" in the path would otherwise end or garble the URI and open another file
+        from urllib.parse import quote
+        return sqlite3.connect(f"file:{quote(Path(path).as_posix(), safe='/:')}?mode=ro", uri=True, timeout=60)
     return sqlite3.connect(str(path), timeout=60)
 
 
@@ -217,11 +240,18 @@ def copy_before_migrate(path: Path | str, data_dir: Path | str) -> Path | None:
     if shutil.disk_usage(dest_dir).free < db.stat().st_size * 1.2:
         return None
     dest = dest_dir / f"pre-migrate-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.sqlite"
-    conn = open_file(db, readonly=False)            # an encrypted database's copy stays encrypted (M62)
+    # Written under a .partial name and renamed only once whole: a start stopped mid-copy (a big file takes minutes)
+    # used to leave a pre-migrate-*.sqlite with an empty first page that looked like a backup and could not be opened.
+    part = dest.with_name(dest.name + ".partial")
+    for old in dest_dir.glob("pre-migrate-*.sqlite.partial*"):   # an earlier start's unfinished copy is no backup
+        old.unlink(missing_ok=True)
+    # The backup API copies pages in file order; VACUUM INTO rebuilds by table and crawls on a big file on a hard disk
+    conn = open_file(db)                            # an encrypted database's copy stays encrypted (M62)
     try:
-        conn.execute("VACUUM INTO ?", (str(dest),))
+        backup_file(conn, part)
     finally:
         conn.close()
+    os.replace(part, dest)
     return dest
 
 

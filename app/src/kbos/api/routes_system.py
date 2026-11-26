@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -74,4 +76,20 @@ def public_config(request: Request, _: Caller = Depends(caller)) -> dict:
         "web_search": s.web_allowed,
         "require_spec_approval": s.runtime.require_spec_approval,
         "privacy_notice": notice(s),          # what leaves this computer, in plain words (M60)
+        "brand": _brand(s.assistant),         # whose dashboard this is: a client's name and colour, or KBOS
     }
+
+
+def _brand(a) -> dict:
+    """The [assistant] name, organisation and accent the dashboard shows. The colour must be a plain hex value.
+    A client's pitch and standouts (up to three) are added only when set, so plain KBOS sends what it always did."""
+    accent = a.accent.strip()
+    out = {"name": a.name, "organization": a.organization,
+           "accent": accent if re.fullmatch(r"#[0-9a-fA-F]{6}", accent) else ""}
+    if a.pitch.strip():
+        out["pitch"] = a.pitch.strip()[:240]
+    if standouts := [x.strip()[:120] for x in a.standouts if x.strip()][:3]:
+        out["standouts"] = standouts
+    if examples := [x.strip()[:160] for x in a.examples if x.strip()][:4]:
+        out["examples"] = examples
+    return out

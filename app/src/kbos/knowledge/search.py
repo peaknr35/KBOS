@@ -103,8 +103,22 @@ def warm(db_path, full_index: bool = False) -> None:
             conn.execute("SELECT sum(length(sz)) FROM chunks_fts_docsize").fetchone()
             if full_index:
                 conn.execute("SELECT sum(length(block)) FROM chunks_fts_data").fetchone()
+        _warm_vectors(conn)
     finally:
         conn.close()
+
+
+def _warm_vectors(conn: sqlite3.Connection) -> None:
+    """Load the semantic-search vectors now (shared by every later connection to this file), so the first question
+    doesn't wait for them: a million vectors take about a minute to read. Skipped quietly when semantic search is off."""
+    try:
+        from ..config import load_settings
+        from ..providers.embeddings import Embedder, _matrix
+        e = Embedder(load_settings())
+        if e.available:
+            _matrix(conn, "embeddings", "chunk_id", e.key)
+    except Exception:  # noqa: BLE001 - a warm-up must never stop the server from starting
+        pass
 
 
 def _collection_map(conn: sqlite3.Connection, key: str, top: int) -> dict:

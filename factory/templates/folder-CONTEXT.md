@@ -21,6 +21,17 @@
 ## Invariants
 - <rule that must always hold>
 
+## Work here (the contract)
+- **Load:** <this file, then only the file(s) a change needs>.
+- **Skip:** <folders and files that would waste tokens here>.
+- **Process:**
+    1. <reproduce in a test first>
+    2. <the change, in this folder only>
+    3. <run Verify>
+- **Outputs:** <what a change here produces, and where>.
+- **Human check:** <who checks what, and what counts as a pass>
+- **System role:** <the stock this folder holds, and the feedback loop it is part of (closed or waiting on a person)>
+
 ## Verify
 `<exact test command>`
 

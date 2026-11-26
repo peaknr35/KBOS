@@ -60,6 +60,8 @@ export interface ClientOptions {
   url?: string;
   /** KBOS_API_TOKEN (required when the server isn't localhost-only) */
   token?: string;
+  /** Sent as X-KBOS-Client so KBOS shows who wrote a memory ("an app (<client>)"); default "kbos-memory-js" */
+  client?: string;
   fetch?: typeof fetch;
 }
 
@@ -72,16 +74,18 @@ export class KbosError extends Error {
 export class KbosMemory {
   private url: string;
   private token?: string;
+  private client: string;
   private f: typeof fetch;
 
   constructor(opts: ClientOptions = {}) {
     this.url = (opts.url || "http://127.0.0.1:8787").replace(/\/$/, "");
     this.token = opts.token;
+    this.client = opts.client || "kbos-memory-js";
     this.f = opts.fetch || globalThis.fetch.bind(globalThis);
   }
 
   private async req<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { "X-KBOS-Client": this.client };
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
     if (init.body !== undefined) headers["Content-Type"] = "application/json";
     const res = await this.f(`${this.url}/api/memory${path}`, {
@@ -100,14 +104,15 @@ export class KbosMemory {
     return res.json() as Promise<T>;
   }
 
-  /** Save explicitly. Always accepted unless it looks like a secret. */
-  remember(text: string, kind: MemoryKind = "note", pinned = false): Promise<Decision> {
-    return this.req("", { body: { text, kind, pinned } });
+  /** Save explicitly. From an app this is a proposal like any AI tool's: a new memory may be kept, but replacing a
+   *  kept fact waits for your yes. `asOwner: true` = your own word (only the owner token may send it). */
+  remember(text: string, kind: MemoryKind = "note", pinned = false, opts: { asOwner?: boolean } = {}): Promise<Decision> {
+    return this.req("", { body: { text, kind, pinned, ...(opts.asOwner ? { as_owner: true } : {}) } });
   }
 
   /** Run the admission policy over a user's message; only durable things are kept. Never pass assistant output. */
-  observe(text: string): Promise<Decision[]> {
-    return this.req("/observe", { body: { text } });
+  observe(text: string, opts: { asOwner?: boolean } = {}): Promise<Decision[]> {
+    return this.req("/observe", { body: { text, ...(opts.asOwner ? { as_owner: true } : {}) } });
   }
 
   /** Token-bounded memory packet for a request. profile "act" = only preferences + skills (for tool-using agents). */

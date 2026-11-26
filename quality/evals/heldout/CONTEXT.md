@@ -16,5 +16,15 @@ probe cases. Run by the eval cases `memory-heldout` (batch 1) and `memory-heldou
 - Once a batch is used to change the rules, say so in its header and write a new batch for the honest number.
 - Each case runs on a fresh memory (auto-accept on, judge off); checks are on what recall returns.
 
+## Work here (the contract)
+- **Load:** this file, then the one case or result file you need (find cases by name, never by reading them all).
+- **Skip:** `../cases/`, `../contextlab/`, `../fixtures/`; anything this guide doesn't name.
+- **Process:**
+    1. Copy the nearest case as a starting point; one behaviour per case.
+    2. Never edit a case after a run that reported it; add a new one.
+    3. Run `kbos eval run --provider stub --only <id>`, then `--strict` for all.
+- **Outputs:** one case file (or one dated result file); nothing else.
+- **Human check:** The owner reads the case's description: it states what must and must not happen, in their words.
+
 ## Verify
 `kbos eval run --provider stub --only memory-heldout`

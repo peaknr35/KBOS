@@ -18,7 +18,7 @@ that recall and answers read. Forgetting with purge really deletes everything de
 - CLI `kbos claims | release | trust`
 
 ## Acceptance test
-`pytest tests/unit/test_claims.py`: 2 agreeing memories → approved claim → release v1; unchanged rebuild is a no-op;
+`pytest tests/unit/memory/test_claims.py`: 2 agreeing memories → approved claim → release v1; unchanged rebuild is a no-op;
 a grown cluster → revision + v2; rollback → v1; one worker can't vouch for itself; contradiction keeps both + insight;
 purge removes claim and redacts releases.
 

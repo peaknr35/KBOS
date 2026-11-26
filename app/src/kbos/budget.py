@@ -43,15 +43,23 @@ def status(svc) -> dict:
     return {**s, "daily_usd": b.daily_usd, "daily_tokens": b.daily_tokens, "over": over}
 
 
+def _blind(which: str, exc: Exception) -> str:
+    """Spend can't be counted: say so in the log and treat the cap as reached (it lifts when counting works again)."""
+    import logging
+    logging.getLogger("kbos.budget").warning("spend count failed (%s treated as reached): %s", which, exc)
+    return f"spend can't be counted right now ({type(exc).__name__}), so paid work is paused until it can"
+
+
 def over(svc) -> str | None:
-    """Why background work must pause now, or None. Never raises: a broken count must not stop KBOS."""
+    """Why background work must pause now, or None. Never raises. A broken count pauses paid background work (fail
+    closed) instead of switching the cap off: chat keeps working on a local model."""
     b = svc.settings.budget
     if not (b.daily_usd or b.daily_tokens) or svc.settings.public:
         return None
     try:
         return status(svc)["over"]
-    except Exception:  # noqa: BLE001
-        return None
+    except Exception as exc:  # noqa: BLE001 - fail closed: pause paid background work rather than spend blind
+        return _blind("daily cap", exc)
 
 
 def over_hard(svc) -> str | None:
@@ -61,8 +69,8 @@ def over_hard(svc) -> str | None:
         return None
     try:
         s = status(svc)
-    except Exception:  # noqa: BLE001
-        return None
+    except Exception as exc:  # noqa: BLE001 - fail closed: paid calls fall back to a local model, chat keeps working
+        return _blind("hard cap", exc)
     return f"hard daily cap reached: ${s['cost_usd']:.2f} of ${cap:.2f} in the last 24 h" if s["cost_usd"] >= cap else None
 
 

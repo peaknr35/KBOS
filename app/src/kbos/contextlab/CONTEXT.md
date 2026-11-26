@@ -39,8 +39,18 @@ A suite (or `project:<name>` + a tasks file) → `data/runs/<ctx-id>/`: `config.
 - A summary is written from the omitted (or all, for `summary_only`) documents only, counted once, reused across
   repeats unless `--fresh-summary`.
 
+## Work here (the contract)
+- **Load:** this file, then only the file(s) the change needs (the table above says which).
+- **Skip:** `../api/`, `../board/`, `../brains/`, `../capsules/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Reproduce the behaviour in a test first, and see it fail.
+    2. Change the one file; keep this folder's rules (above) true.
+    3. Run Verify; update this guide if a file's job changed.
+- **Outputs:** the changed code plus its test.
+- **Human check:** The owner runs the verify command and tries the one behaviour that changed; it must do what the change said, and nothing else may differ.
+
 ## Verify
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_contextlab.py` · `kbos eval run --provider stub`
+`.venv/Scripts/python -m pytest -q quality/tests/unit/knowledge/test_contextlab.py` · `kbos eval run --provider stub`
 (`contextlab-*` cases) · `kbos contextlab run launch-control --provider stub`
 
 ## Read next only if needed

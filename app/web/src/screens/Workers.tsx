@@ -107,7 +107,7 @@ export function Workers() {
 
   const load = () => {
     api<Task[]>("/api/workers").then(setTasks).catch((e) => toast(e.message, "bad"));
-    api<InboxItem[]>("/api/inbox").then(setInbox).catch(() => {});
+    api<InboxItem[]>("/api/inbox").then(setInbox).catch(() => {});   // quiet on purpose: runs beside the workers load above, which reports a failure
   };
   useEffect(() => {
     load();

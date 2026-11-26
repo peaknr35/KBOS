@@ -273,6 +273,11 @@ async def consolidate(svc, use_llm: bool | None = None) -> dict:
                     insights += 1
         except DBOperationalError:               # database from before migration 0041
             pass
+        try:                                           # M68: receipts older than 30 days (never pruned in the hook)
+            from ...capsules import receipt
+            receipt.prune(out=svc.settings.data_dir / "receipts")
+        except OSError:
+            pass
         job.progress(4, current="themes + stale threads + due decisions + board", force=True)
         took("insights")
 
@@ -350,10 +355,27 @@ def _idle(svc, minutes: float) -> bool:
     from ...jobs import busy
     conn = svc.db.conn
     since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(timespec="seconds")
-    recent = conn.execute("SELECT 1 FROM events WHERE created_at >= ? AND type NOT IN ('sleep','insight','claims','job') LIMIT 1",
+    recent = conn.execute("SELECT 1 FROM events WHERE created_at >= ? AND type NOT IN ('sleep','insight','claims','job','maintenance') LIMIT 1",
                           (since,)).fetchone()
     working = conn.execute("SELECT 1 FROM tasks WHERE status IN ('running','queued') LIMIT 1").fetchone()
     return not recent and not working and not busy(svc)
+
+
+MAINTAIN_EVERY_S = 24 * 3600
+
+
+def maintain_if_due(svc) -> dict | None:
+    """Apply the retention policy (factory/config/policies/retention.yaml) at most once a day. Before this, the events
+    log, old conversations and forgotten memories grew until someone typed `kbos maintenance`. Returns what it did."""
+    conn = svc.db.conn
+    last = conn.execute("SELECT created_at FROM events WHERE type='maintenance' ORDER BY created_at DESC LIMIT 1").fetchone()
+    if last and (datetime.now(timezone.utc) - datetime.fromisoformat(last[0].replace("Z", "+00:00"))).total_seconds() < MAINTAIN_EVERY_S:
+        return None
+    from ...runtime.maintenance import run_maintenance
+    out = run_maintenance(svc)
+    done = ", ".join(f"{k} {v}" for k, v in out.items() if v) or "nothing to remove"
+    activity(conn, "maintenance", f"retention applied: {done}", out)
+    return out
 
 
 async def sleep_loop(svc) -> None:
@@ -366,6 +388,12 @@ async def sleep_loop(svc) -> None:
             if not cfg.enabled:
                 continue
             conn = svc.db.conn
+            if _idle(svc, cfg.idle_minutes):
+                maintain_if_due(svc)     # daily, whether or not memories changed
+                from ...inbox.process import process as process_inbox
+                process_inbox(svc)       # M73 part 4: saved sessions become proposals (each file claimed once)
+                from ..reports.owner_summary import rewrite_if_due
+                rewrite_if_due(svc)      # M73 part 5: the owner summary, rewritten once a day
             count = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
             last = last_sleep(conn)
             due = not last or (datetime.now(timezone.utc) - datetime.fromisoformat(last["at"])).total_seconds() >= cfg.interval_minutes * 60

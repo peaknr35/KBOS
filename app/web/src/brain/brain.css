@@ -57,6 +57,9 @@ button.rail-heading:hover { color: var(--text); }
 
 /* ---------- HUD panels ---------- */
 .neural-stats { position: absolute; z-index: 15; top: 14px; left: 86px; width: 300px; padding: 14px 16px; font-family: var(--hud); }
+.brand-pitch { margin: 8px 0 6px; font-size: 12px; line-height: 1.4; color: var(--text); font-family: var(--sans, inherit); }
+.brand-standouts { margin: 0 0 10px; padding-left: 16px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.brand-standouts li { margin-bottom: 2px; }
 .stat { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; margin-bottom: 5px; gap: 10px; }
 .stat span { color: var(--muted); font-size: 11px; }
 .stat b { color: var(--text); font-weight: 600; text-align: right; }

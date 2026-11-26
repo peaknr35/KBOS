@@ -35,6 +35,7 @@ KINDS = {
     "phone suggestions": ("phone_outbox", "id", "title", ("title", "notes")),
     "activity lines": ("events", "id", "message", ("message",)),
     "standing questions": ("standing_questions", "id", "question", ("question", "answer", "proposed_answer")),
+    "capsules": ("capsules", "id", "title", ("title", "items")),
 }
 
 
@@ -109,6 +110,10 @@ def erase(svc, name: str, confirm: str, documents: list[str] | str = ()) -> dict
         else:
             svc.knowledge.delete_document(d["id"])
     done["documents"] = [d["id"] for d in picked]
+    if f.get("capsules"):                                   # M68: their share links and grants end with them
+        from . import capsules
+        for c in f["capsules"]:
+            capsules.revoke(conn, c["id"], purge=True)
     for kind, (table, idc, _l, _c) in KINDS.items():
         if kind == "memories" or kind not in f:
             continue

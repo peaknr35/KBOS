@@ -16,7 +16,7 @@ off-machine storage without a cloud account. Files upload, list, download and ba
 - guide: `docs/operations/telegram-storage.md`
 
 ## Acceptance test
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_storage_remote.py`; with `TELEGRAM_*` keys in `.env`,
+`.venv/Scripts/python -m pytest -q quality/tests/unit/system/test_storage_remote.py`; with `TELEGRAM_*` keys in `.env`,
 upload a file on the Files screen and download it back.
 
 ## Human check

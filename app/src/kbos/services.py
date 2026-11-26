@@ -88,4 +88,8 @@ class Services:
 
     def provider(self, name: str | None = None, byok_key: str | None = None):
         from .providers import get_provider
-        return get_provider(self.settings, name, byok_key, self.transport)
+        p = get_provider(self.settings, name, byok_key, self.transport)
+        if not byok_key and not self.settings.public:   # your own keys: past [budget] hard_daily_usd no paid call goes out
+            from .budget import over_hard
+            p.spend_gate = lambda: over_hard(self)
+        return p

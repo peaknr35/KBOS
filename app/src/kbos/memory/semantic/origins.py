@@ -15,6 +15,23 @@ from __future__ import annotations
 USER = {"explicit": "you said it (remember)", "api": "you, through the API", "capture": "you, a captured note",
         "correction": "your correction", "review-edit": "you, edited in the review inbox", "eval": "you (test)"}
 TOOL = {"mcp": "an AI tool, through MCP", "mcp-handoff": "an AI tool's handoff note, through MCP"}
+# Which AI tool wrote it, from its MCP clientInfo (`mcp:cursor`, `mcp-handoff:codex`, `decision:<id>@cursor`).
+HARNESS = {"claude-code": "Claude Code", "claude-desktop": "Claude Desktop", "cursor": "Cursor", "codex": "Codex",
+           "windsurf": "Windsurf", "gemini": "Gemini CLI", "vscode": "VS Code", "chatgpt": "ChatGPT"}
+
+
+def tool_label(sid: str) -> str:
+    """`mcp:cursor` → "Cursor, through MCP"; an unknown or missing name stays "an AI tool, through MCP"."""
+    base, _, who = sid.partition(":")
+    name = HARNESS.get(who)
+    if base == "mcp-correction":
+        return f"{name}'s correction of an answer, through MCP" if name else "an AI tool's correction, through MCP"
+    if base == "mcp-handoff":
+        return f"{name}'s handoff note, through MCP" if name else TOOL["mcp-handoff"]
+    if base == "mcp":
+        return f"{name}, through MCP" if name else TOOL["mcp"]
+    return TOOL.get(sid, "an AI tool, through MCP")
+APPS = {"obsidian": "the Obsidian plugin", "kbos-memory-js": "kbos-memory-js", "dashboard": "an app calling itself the dashboard"}
 IMPORTED = {"whatsapp": "a WhatsApp message", "kbos": "KBOS itself", "handoff": "your end-of-day handoff",
             "lesson": "a lesson from a run", "heldout": "a test wording"}
 
@@ -42,8 +59,14 @@ def origin(conn, source_type: str, source_id: str) -> dict:
                 "link": {"kind": "conversation", "conversation_id": m["conversation_id"], "message_id": sid}}
     if source_type == "claude":
         if sid.startswith("decision:"):
-            return {"label": "an AI tool recorded a decision, through MCP", "link": {"kind": "decision", "decision_id": sid[9:]}}
-        return {"label": TOOL.get(sid, "an AI tool, through MCP"), "link": None}
+            did, _, who = sid[9:].partition("@")
+            return {"label": f"{HARNESS.get(who, 'an AI tool')} recorded a decision, through MCP",
+                    "link": {"kind": "decision", "decision_id": did}}
+        return {"label": tool_label(sid), "link": None}
+    if source_type == "app":       # a REST caller that is not you: X-KBOS-Client names it (routes_memory.writer)
+        name = APPS.get(sid)
+        return {"label": f"{name}, through the API" if name else
+                ("an app, through the API" if sid in ("-", "api") else f"an app ({sid}), through the API"), "link": None}
     if source_type == "memory":
         return {"label": "replaces, or was edited from, an earlier memory", "link": {"kind": "memory", "memory_id": sid}}
     if source_type == "conflicts_with":

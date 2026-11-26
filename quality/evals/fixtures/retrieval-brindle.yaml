@@ -1,0 +1,272 @@
+# A made-up bakery with two shops (Dockside and Hillcrest) and a wholesale side: 40 documents, many of them near-twins
+# (one per shop, one per season, retail and wholesale), and 83 questions worded the way staff ask them, not the way the
+# documents are written. 69 have one document that answers them (gold); 14 cannot be answered from these documents
+# (gold: null), and the right result there is no strong evidence. Eval type retrieval_recall; case retrieval-hard.
+documents:
+  - title: Opening hours - Dockside
+    text: |
+      # Dockside shop: opening hours
+      Tuesday to Sunday, 7am to 3pm. Closed every Monday. On bank holidays the shop opens 8am to 1pm.
+  - title: Opening hours - Hillcrest
+    text: |
+      # Hillcrest shop: opening hours
+      Open every day. Monday to Saturday 6:30am to 5pm, Sunday 8am to 2pm. Bank holidays follow Sunday hours.
+  - title: Retail price list (spring 2026)
+    text: |
+      # Retail prices, effective 2026-04-01
+      Sourdough loaf 6.50. Croissant 3.20. Cinnamon bun 3.80. Coffee 3.00. Oat milk 40p extra.
+  - title: Retail price list
+    text: |
+      # Retail prices, effective 2026-10-01
+      Sourdough loaf 7.00. Croissant 3.50. Cinnamon bun 4.00. Coffee 3.20. Oat milk is no longer charged extra.
+  - title: Wholesale price list
+    text: |
+      # Trade prices, effective 2026-10-01
+      Sourdough 4.20 per loaf, minimum 12 loaves. Croissants 1.90 each, minimum 24. Delivery is free on orders over 80 pounds.
+      Trade prices are for account holders only.
+  - title: Allergen guide - breads
+    text: |
+      # Allergens: breads
+      House sourdough: wheat. Seeded loaf: wheat, sesame. Rye tin loaf: rye, wheat.
+      The gluten-free loaf is baked off-site by Mill Lane Bakery and arrives wrapped; never slice it on our slicer.
+  - title: Allergen guide - pastries
+    text: |
+      # Allergens: pastries
+      Croissant: wheat, milk, egg (egg wash). Almond croissant: wheat, milk, egg, tree nuts. Cinnamon bun: wheat, milk, egg.
+      The vegan bun has no dairy or egg in the recipe but is made on shared equipment, so it is not safe for a severe allergy.
+  - title: Opening checklist - Dockside
+    text: |
+      # Dockside: opening
+      Ovens on at 5:15am. Check the proof boxes. Count the till float (150 pounds). Sandwich board out at 6:55am.
+  - title: Closing checklist - Dockside
+    text: |
+      # Dockside: closing
+      Unsold bread goes in the Harbour Food Bank crate by 3:30pm. Clean the slicer. Cash to the safe.
+      The alarm code is held by the shift lead only.
+  - title: Opening checklist - Hillcrest
+    text: |
+      # Hillcrest: opening
+      Ovens on at 4:45am. Count the till float (200 pounds). Backflush the espresso machine before the first drink.
+  - title: Closing checklist - Hillcrest
+    text: |
+      # Hillcrest: closing
+      Unsold items are bagged and listed on the Second Slice app at 4pm. Mop the shop floor. Lock the back gate.
+  - title: Staff rota rules
+    text: |
+      # Rota
+      The rota is posted on Thursday for the following week. Swaps need a manager's approval 48 hours ahead.
+      There must be at least 11 hours between the end of one shift and the start of the next.
+  - title: Holiday and sick leave policy
+    text: |
+      # Leave
+      Everyone gets 25 days of paid holiday a year. If you are unwell, phone the shift lead before 5am.
+      A doctor's note is needed after 5 days of absence.
+  - title: Pay and tips policy
+    text: |
+      # Pay
+      Wages are paid on the last Friday of each month. Tips are pooled each week and split by hours worked.
+      Card tips are included in the pool.
+  - title: New starter guide
+    text: |
+      # Your first week
+      You shadow an experienced baker for the first week. Complete food hygiene level 2 within 30 days.
+      We provide an apron; bring your own non-slip shoes.
+  - title: Oven maintenance - deck oven (Dockside)
+    text: |
+      # Deck oven
+      Descale the steam system once a month. Castell Engineering services the oven every 6 months.
+      The baking stone was replaced in 2025. Never use water on a hot stone.
+  - title: Oven maintenance - rack oven (Hillcrest)
+    text: |
+      # Rotary rack oven
+      Check the door seal every week. Castell Engineering services the burner once a year.
+      Error E14 means a fan fault: switch the oven off and call the engineer.
+  - title: Fridge and freezer temperature log
+    text: |
+      # Cold storage
+      Fridges must read 1 to 5 degrees C; freezers minus 18 or below. Log readings twice a day.
+      If a fridge stays above 8 degrees for two hours, discard the high-risk food and tell the manager.
+  - title: Cleaning schedule
+    text: |
+      # Cleaning
+      Floors daily. Drains every Wednesday. A deep clean on the first Monday of each month.
+      Sanitiser needs 30 seconds of contact time before wiping.
+  - title: Pest control contract - Ardent Pest
+    text: |
+      # Ardent Pest
+      Ardent visits every 8 weeks. The bait station map is in the office. If you see a rodent or droppings,
+      call Ardent within 24 hours and write it in the pest book.
+  - title: Supplier - Fenwick Mill
+    text: |
+      # Fenwick Mill (flour)
+      Delivers Monday and Thursday. Order by noon the day before. Payment terms net 30 days. Flour comes in 16 kg sacks.
+      Our contact is Oswin Hale.
+  - title: Supplier - Larkfield Dairy
+    text: |
+      # Larkfield Dairy
+      Delivers every day except Sunday. Butter comes in 10 kg blocks. Payment terms net 14 days. Return the empty crates.
+  - title: Supplier - Quay Coffee Roasters
+    text: |
+      # Quay Coffee Roasters
+      Beans arrive every second Wednesday. Quay services the grinder free of charge. Payment terms net 30 days.
+  - title: Sourdough recipe
+    text: |
+      # House sourdough
+      Hydration 78 percent, starter 20 percent, salt 2 percent. Bulk ferment 5 hours at 24 degrees.
+      Cold proof 14 hours. Bake at 250 then 220 degrees for 40 minutes.
+  - title: Rye loaf recipe
+    text: |
+      # Rye tin loaf
+      60 percent rye flour, 40 percent wheat. Hydration 85 percent. No cold proof. Bake 55 minutes in tins.
+  - title: Croissant recipe
+    text: |
+      # Croissants
+      Three folds. Use butter with 82 percent fat. Proof 2 hours at 26 degrees. Bake at 190 degrees for 18 minutes.
+  - title: Starter care
+    text: |
+      # Looking after the starter
+      The starter is called Mabel. Feed her twice a day at 1:5:5. Keep her between 24 and 26 degrees.
+      A dried backup is kept in the office freezer.
+  - title: Custom cake orders
+    text: |
+      # Custom cakes
+      We need 72 hours notice and a 50 percent deposit. No fondant. Three tiers at most. Collection is from Dockside only.
+  - title: Catering and large orders
+    text: |
+      # Catering
+      Orders of more than 40 items need 48 hours notice. Delivery within 5 miles costs 12 pounds.
+      Invoices go to the accounts inbox.
+  - title: Refunds and complaints
+    text: |
+      # Refunds
+      Refund or replace on the same day with a receipt. Write every complaint in the complaints book.
+      For anything about illness, the manager calls the customer within 2 days.
+  - title: Loyalty card
+    text: |
+      # Loyalty card
+      One stamp per hot drink. Nine stamps earn a free drink. Not valid on trade orders. Cards never expire.
+  - title: Gift vouchers
+    text: |
+      # Gift vouchers
+      Sold in 10, 25 and 50 pounds. Valid for 18 months from purchase. Not exchangeable for cash. Accepted in both shops.
+  - title: Wholesale account - The Gull Cafe
+    text: |
+      # The Gull Cafe
+      30 sourdough loaves on Monday, Wednesday and Friday, delivered by 7am. Payment terms net 21 days. Contact: Petra.
+  - title: Wholesale account - Hotel Marlow
+    text: |
+      # Hotel Marlow
+      60 croissants every day, delivered by 6am. Payment terms net 30 days. The standing order is paused each January.
+  - title: Delivery van policy
+    text: |
+      # Van
+      The van leaves at 5:30am. The driver checks the tyres every Monday. The fuel card is in the key safe.
+      Report any accident to the office within the hour. Parking fines are paid by the driver.
+  - title: Fire and first aid
+    text: |
+      # Fire and first aid
+      Assembly points: Dockside by the bike racks, Hillcrest in the car park behind the shop.
+      First aid kits are under each till. For a burn, hold it under cool running water for 20 minutes.
+  - title: Card machine and till troubleshooting
+    text: |
+      # Till problems
+      If the card reader goes offline, restart it, then switch it to the shop phone's hotspot.
+      Spare till rolls are in the drawer under the counter. The support line is Tillwise.
+  - title: Waste and recycling
+    text: |
+      # Waste
+      Flatten cardboard before it goes out. Used cooking oil is collected by Greenloop once a month.
+      Coffee grounds go in the garden bucket for customers to take.
+  - title: Seasonal menu - winter 2026
+    text: |
+      # Winter menu
+      Mince pies from 15 November. Stollen and the spiced bun join in December. The winter menu ends on 6 January.
+  - title: Seasonal menu - summer 2026
+    text: |
+      # Summer menu
+      Strawberry danish from 1 June. Iced coffee all summer. The summer menu ends on 31 August.
+questions:
+  - {q: "When can customers come into the Dockside shop on a Sunday?", gold: Opening hours - Dockside}
+  - {q: "Which shop is shut one day a week?", gold: Opening hours - Dockside}
+  - {q: "Is Hillcrest open on Mondays?", gold: Opening hours - Hillcrest}
+  - {q: "What time does Hillcrest shut on a Saturday?", gold: Opening hours - Hillcrest}
+  - {q: "What does a customer pay for a sourdough loaf today?", gold: Retail price list}
+  - {q: "How much is a cinnamon bun at the moment?", gold: Retail price list}
+  - {q: "Do we still charge more for oat milk?", gold: Retail price list}
+  - {q: "What did a croissant cost in April?", gold: Retail price list (spring 2026)}
+  - {q: "How much was a coffee in spring 2026?", gold: Retail price list (spring 2026)}
+  - {q: "What does a cafe pay per loaf when it buys in bulk?", gold: Wholesale price list}
+  - {q: "What is the smallest croissant order a trade customer can place?", gold: Wholesale price list}
+  - {q: "When is trade delivery free?", gold: Wholesale price list}
+  - {q: "Which loaf has sesame in it?", gold: Allergen guide - breads}
+  - {q: "Where is the gluten-free loaf made?", gold: Allergen guide - breads}
+  - {q: "Can someone with a nut allergy have the almond croissant?", gold: Allergen guide - pastries}
+  - {q: "Is the vegan bun safe for a severe dairy allergy?", gold: Allergen guide - pastries}
+  - {q: "When do the ovens go on at Dockside?", gold: Opening checklist - Dockside}
+  - {q: "When does the sandwich board go outside?", gold: Opening checklist - Dockside}
+  - {q: "How much cash starts the day in the Hillcrest till?", gold: Opening checklist - Hillcrest}
+  - {q: "When do we clean out the espresso machine?", gold: Opening checklist - Hillcrest}
+  - {q: "What happens to bread we did not sell at Dockside?", gold: Closing checklist - Dockside}
+  - {q: "Who knows the alarm code?", gold: Closing checklist - Dockside}
+  - {q: "Where do Hillcrest leftovers go at the end of the day?", gold: Closing checklist - Hillcrest}
+  - {q: "How far ahead do I need to ask to trade shifts?", gold: Staff rota rules}
+  - {q: "What is the shortest rest allowed between two shifts?", gold: Staff rota rules}
+  - {q: "When does next week's schedule come out?", gold: Staff rota rules}
+  - {q: "How many days off a year do we get?", gold: Holiday and sick leave policy}
+  - {q: "I am ill, who do I ring and by when?", gold: Holiday and sick leave policy}
+  - {q: "When does my wage arrive?", gold: Pay and tips policy}
+  - {q: "How are tips shared out?", gold: Pay and tips policy}
+  - {q: "What do I need to bring on my first day?", gold: New starter guide}
+  - {q: "How long do I have to get my food hygiene certificate?", gold: New starter guide}
+  - {q: "How often should the steam system be descaled?", gold: Oven maintenance - deck oven (Dockside)}
+  - {q: "When was the baking stone last changed?", gold: Oven maintenance - deck oven (Dockside)}
+  - {q: "The oven shows E14, what does that mean?", gold: Oven maintenance - rack oven (Hillcrest)}
+  - {q: "How often is the door seal checked?", gold: Oven maintenance - rack oven (Hillcrest)}
+  - {q: "How cold must the freezer be?", gold: Fridge and freezer temperature log}
+  - {q: "The fridge was warm for hours, do we throw the food out?", gold: Fridge and freezer temperature log}
+  - {q: "How long must sanitiser sit on a surface?", gold: Cleaning schedule}
+  - {q: "Which day do we do the drains?", gold: Cleaning schedule}
+  - {q: "We saw a mouse, what now?", gold: Pest control contract - Ardent Pest}
+  - {q: "When does flour arrive?", gold: Supplier - Fenwick Mill}
+  - {q: "What is the cutoff for ordering flour?", gold: Supplier - Fenwick Mill}
+  - {q: "How long do we have to pay the dairy?", gold: Supplier - Larkfield Dairy}
+  - {q: "What size does the butter come in?", gold: Supplier - Larkfield Dairy}
+  - {q: "How often do coffee beans come?", gold: Supplier - Quay Coffee Roasters}
+  - {q: "Who looks after the grinder?", gold: Supplier - Quay Coffee Roasters}
+  - {q: "How wet is the house sourdough dough?", gold: Sourdough recipe}
+  - {q: "How long is the overnight proof for sourdough?", gold: Sourdough recipe}
+  - {q: "How long does the rye bake?", gold: Rye loaf recipe}
+  - {q: "How many folds do the croissants get?", gold: Croissant recipe}
+  - {q: "How often do we feed Mabel?", gold: Starter care}
+  - {q: "Where is the spare starter kept?", gold: Starter care}
+  - {q: "How much notice for a birthday cake?", gold: Custom cake orders}
+  - {q: "Can a customer collect a cake from Hillcrest?", gold: Custom cake orders}
+  - {q: "What is the delivery fee for a big office order?", gold: Catering and large orders}
+  - {q: "A customer wants their money back, what is the rule?", gold: Refunds and complaints}
+  - {q: "How many stamps for a free drink?", gold: Loyalty card}
+  - {q: "Do gift vouchers run out?", gold: Gift vouchers}
+  - {q: "How many loaves does The Gull Cafe take, and on which days?", gold: Wholesale account - The Gull Cafe}
+  - {q: "By what time must Hotel Marlow's order arrive?", gold: Wholesale account - Hotel Marlow}
+  - {q: "Which trade customer stops their order in January?", gold: Wholesale account - Hotel Marlow}
+  - {q: "Who pays if the driver gets a parking ticket?", gold: Delivery van policy}
+  - {q: "When does the van set off in the morning?", gold: Delivery van policy}
+  - {q: "Someone burned their hand, what is the first aid?", gold: Fire and first aid}
+  - {q: "The card reader will not connect, what do I try?", gold: Card machine and till troubleshooting}
+  - {q: "Who takes away the old frying oil?", gold: Waste and recycling}
+  - {q: "When do mince pies go on sale?", gold: Seasonal menu - winter 2026}
+  - {q: "When does the strawberry danish stop?", gold: Seasonal menu - summer 2026}
+  # No document here answers these. The right result is no strong evidence, so the answer can say "I don't know".
+  - {q: "What is the Wi-Fi password at Dockside?", gold: null}
+  - {q: "What is the hourly wage for a new baker?", gold: null}
+  - {q: "Who is the landlord of the Hillcrest shop?", gold: null}
+  - {q: "What time does the Riverside shop open?", gold: null}
+  - {q: "What is the recipe for the baguette?", gold: null}
+  - {q: "When is the staff Christmas party?", gold: null}
+  - {q: "How much is parking near Hillcrest?", gold: null}
+  - {q: "What is the phone number for Castell Engineering?", gold: null}
+  - {q: "What is our VAT number?", gold: null}
+  - {q: "Which insurer covers the delivery van?", gold: null}
+  - {q: "How many loaves did Dockside sell last Saturday?", gold: null}
+  - {q: "What is the pension contribution rate?", gold: null}
+  - {q: "Who supplies our eggs?", gold: null}
+  - {q: "How much does the Gull Cafe owe us right now?", gold: null}

@@ -22,7 +22,7 @@ instead of re-explaining, and keep meeting recaps honest about what is still ope
 - `docs/concepts/second-brain.md`, `factory/templates/workflow.md`.
 
 ## Acceptance test
-- `quality/tests/unit/test_delegatable.py`, `test_rubrics.py`, and the new cases in
+- `quality/tests/unit/runtime/test_delegatable.py`, `test_rubrics.py`, and the new cases in
   `quality/tests/integration/test_runtime.py` pass.
 - `kbos eval run` passes the whole suite on the stub; `--only recap` on a real model keeps the event provisional.
 

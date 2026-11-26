@@ -19,8 +19,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / "app" / "src" / "kbos" / "_bundle"
-SHIP = ["factory", "app/plugins", "quality/evals/cases", "quality/evals/contextlab", "quality/benchmarks/trust/cases.yaml",
-        "VERSION", "CHANGELOG.md", ".env.example"]
+SHIP = ["factory", "app/plugins", ".claude/skills", "quality/evals/cases", "quality/evals/contextlab", "quality/benchmarks/trust/cases.yaml",
+        "VERSION", "changelog/CHANGELOG.md", ".env.example"]
 
 
 def tracked(paths: list[str]) -> list[str]:

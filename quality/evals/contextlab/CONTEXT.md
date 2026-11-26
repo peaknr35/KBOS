@@ -23,5 +23,15 @@ strategies. Your own suites go in `data/contextlab/suites/<name>/` with the same
 - The answer key lives only in `tasks.yaml` and is hashed with the suite before a run (`suite_sha256`).
 - A changed suite is a new experiment: never edit a suite to make an old result look better.
 
+## Work here (the contract)
+- **Load:** this file, then the one case or result file you need (find cases by name, never by reading them all). If the task is in a subfolder (`launch-control/`, `refund-court/`, `refund-policy/`), read that folder's guide next and stop reading here.
+- **Skip:** `../cases/`, `../fixtures/`, `../heldout/`; anything this guide doesn't name.
+- **Process:**
+    1. Copy the nearest case as a starting point; one behaviour per case.
+    2. Never edit a case after a run that reported it; add a new one.
+    3. Run `kbos eval run --provider stub --only <id>`, then `--strict` for all.
+- **Outputs:** one case file (or one dated result file); nothing else.
+- **Human check:** The owner reads the case's description: it states what must and must not happen, in their words.
+
 ## Verify
-`kbos contextlab run <suite> --provider stub` · `.venv/Scripts/python -m pytest -q quality/tests/unit/test_contextlab.py`
+`kbos contextlab run <suite> --provider stub` · `.venv/Scripts/python -m pytest -q quality/tests/unit/knowledge/test_contextlab.py`

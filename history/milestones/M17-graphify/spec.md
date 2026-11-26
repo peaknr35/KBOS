@@ -19,7 +19,7 @@ many languages, docs, SQL, shell, PDFs, images and media, with every edge labell
 - outputs in `data/graphs/<name>/` and `<folder>/graphify-out/`; contract `factory/contracts/graph.schema.json`
 
 ## Acceptance test
-- `quality/tests/unit/test_graphify.py` passes: typed edges with provenance on a mixed-language fixture, secrets and
+- `quality/tests/unit/knowledge/test_graphify.py` passes: typed edges with provenance on a mixed-language fixture, secrets and
   ignored folders never read, re-runs parse only changed files, explain/path/ask, `--infer` validation + cap + cache, MCP tools.
 - `kbos graphify .` on KBOS itself builds in seconds; `kbos graph path routes_chat answer_stream` returns the real chain.
 

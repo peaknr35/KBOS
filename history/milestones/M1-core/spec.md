@@ -17,7 +17,7 @@ Package skeleton, settings loader, SQLite migrations, provider adapters, both au
 - deploy/Dockerfile, compose.yaml
 
 ## Acceptance test
-pytest tests/unit/test_providers.py tests/unit/test_auth.py pass; docker compose up -> /healthz 200.
+pytest tests/unit/system/test_providers.py tests/unit/system/test_auth.py pass; docker compose up -> /healthz 200.
 
 ## Human check
 Owner runs the acceptance test (or reads its output) and sets `status: done`.

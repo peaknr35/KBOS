@@ -28,7 +28,7 @@ Add time to the existing `memories` table (migration 0032) instead of adopting a
 
 ## Consequences
 - The fixes run without a model or a judge (the customer default with local privacy), so they are testable:
-  `quality/tests/unit/test_memory_temporal.py` and 13 `memory_script` eval cases.
+  `quality/tests/unit/memory/test_memory_temporal.py` and 13 `memory_script` eval cases.
 - The slot rules are English and pattern-based: a fact phrased outside them falls back to a near-match net
   (`MAYBE_RIVAL`: possible contradiction, never silently kept) or Jev when on. Growing the slot table is the expected
   maintenance, measured on held-out wordings (`quality/evals/heldout/`): never tune on the batch that reports.

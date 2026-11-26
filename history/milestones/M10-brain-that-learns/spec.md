@@ -18,7 +18,7 @@ synthesis) and rebuilds claims while you're idle; recall uses synapses (associat
 - server lifespan runs `sleep_loop` (idle ≥ 10 min, ≤ hourly, only when memories changed, never during another job)
 
 ## Acceptance test
-`pytest tests/unit/test_neuro.py`
+`pytest tests/unit/memory/test_neuro.py`
 
 ## Human check
 UI (modulator meters, insights, Sleep now) lands in M13.

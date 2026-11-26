@@ -34,6 +34,16 @@ KBOS; a project folder is a brain inside it; a subfolder is a brain inside that,
 - Old events have no scope and belong to the root only; nothing is back-filled by guesswork.
 - Background thinking never runs on a cloud model, never past `daily_cap` or the daily budget, and is off by default.
 
+## Work here (the contract)
+- **Load:** this file, then only the file(s) the change needs (the table above says which).
+- **Skip:** `../api/`, `../board/`, `../capsules/`, `../cli/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Reproduce the behaviour in a test first, and see it fail.
+    2. Change the one file; keep this folder's rules (above) true.
+    3. Run Verify; update this guide if a file's job changed.
+- **Outputs:** the changed code plus its test.
+- **Human check:** The owner runs the verify command and tries the one behaviour that changed; it must do what the change said, and nothing else may differ.
+
 ## Verify
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_brain_tree.py quality/tests/unit/test_brain_senses.py` ·
+`.venv/Scripts/python -m pytest -q quality/tests/unit/system/test_brain_tree.py quality/tests/unit/system/test_brain_senses.py` ·
 `kbos eval run --provider stub` (`brains-*`)

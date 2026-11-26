@@ -22,3 +22,13 @@ Fill every `<…>` placeholder. Delete sections that truly don't apply rather th
 
 Rule: every folder an agent might land in has a `CONTEXT.md`. Leaf folders that their parent's `CONTEXT.md`
 maps file by file (milestone specs, test folders, stage folders, `app/web/src/*`) don't need their own.
+
+## Work here (the contract)
+- **Load:** this file, then the one template you will copy. If the task is in a subfolder (`blueprint/`, `next-yes/`, `spec/`, `troubleshooting/`, `vault/`…), read that folder's guide next and stop reading here.
+- **Skip:** `../config/`, `../contracts/`, `../kits/`, `../playbooks/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Copy the template to where the new thing lives; never fill a template in place.
+    2. Changing a template changes every future copy: check one existing copy still makes sense.
+    3. Run `python ops/scripts/check_icm.py`.
+- **Outputs:** a copy somewhere else (or one improved template).
+- **Human check:** The owner opens one fresh copy: every placeholder is obvious, and nothing personal is in the template.

@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CheckCircle2, Download, Loader2, Play, Repeat, XCircle } from "lucide-react";
 import { api } from "../lib/api";
+import { useLoad } from "../lib/useLoad";
 import { ago, download, tokens, usd } from "../lib/format";
 import { Markdown } from "../components/Markdown";
-import { Empty, StatusBadge, toast } from "../components/ui";
+import { Empty, LoadError, StatusBadge, toast } from "../components/ui";
 
 type Issue = { what: string; where: string; fix: string };
 type Round = { round: number; score: number; pass: boolean; summary: string; issues: Issue[]; chars: number };
@@ -16,30 +17,32 @@ const STOP: Record<string, string> = { passed: "Passed", rounds: "Out of rounds 
 export function Loop() {
   const [params, setParams] = useSearchParams();
   const sel = params.get("run");
-  const [list, setList] = useState<any[]>([]);
-  const [models, setModels] = useState<Model[]>([]);
   const [form, setForm] = useState({ task: "", done: "", builder: "", judge: "", pass_score: 85, max_rounds: 4 });
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState<any>(null);
   const [open, setOpen] = useState<number | null>(null);
   const d = loaded?.run?.id === sel ? loaded : null;
 
-  const loadList = () => api<any[]>("/api/loops").then(setList).catch(() => {});
-  useEffect(() => {
-    loadList();
-    api<any>("/api/loop/models").then((m) => {
-      setModels(m.models);
-      setForm((f) => ({ ...f, builder: m.builder, judge: m.judge, pass_score: m.pass_score, max_rounds: m.max_rounds }));
-    }).catch((e) => toast(e.message, "bad"));
-  }, []);
+  const hist = useLoad(() => api<any[]>("/api/loops"));
+  const list = hist.data || [];
+  const loadList = hist.reload;
+  const mods = useLoad(() => api<any>("/api/loop/models").then((m) => {
+    setForm((f) => ({ ...f, builder: m.builder, judge: m.judge, pass_score: m.pass_score, max_rounds: m.max_rounds }));
+    return m.models as Model[];
+  }));
+  const models = mods.data || [];
+  const [detailErr, setDetailErr] = useState<string | null>(null);   // the open loop didn't load, or its refresh failed
+  const [again, setAgain] = useState(0);                             // Retry: run the detail effect once more
+  useEffect(() => { setDetailErr(null); }, [sel]);
   useEffect(() => {
     if (!sel) return;
     let stop = false;
-    const load = () => api<any>(`/api/loops/${sel}`).then((x) => { if (!stop) setLoaded(x); }).catch(() => {});
+    const load = () => api<any>(`/api/loops/${sel}`).then((x) => { if (!stop) { setLoaded(x); setDetailErr(null); } })
+      .catch((e) => { if (!stop) setDetailErr(e.message || "The request failed"); });
     load();
     const t = setInterval(() => { if (!["done", "failed", "canceled"].includes(d?.run?.status)) load(); }, 2500);
     return () => { stop = true; clearInterval(t); };
-  }, [sel, d?.run?.status]); // eslint-disable-line
+  }, [sel, d?.run?.status, again]); // eslint-disable-line
   useEffect(() => { if (d?.run?.status) loadList(); }, [d?.run?.status]); // eslint-disable-line
 
   const start = async () => {
@@ -73,6 +76,7 @@ export function Loop() {
             <label htmlFor="loop-done" style={{ fontWeight: 600, fontSize: 13.5 }}>What "done" means</label>
             <textarea id="loop-done" className="input" rows={4} value={form.done} onChange={(e) => setForm({ ...form, done: e.target.value })}
               placeholder="Five lines max, one clear call to action, no buzzwords, reads like a person wrote it, names a real problem agency owners have." />
+            {mods.error && <LoadError what="the models to pick from" error={mods.error} retry={mods.retry} busy={mods.loading} />}
             <div className="grid" style={{ gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <label className="field small">Builder
                 <select className="select" value={form.builder} onChange={(e) => setForm({ ...form, builder: e.target.value })}>
@@ -92,6 +96,7 @@ export function Loop() {
               {busy ? <Loader2 size={15} className="spin" /> : <Play size={15} />} Start the loop
             </button>
           </div>
+          {hist.error && <LoadError what="past loops" error={hist.error} retry={hist.retry} busy={hist.loading} />}
           {list.map((r) => (
             <button key={r.id} className={`research-item ${sel === r.id ? "active" : ""}`} onClick={() => setParams({ run: r.id })}>
               <span className="row" style={{ gap: 6 }}><StatusBadge status={r.status} /><span className="spacer" /><span className="small muted">{ago(r.created_at)}</span></span>
@@ -100,10 +105,13 @@ export function Loop() {
           ))}
         </div>
 
-        {!d && sel ? <div className="muted"><Loader2 size={14} className="spin" /> Loading the loop…</div> : !d ? (
+        {!d && sel && detailErr ? (
+          <div><LoadError what="this loop" error={detailErr} retry={() => { setDetailErr(null); setAgain((n) => n + 1); }} /></div>
+        ) : !d && sel ? <div className="muted"><Loader2 size={14} className="spin" /> Loading the loop…</div> : !d ? (
           <Empty icon={<Repeat size={34} />} title="No loop open">Write the task and the bar on the left. From a terminal: <code>kbos loop "…" --done "…"</code>.</Empty>
         ) : (
           <div className="col" style={{ minWidth: 0 }}>
+            {detailErr && <LoadError what="the latest state of this loop (this is the last one that loaded)" error={detailErr} retry={() => { setDetailErr(null); setAgain((n) => n + 1); }} />}
             <div className="card">
               <div className="row">
                 <h3 style={{ margin: 0 }} className="ellipsis">{d.params.task}</h3>

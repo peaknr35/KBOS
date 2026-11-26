@@ -1,0 +1,10 @@
+{
+  "author": "Your Name",
+  "license": "MIT",
+  "mode": "guarded",
+  "projects_root": "~/projects",
+  "deploy_target": "vercel",
+  "online": false,
+  "commercial": false,
+  "skip_reviews": false
+}

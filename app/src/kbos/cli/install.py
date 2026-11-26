@@ -2,6 +2,9 @@
 
 Steps: settings + .env → API keys (hidden input) → default model → folders to keep in sync → database →
 the exact next commands (import, nightly sync, connect Claude/Cursor). `-y` does only the non-interactive parts.
+
+"New" means setup was never completed (no `completed_at` in data/setup/answers.yaml), not "settings.toml is missing":
+`kbos up` creates settings.toml, and that must not make a later `kbos install` skip the interview.
 """
 
 from __future__ import annotations
@@ -47,11 +50,41 @@ def _set_env(env_path: Path, key: str, value: str) -> None:
     env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def kbos_command() -> str:
+    """The full path of the `kbos` command in this Python environment (the launchers don't put it on PATH)."""
+    return str(Path(sys.prefix) / ("Scripts/kbos.exe" if os.name == "nt" else "bin/kbos"))
+
+
+def setup_completed(settings) -> bool:
+    """True once the setup interview was finished (its record carries `completed_at`)."""
+    from .. import onboard as O
+    rec_path = settings.setup_dir / "answers.yaml"
+    return bool(rec_path.exists() and O.load_record(rec_path).get("completed_at"))
+
+
+def _in_use(settings) -> bool:
+    """An install somebody already runs: it has a database, or an API key for one of its providers."""
+    return settings.db_path.exists() or any(p.api_key_env and secret(p.api_key_env) for p in settings.providers.values())
+
+
+def needs_first_setup() -> bool:
+    """A brand-new copy: no settings yet, or setup never finished and no database yet. An install that already has a
+    database is never pushed into setup by the launcher (`kbos install` is still there for it)."""
+    path = settings_file()
+    if not path.exists():
+        return True
+    try:
+        settings = load_settings(path)
+        return not settings.db_path.exists() and not setup_completed(settings)
+    except Exception:  # noqa: BLE001 - broken settings are doctor's job to explain, not a reason to run setup
+        return False
+
+
 def run_install(interactive: bool = True, answers_file: str = "", interview: bool = False, step: str = "") -> None:
     print("KBOS install\n")
     settings_path = settings_file()
-    fresh = not settings_path.exists()
-    if fresh:
+    created = not settings_path.exists()
+    if created:
         shutil.copy(SETTINGS_EXAMPLE, settings_path)
         print(f"  created {settings_path.name}  <- models, mode, privacy live here")
     env_path = ENV_FILE
@@ -66,9 +99,16 @@ def run_install(interactive: bool = True, answers_file: str = "", interview: boo
 
     folders: list[str] = []
     from .. import onboard as O
-    rec_path = load_settings(settings_path).setup_dir / "answers.yaml"
-    unfinished = rec_path.exists() and not O.load_record(rec_path).get("completed_at")
-    if answers_file or interview or step or (interactive and (fresh or unfinished)):
+    before = load_settings(settings_path)
+    rec_path = before.setup_dir / "answers.yaml"
+    fresh = created or not setup_completed(before)      # setup never finished, whoever created settings.toml
+    if fresh and not created and interactive and not (answers_file or interview or step) and _in_use(before):
+        # KBOS was already in use before the setup questions existed: offer them, never push them (their defaults
+        # would propose local-only models over the settings this person already has).
+        print("\nThis KBOS is already set up (it has a database or an API key) but never answered the setup questions.")
+        fresh = _ask("  Answer them now? They can change your model and privacy settings. (y/N)", "n").lower().startswith("y")
+    interviewed = bool(answers_file or interview or step or (interactive and fresh))
+    if interviewed:
         folders = _setup_interview(settings_path, env_path, rec_path, interactive, answers_file, interview, step)
     elif interactive:
         print("\n1/3  API keys. Paste keys for the providers you use (Enter to skip). Input is hidden.")
@@ -91,6 +131,10 @@ def run_install(interactive: bool = True, answers_file: str = "", interview: boo
         folders = [f.strip().strip('"') for f in raw.split(";") if f.strip()]
         _add_sync_folders(settings_path, folders)
 
+    if not interactive:
+        chose_cloud = interviewed and str(O.load_record(rec_path)["answers"].get("cloud", "")).strip().lower() in O.CLOUD
+        if not chose_cloud:                              # answers that name a cloud model keep it; the key comes later
+            _default_without_key(settings_path)
     _privacy_step(settings_path, interactive and fresh)
     settings = load_settings(settings_path)
     for sub in ("sources", "runs", "artifacts", "secrets"):
@@ -139,7 +183,10 @@ def _setup_interview(settings_path: Path, env_path: Path, rec_path: Path, intera
             O.save_record(rec_path, record)
             sys.exit(f"\nStopped. Your answers so far are in {rec_path}; `kbos install` continues from here.")
     answers = record["answers"]
-    changes = O.plan_changes(answers, load_settings(settings_path))
+    changes = O.plan_changes(answers, load_settings(settings_path), f)
+    if f["ollama"] and not O.has_local_embedder(f) and not (load_settings(settings_path).models.embedding or "").strip():
+        print(f"\n  Tip: memory search only matches keywords right now. For search by meaning (free, local), run\n"
+              f"    ollama pull {O.LOCAL_EMBEDDING.split('/', 1)[1]}\n  then `kbos install` again.")
     print("\nThis will change your settings:" if changes else "\nYour settings already match your answers.")
     for c in changes:
         print(f"  {c.line()}")
@@ -256,6 +303,43 @@ def _pick_default(settings_path: Path) -> None:
         print(f"  default model provider: {choice}")
 
 
+def _default_without_key(settings_path: Path) -> str:
+    """No questions asked and no API key anywhere: a cloud default can't answer, so use Ollama when it runs here with
+    a chat model, else the offline stub, and say which. Returns the provider chosen ("" = nothing changed).
+    Anyone with a key, or whose default already needs none, is left exactly as they are."""
+    from .. import onboard as O
+    settings = load_settings(settings_path)
+    current = settings.providers.get(settings.models.default)
+    if current is None or not current.api_key_env or secret(current.api_key_env):
+        return ""
+    if any(p.api_key_env and secret(p.api_key_env) for p in settings.providers.values()):
+        return ""
+    choice, model = "stub", ""
+    ollama = settings.providers.get("ollama")
+    if ollama is not None:
+        f = O.facts(ollama.base_url)
+        chat = [m for m in f["pulled"] if m and "embed" not in m]
+        if f["ollama"] and chat:
+            wanted = [w for w in (ollama.model, f["suggested_model"]) if w]
+            model = next((w for w in wanted if any(m == w or m.startswith(w + ":") for m in chat)), chat[0])
+            choice = "ollama"
+        elif f["ollama"]:
+            print("  Ollama is running but has no chat model yet (`ollama pull llama3.2`, then `kbos install -y` again).")
+    if choice not in settings.providers:
+        return ""
+    text = O.set_key(settings_path.read_text(encoding="utf-8"), "models", "default", choice)
+    if model and model != ollama.model:
+        text = O.set_key(text, "providers.ollama", "model", model)
+    settings_path.write_text(text, encoding="utf-8")
+    if choice == "ollama":
+        print(f"  no API key found: default model set to local Ollama ({model}). Nothing leaves this computer.")
+    else:
+        print("  no API key found and no local Ollama model: default model set to the offline `stub`. It is a test\n"
+              "  model: it proves everything is wired up, it does not write real answers. For real answers add a key\n"
+              "  to .env or start Ollama, then set [models] default in settings.toml (or run `kbos install`).")
+    return choice
+
+
 def _add_sync_folders(settings_path: Path, folders: list[str]) -> None:
     existing = {s.path for s in load_settings(settings_path).knowledge.sync}
     blocks = []
@@ -279,9 +363,10 @@ def _privacy_step(settings_path: Path, ask: bool) -> None:
     if not ask:
         print("  Change it any time: [privacy] level in settings.toml.")
         return
-    choice = _ask("  Privacy level: local / hybrid / cloud", "hybrid").strip().lower()
+    current = load_settings(settings_path).privacy.level     # Enter keeps what is set (the interview may have said local)
+    choice = _ask("  Privacy level: local / hybrid / cloud", current).strip().lower()
     if choice not in LEVELS:
-        print(f"  {choice!r} isn't a level; keeping hybrid")
+        print(f"  {choice!r} isn't a level; keeping {current}")
         return
     text = settings_path.read_text(encoding="utf-8")
     new = re.sub(r'(?m)^level = "[^"]*"', f'level = "{choice}"', text, count=1)
@@ -291,8 +376,10 @@ def _privacy_step(settings_path: Path, ask: bool) -> None:
 
 
 def _next_steps(has_sync: bool) -> None:
-    exe = Path(sys.prefix) / ("Scripts/kbos.exe" if os.name == "nt" else "bin/kbos")
+    exe = kbos_command()
     print("\n3/3  Next steps")
+    if not shutil.which("kbos"):
+        print(f'  `kbos` is not on your PATH: type the full path instead, "{exe}" <command>')
     print("  Connect your AI tools first: they all share one memory you can check (docs/connect/):")
     print(f'    Claude Code:   claude mcp add kbos --scope user -- "{exe}" mcp')
     print(f'    Cursor, Windsurf, Claude Desktop, Codex: MCP server command "{exe}", argument "mcp"')

@@ -92,6 +92,8 @@ def insight_status(insight_id: int, body: StatusIn, request: Request, _: Caller 
 
 @router.post("/memory-trust/{memory_id}")
 def set_trust(memory_id: str, body: TrustIn, request: Request, _: Caller = Depends(caller)):
+    if _svc(request).memory.get(memory_id) is None:
+        raise HTTPException(404, f"memory not found: {memory_id}")
     try:
         _svc(request).memory.set_trust(memory_id, body.trust)
     except ValueError:

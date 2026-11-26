@@ -1,0 +1,19 @@
+# KBOS
+
+> One trusted memory for every AI tool, self-hosted: grounded answers over your notes, PDFs, Notion and code, memory
+> with sources and trust levels, a research crew, an LLM wiki and evals. Python + React, MIT.
+
+## Start
+- [Start here](docs/START-HERE.md): what KBOS is and the 5-minute path
+- [Install for agents](INSTALL_FOR_AGENTS.md): step-by-step install with checks and a recovery table
+- [Update with AI](UPDATE-WITH-AI.md): updating an existing install safely
+
+## Use
+- [Connect an AI tool](docs/connect/CONTEXT.md): Claude Code, Claude Desktop, Cursor, OpenAI-style apps
+- [MCP tools](docs/connect/mcp-reference.md): every tool KBOS exposes
+- [Concepts](docs/concepts/CONTEXT.md): knowledge, memory, brain, wiki, research
+- [Operations](docs/operations/CONTEXT.md): sync, backups, troubleshooting
+
+## Change the code
+- [CLAUDE.md](CLAUDE.md): where things live and how to route a task
+- [Architecture](docs/architecture.md) and [decisions](docs/decisions/CONTEXT.md)

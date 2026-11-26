@@ -5,7 +5,8 @@ Three rules before an agent touches your computer, your money or your business:
   2. it proposes, you approve, it acts (approvals work as always: anything off the allow-list still asks);
   3. access ends: at the time limit, when the run it was given for finishes, or when you end it.
 
-    grant(conn, scope, level, job, minutes, run_id)   scope "computer" (level commands | full) or "connector:<name>"
+    grant(conn, scope, level, job, minutes, run_id)   scope "computer" (level commands | full), "connector:<name>",
+                                                      or "capsule:<id>" (read: a share link to one saved context, M68)
     effective(conn, settings, run_id)                 the computer level in force: your standing [computer] access,
                                                       raised by an open grant (a run-bound one only for its own run)
     connector_open(conn, name, run_id)                a connector marked needs_grant may be used now
@@ -40,8 +41,10 @@ def grant(conn, scope: str, level: str, job: str, minutes: int = 60, run_id: str
         raise GrantError("a computer grant raises access to commands or full")
     if scope.startswith("connector:"):
         level = "use"
+    elif scope.startswith("capsule:"):           # M68: a read-only share link to one saved context
+        level = "read"
     elif scope != "computer":
-        raise GrantError("scope is computer or connector:<name>")
+        raise GrantError("scope is computer, connector:<name> or capsule:<id>")
     if not 1 <= minutes <= MAX_MINUTES:
         raise GrantError(f"the time limit is 1 minute to {MAX_MINUTES // 1440} days")
     gid, t = new_id("grant"), _now()

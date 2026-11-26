@@ -34,8 +34,11 @@ def _answer(conn, answer_id: str) -> dict:
     return {"id": r["id"], "answer": r["content"], "trace": trace}
 
 
-def give(svc, answer_id: str, verdict: str, correction: str | None = None) -> dict:
-    """Returns {episode, learned, attribution, fix, lessons_proposed, memory}."""
+def give(svc, answer_id: str, verdict: str, correction: str | None = None,
+         source: tuple[str, str] | None = None) -> dict:
+    """Returns {episode, learned, attribution, fix, lessons_proposed, memory}.
+    source: who the correction is from. Default = you (the CLI, voice, the dashboard): high trust, replaces the old
+    fact. An AI tool over MCP or a REST script passes its own source, so its correction waits for your yes."""
     if verdict not in VERDICTS:
         raise FeedbackError("feedback is good or bad")
     correction = (correction or "").strip() or None
@@ -79,7 +82,7 @@ def give(svc, answer_id: str, verdict: str, correction: str | None = None) -> di
                              fix=correction, ref=f"answer:{answer_id}", model=trace.get("model") or "")
     saved = []
     if correction:                 # you stating what's true: an explicit fact from you (high trust, supersedes its subject)
-        saved = [svc.memory.remember(correction, kind="fact", source=("correction", answer_id)).as_dict()]
+        saved = [svc.memory.remember(correction, kind="fact", source=source or ("correction", answer_id)).as_dict()]
     from ..metamemory.attribution import FIX
     return {"episode": episodes.get(conn, ep["id"]), "learned": learned, "attribution": layer,
             "fix": FIX.get(layer, ""), "lessons_proposed": [p["id"] for p in proposed], "lessons_up_for_retirement": retire,

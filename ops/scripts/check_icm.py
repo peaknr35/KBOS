@@ -11,6 +11,9 @@ Rules (each failure names the file and the fix):
   6. Local only, when the wiki vault `KB OS/` exists: it has its router (AGENTS.md + CLAUDE.md), a CONTEXT.md in every
      type folder that holds pages, and an index.md / log.md small enough to read (fix: `kbos wiki layout`).
 
+  7. Every folder guide (CONTEXT.md below the root) carries a work contract: Load, Skip, Process, Outputs, Human check
+     (or a stage contract with Inputs / Process / Outputs headings).
+
 Usage: python ops/scripts/check_icm.py [ROOT]     exit 0 = clean, 1 = problems (printed)
 """
 
@@ -146,8 +149,38 @@ def check_vault(vault: Path) -> list[str]:
     return out
 
 
+CONTRACT_PARTS = ("**Load:**", "**Skip:**", "**Process:**", "**Outputs:**", "**Human check:**")
+
+
+def has_contract(text: str) -> bool:
+    """A folder guide says how to work there: the "Work here" block (Load, Skip, Process, Outputs, Human check), or a
+    stage contract with Inputs / Process / Outputs headings."""
+    if all(k in text for k in CONTRACT_PARTS):
+        return True
+    heads = {h.strip().lower() for h in re.findall(r"(?m)^##+ (.+)$", text)}
+    return {"inputs", "process", "outputs"} <= heads
+
+
+def contract_report(root: Path) -> tuple[list[str], list[str], int]:
+    """(folders whose CONTEXT.md has a work contract, folders whose guide lacks one, folders explained by their parent).
+    Every folder is one or the other: its own guide with a contract, or a one-file folder its parent's guide names
+    (rule 1 checks that). The root CONTEXT.md is a router, not a work folder."""
+    files = tracked_files(root)
+    folders = {str(PurePosixPath(f).parent) for f in files} - {"."}
+    for f in list(folders):                      # every ancestor is a folder too
+        parts = PurePosixPath(f).parts
+        folders |= {"/".join(parts[:i]) for i in range(1, len(parts))}
+    done, todo = [], []
+    for d in sorted(folders):
+        ctx = root / d / "CONTEXT.md"
+        if ctx.is_file():
+            (done if has_contract(ctx.read_text(encoding="utf-8", errors="ignore")) else todo).append(d)
+    return done, todo, len(folders) - len(done) - len(todo)
+
+
 def main() -> int:
-    root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2]
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    root = Path(args[0]) if args else Path(__file__).resolve().parents[2]
     problems = check(root)
     for p in problems:
         print("✗", p)
@@ -158,6 +191,12 @@ def main() -> int:
             print(f"! app/src/kbos/{part}/ has no recorded reason (an ADR, a milestone spec, or a `Why:` line in its CONTEXT.md)")
     except Exception:  # noqa: BLE001 - the check runs without KBOS installed too
         pass
+    done, todo, by_parent = contract_report(root)
+    for d in todo:                         # rule 7: a folder guide without a work contract is a problem
+        problems.append(f"{d}/CONTEXT.md: no work contract (Load, Skip, Process, Outputs, Human check; copy factory/templates/folder-CONTEXT.md)")
+        print("✗", problems[-1])
+    print(f"folders explained: {len(done) + by_parent} of {len(done) + len(todo) + by_parent} "
+          f"({len(done)} by their own guide with a work contract, {by_parent} one-file folders by their parent's guide)")
     print("ICM check:", "clean" if not problems else f"{len(problems)} problem(s)")
     return 1 if problems else 0
 

@@ -1,6 +1,6 @@
 # Updating KBOS
 
-KBOS has a version (`VERSION`, e.g. `2026.10.29`) and a list of what changed (`CHANGELOG.md`, newest first). An
+KBOS has a version (`VERSION`, e.g. `2026.10.29`) and a list of what changed (`changelog/CHANGELOG.md`, newest first). An
 update replaces the app's code only. Your library, keys and settings are never read or written.
 
 ## The short version
@@ -25,7 +25,7 @@ If you edited KBOS's own code, put the change in a setting instead where you can
 (`my-edits.patch`), but the new version replaces the file.
 
 ## What it does, in order
-1. **Compares** `VERSION` here with the source, and shows the new `CHANGELOG.md` entries.
+1. **Compares** `VERSION` here with the source, and shows the new `changelog/CHANGELOG.md` entries.
 2. **Backs up** into `data/updates/<date-time>/`:
    - every file it's about to replace;
    - a patch of your uncommitted edits;
@@ -59,5 +59,6 @@ whether a newer version exists.
 Point Claude Code, Codex, Cursor or similar at [UPDATE-WITH-AI.md](../../UPDATE-WITH-AI.md): the same steps and rules.
 
 ## Releasing a version (maintainers)
-Bump `VERSION` and `pyproject.toml` to today's date, add a `## <version> — <title>` entry at the top of
-`CHANGELOG.md` written for users, and commit. `ops/scripts/publish.py` carries all three to the public copy.
+Bump `VERSION` and `pyproject.toml` to today's date, write `changelog/<version>.md` (`## <version> — <title>`, for
+users) from the unreleased entries it includes, remove those from `changelog/unreleased/`, run
+`python ops/scripts/build_changelog.py`, and commit. (`changelog/CONTEXT.md` has the steps.) `ops/scripts/publish.py` carries all three to the public copy.

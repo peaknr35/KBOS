@@ -38,5 +38,16 @@ card follows its run (done → Done with a result comment, waiting on you → Wa
   `api/routes_board.py` (`auth.board_person`). Members change cards assigned to them or added by them; viewers read.
 - KBOS never messages people: `share_text` is for you to send.
 
+## Work here (the contract)
+- **Load:** this file, then `__init__.py` around the one method.
+- **Skip:** `runtime/` internals unless a card dispatches a run.
+- **Process:**
+    1. Reproduce in `test_board.py`.
+    2. Change the method; blocked cards can't move until their dependencies are Done.
+    3. Run Verify.
+- **Outputs:** code plus a test.
+- **Human check:** The owner checks that a teammate's board token sees only their cards, and that an agent's draft waits for approval.
+- **System role:** Holds the cards stock and the dependencies between cards. Balancing loop: a blocked card moves when its dependencies close. Gap (M70): it doesn't notice a blocker that was done somewhere else.
+
 ## Verify
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_board.py quality/tests/integration/test_board_flow.py`
+`.venv/Scripts/python -m pytest -q quality/tests/unit/runtime/test_board.py quality/tests/integration/test_board_flow.py`

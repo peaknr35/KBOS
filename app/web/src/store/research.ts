@@ -133,7 +133,7 @@ export const useResearch = create<ResearchState>()(
                     },
                   };
                 });
-                if (["status", "question", "artifact", "done", "stage"].includes(e.type)) get().refreshRun(runId).catch(() => {});
+                if (["status", "question", "artifact", "done", "stage"].includes(e.type)) get().refreshRun(runId).catch(() => {});   // quiet on purpose: a refresh inside the reconnecting stream; the next event or reconnect retries
               }
             } catch (err: any) {
               if (ctrl.signal.aborted) return;
@@ -142,7 +142,7 @@ export const useResearch = create<ResearchState>()(
             delay = Math.min(delay * 2, 15000);
           }
         };
-        get().refreshRun(runId).catch(() => {});
+        get().refreshRun(runId).catch(() => {});   // quiet on purpose: a refresh inside the reconnecting stream; the next event or reconnect retries
         loop();
       },
     }),

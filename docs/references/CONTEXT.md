@@ -16,3 +16,13 @@ the code and `docs/*.md` are. Read a file here only when you are questioning a d
 - Links, not copies: third-party docs and code are never committed. Local copies live in the gitignored
   `references-private/` (yours only, never published).
 - Skip this folder for normal feature work.
+
+## Work here (the contract)
+- **Load:** this file, then the one page the task names.
+- **Skip:** `../architecture/`, `../assets/`, `../business/`, `../concepts/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Write for the user: what changes for them, in plain words, with the exact command.
+    2. One home per fact: link to the page that owns it, don't copy it.
+    3. Run `.venv/Scripts/python -m pytest -q quality/tests/unit/repo/test_docs_commands.py` (every `kbos` command named must exist) and `python ops/scripts/check_icm.py` (links resolve).
+- **Outputs:** one page, and its row in this guide.
+- **Human check:** The owner follows the page once, as written, and gets the result it promises.

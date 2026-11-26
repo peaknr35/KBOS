@@ -26,13 +26,24 @@ MARK = {OK: "✓", WARN: "!", FAIL: "✗"}
 
 
 class Report:
-    def __init__(self) -> None:
+    def __init__(self, quiet: bool = False) -> None:
         self.rows: list[tuple[str, str, str, str]] = []
+        self.quiet = quiet                      # --json: collect rows, print one document at the end
 
     def add(self, level: str, name: str, detail: str, fix: str = "") -> None:
         self.rows.append((level, name, detail, fix))
+        if self.quiet:
+            return
         line = f"  {MARK[level]} {name}: {detail}"
         print(line + (f"\n      fix: {fix}" if fix and level != OK else ""))
+
+    def as_json(self) -> dict:
+        """For an agent installing KBOS for someone: every check with its level and the exact fix."""
+        from .. import __version__
+        checks = [{"name": n, "level": lv, "detail": d, "fix": f if lv != OK else ""} for lv, n, d, f in self.rows]
+        return {"version": __version__, "ok": not self.failed, "checks": checks,
+                "counts": {lv: sum(1 for c in checks if c["level"] == lv) for lv in (OK, WARN, FAIL)},
+                "exit_code": 1 if self.failed else 0}
 
     @property
     def failed(self) -> bool:
@@ -84,7 +95,8 @@ def _providers(r: Report, s) -> None:
     if prov is None:
         r.add(FAIL, "default model", f"'{d}' is not a configured provider", "set [models] default in settings.toml")
     elif prov.api_key_env and not secret(prov.api_key_env) and d not in local:
-        r.add(FAIL, "default model", f"{d} needs {prov.api_key_env} in .env", f"add {prov.api_key_env}=… to .env")
+        r.add(FAIL, "default model", f"{d} needs {prov.api_key_env} in .env", f"add {prov.api_key_env}=… to .env, or with no key run `kbos install -y`: it switches to local Ollama "
+              "if it runs here, else the offline stub")
     else:
         r.add(OK, "default model", f"{d}" + (f" ({prov.model})" if prov.model else ""))
 
@@ -192,7 +204,8 @@ def _schema(r: Report, s) -> None:
         r.add(FAIL, "migration", f"{name} failed {attempts} time(s): {str(err)[:120]}",
               "read the error, fix its cause (disk full, file locked, a hand-edited table), then kbos up --restart")
     r.add(OK if check == "ok" else FAIL, "integrity", "SQLite quick check passed" if check == "ok" else f"SQLite reports: {check[:120]}",
-          "stop KBOS, restore the newest copy from data/backups (kbos store restore), then kbos up")
+          "stop KBOS, copy the newest data/backups/pre-migrate-*.sqlite or data/updates/<stamp>/kbos.sqlite over "
+              "data/kbos.sqlite (keep the damaged file aside), then kbos up")
 
 
 def _set_aside(r: Report, s) -> None:
@@ -264,6 +277,86 @@ def _embeddings(r: Report, s) -> None:
           "too big for brute-force search: embed part of the library (kbos embed --limit) or add an ANN index")
 
 
+def _client_configs() -> list[tuple[str, Path]]:
+    """Where AI tools keep their MCP registrations: Claude Code (~/.claude.json) and Claude Desktop."""
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home())
+    found = [("Claude Code", home / ".claude.json")]
+    if os.name == "nt":
+        found.append(("Claude Desktop", Path(os.environ.get("APPDATA", "")) / "Claude" / "claude_desktop_config.json"))
+    elif sys.platform == "darwin":
+        found.append(("Claude Desktop", Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"))
+    else:
+        found.append(("Claude Desktop", Path.home() / ".config/Claude/claude_desktop_config.json"))
+    return found
+
+
+def _kbos_entries(data: dict) -> list[dict]:
+    """Every MCP server entry (top level and per project) whose command or arguments run KBOS."""
+    blocks = [data.get("mcpServers") or {}] + [p.get("mcpServers") or {} for p in (data.get("projects") or {}).values()
+                                               if isinstance(p, dict)]
+    out = []
+    for block in blocks:
+        for name, e in block.items():
+            if isinstance(e, dict) and "kbos" in f"{name} {e.get('command', '')} {' '.join(map(str, e.get('args') or []))}".lower():
+                out.append({"name": name, **e})
+    return out
+
+
+def _venv_kbos() -> Path:
+    return ROOT / ".venv" / ("Scripts/kbos.exe" if os.name == "nt" else "bin/kbos")
+
+
+def _registrations(r: Report, s) -> None:
+    """The KBOS the AI tools actually start: their registered command must still exist (moving the folder or
+    rebuilding .venv breaks it silently). The MCP check above tests the kbos on PATH, which may be a different one."""
+    for tool, path in _client_configs():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        entries = _kbos_entries(data)
+        if not entries:
+            continue
+        broken = []
+        for e in entries:
+            cmd = str(e.get("command") or "")
+            exists = bool(cmd) and (Path(cmd).is_file() or shutil.which(cmd) is not None)
+            if not exists and e.get("type") not in ("http", "sse") and not e.get("url"):
+                broken.append(f"{e['name']} → {cmd or '(no command)'}")
+        if broken:
+            r.add(FAIL, f"{tool} registration", f"points at a command that isn't there: {'; '.join(broken)}",
+                  f'register it again: claude mcp remove kbos, then claude mcp add kbos --scope user -- "{_venv_kbos()}" mcp '
+                  "(Claude Desktop: kbos connect claude-desktop; docs/connect/)")
+        else:
+            r.add(OK, f"{tool} registration", f"{len(entries)} KBOS entr{'y' if len(entries) == 1 else 'ies'}, command found")
+
+
+def _claude_plugin(r: Report, s) -> None:
+    """A built KBOS Claude Code plugin runs a fixed Python (its .mcp.json); a rebuilt .venv or moved folder breaks it."""
+    from ..paths import CLAUDE_PLUGIN_DIST
+    f = Path(CLAUDE_PLUGIN_DIST) / "kbos" / ".mcp.json"
+    try:
+        cmd = str(json.loads(f.read_text(encoding="utf-8")).get("mcpServers", {}).get("kbos", {}).get("command", ""))
+    except (OSError, ValueError, AttributeError):
+        return                                       # not built: nothing to check
+    if cmd and not (Path(cmd).is_file() or shutil.which(cmd)):
+        r.add(WARN, "Claude Code plugin", f"{f} runs a Python that no longer exists ({cmd})",
+              "rebuild the plugin: kbos connect claude-code --plugin, then in Claude Code: /plugin marketplace update kbos")
+    else:
+        r.add(OK, "Claude Code plugin", f"built; runs {cmd}")
+
+
+def _harnesses(r: Report, s) -> None:
+    """Cursor, Codex, Windsurf, Gemini CLI, VS Code (installed ones only): a working KBOS entry, this install's exe, and
+    current hooks or rules (connectors/harness.py). Claude Desktop is `_registrations` above."""
+    from ..connectors import harness
+    for t in harness.installed():
+        if t.name == "claude-desktop":
+            continue
+        level, detail, fix = harness.status(t)
+        r.add(level, f"{t.label} connection", detail, fix)
+
+
 def _mcp(r: Report) -> None:
     exe = shutil.which("kbos") or str(ROOT / ".venv" / ("Scripts/kbos.exe" if os.name == "nt" else "bin/kbos"))
     init = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -287,9 +380,44 @@ def _nightly(r: Report, s) -> None:
     if os.name != "nt":
         r.add(OK, "nightly sync", f"{len(s.knowledge.sync)} folder(s); schedule `kbos sync` with cron")
         return
-    found = subprocess.run(["schtasks", "/query", "/tn", "KBOS nightly sync"], capture_output=True, text=True).returncode == 0
-    r.add(OK if found else WARN, "nightly sync", f"{len(s.knowledge.sync)} folder(s), scheduled task " +
-          ("found" if found else "missing"), "see docs/operations/sync.md to schedule SYNC.bat")
+    q = subprocess.run(["schtasks", "/query", "/tn", "KBOS nightly sync", "/v", "/fo", "LIST"], capture_output=True, text=True)
+    if q.returncode != 0:
+        r.add(WARN, "nightly sync", f"{len(s.knowledge.sync)} folder(s), scheduled task missing",
+              "see docs/operations/sync.md to schedule SYNC.bat")
+        return
+    level, detail = sync_result(q.stdout)
+    r.add(level, "nightly sync", f"{len(s.knowledge.sync)} folder(s), scheduled task found; {detail}",
+          "run SYNC.bat by hand and read data/logs/sync.log" if level != OK else "")
+
+
+def sync_result(listing: str) -> tuple[str, str]:
+    """The scheduled task's last run from `schtasks /v /fo LIST`: 0 = it worked; 267011 = never ran; anything else failed.
+    A task that exists but fails every night used to read as healthy."""
+    import re
+    last = re.search(r"(?im)^last run time:\s*(.+)$", listing)
+    res = re.search(r"(?im)^last result:\s*(-?\d+)", listing)
+    when = (last.group(1).strip() if last else "unknown time")
+    if not res:
+        return WARN, f"last result unknown (last run {when})"
+    code = int(res.group(1))
+    if code == 0:
+        return OK, f"last run worked ({when})"
+    if code == 267011:
+        return WARN, "it has never run yet"
+    return WARN, f"last run FAILED with code 0x{code & 0xFFFFFFFF:08X} ({when})"
+
+
+def _trust(r: Report, s) -> None:
+    """The memory trust level, as KBOS reads it. Unset used to read as "auto" (the highest level) with nobody choosing it."""
+    from ..memory.metamemory.ladder import level
+    lv = level(s.memory)
+    explicit = (getattr(s.memory, "trust_level", "") or "").strip()
+    if not explicit:
+        r.add(WARN, "memory trust level", f"not set, so it reads as \"{lv}\" from auto_accept",
+              'set [memory] trust_level = "review" (or gated / auto) in settings.toml so the choice is yours')
+    else:
+        r.add(OK, "memory trust level", lv + (": only your explicit word replaces what you set" if lv != "gated" else
+                                              ": everything waits for you"))
 
 
 def _prompts(r: Report, s) -> None:
@@ -315,7 +443,7 @@ def _teams(r: Report, s) -> None:
     from .. import __version__
     from ..runtime.teams import schedules
     sched = schedules(s)
-    r.add(OK, "version", f"KBOS {__version__} (what changed: CHANGELOG.md · update safely: kbos update --check)")
+    r.add(OK, "version", f"KBOS {__version__} (what changed: changelog/CHANGELOG.md · update safely: kbos update --check)")
     if not sched:
         return
     when = ", ".join(f"{k} every {v['when']}" for k, v in sched.items())
@@ -538,6 +666,36 @@ def _security(r: Report, s) -> None:
         c = last.get("counts") or {}
         r.add(WARN if c.get("high") else OK, label, f"{last.get('at', '')[:10]}: {c.get('high', 0)} high, "
               f"{c.get('medium', 0)} medium, {c.get('low', 0)} low", f"read {last['folder']}/security.md and fix the highs")
+    _audit_2026_11(r, s)
+
+
+def _audit_2026_11(r: Report, s) -> None:
+    """The doors docs/operations/security-audit-2026-11.md closed, kept closed: a hard spend cap, a WhatsApp allow-list,
+    a restore that was actually tested."""
+    if not s.public and not s.budget.hard_daily_usd:
+        r.add(WARN, "security: hard spend cap", "off: chat, compare and tools can keep paying past [budget] daily_usd",
+              "set [budget] hard_daily_usd in settings.toml (past it every paid call stops; local models keep working)")
+    i = s.integrations
+    if i.whatsapp_enabled and not i.whatsapp_allowed_numbers:
+        r.add(WARN, "security: whatsapp", "on, but whatsapp_allowed_numbers is empty, so nobody gets answers",
+              'add your number: [integrations] whatsapp_allowed_numbers = ["<E.164 without +>"]')
+    from datetime import datetime, timezone
+    from ..storage import restore_test
+    broken = restore_test.copies(s.data_dir)[1]
+    if broken:
+        r.add(WARN, "backup copies", f"{len(broken)} in data/backups never finished and can't be opened "
+              f"(e.g. {broken[0].name}): they are not backups", "check them, then delete them by hand to free the disk")
+    last = restore_test.last(s.data_dir)
+    if not last:
+        r.add(WARN, "restore tested", "never: a backup nobody restored is a hope", "kbos backup restore-test")
+        return
+    try:
+        days = (datetime.now(timezone.utc) - datetime.fromisoformat(last["checked_at"])).days
+    except (KeyError, ValueError):
+        days = 999
+    r.add(OK if last.get("ok") and days <= 31 else WARN, "restore tested",
+          f"{last.get('checked_at', '')[:10]}: {'passed' if last.get('ok') else 'FAILED'} in {last.get('seconds', '?')} s"
+          + (f" ({days} days ago)" if days > 31 else ""), "kbos backup restore-test (monthly; docs/operations/backups.md)")
 
 
 CHECK_SECONDS = 45   # one stuck check (a hung network call, a locked file) can't hold the whole report
@@ -573,9 +731,11 @@ def _load(r: Report):
         return None
 
 
-def run_doctor(skip_mcp: bool = False) -> int:
-    print("KBOS doctor\n")
-    r = Report()
+def run_doctor(skip_mcp: bool = False, as_json: bool = False, only: str = "") -> int:
+    """only: run just the checks whose name contains it (e.g. "schema", "registration")."""
+    if not as_json:
+        print("KBOS doctor\n")
+    r = Report(quiet=as_json)
     _guarded(r, "python", _python)
     s = _load(r)
     if s is not None:
@@ -583,13 +743,20 @@ def run_doctor(skip_mcp: bool = False) -> int:
                   ("code graphs", lambda rep, _s: _extras(rep)), ("server", _server), ("semantic search", _embeddings)]
         if not skip_mcp:
             checks.append(("MCP bridge", lambda rep, _s: _mcp(rep)))
+        checks.append(("registration", _registrations))
+        checks.append(("AI tool connections", _harnesses))
+        checks.append(("Claude Code plugin", _claude_plugin))
         checks += [("nightly sync", _nightly), ("version", _teams), ("phone", _pocket), ("notebooklm", _notebooklm),
                    ("claude code sessions", _claude_code), ("learning", _learning), ("token counts", _tokens),
-                   ("daily budget", _budget), ("evals", _prompts), ("connectors", _connections), ("security", _security),
+                   ("daily budget", _budget), ("memory trust level", _trust), ("evals", _prompts), ("connectors", _connections), ("security", _security),
                    ("disk: old backup copies", _leftovers), ("code mode", _code_mode), ("speaks up", _proactive),
                    ("voice", _voice), ("safety nets", _safety)]
         for name, fn in checks:
-            _guarded(r, name, fn, s)
+            if not only or only.lower() in name.lower():
+                _guarded(r, name, fn, s)
+    if as_json:
+        print(json.dumps(r.as_json(), indent=2, ensure_ascii=False))
+        return 1 if r.failed else 0
     bad = sum(1 for x in r.rows if x[0] == FAIL)
     warn = sum(1 for x in r.rows if x[0] == WARN)
     print(f"\n{bad} problem(s), {warn} warning(s)." + ("" if bad or warn else " Everything looks healthy."))

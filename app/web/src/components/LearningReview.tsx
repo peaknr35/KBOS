@@ -14,8 +14,8 @@ export function LearningReview() {
   const [om, setOm] = useState<Model | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const load = () => {
-    api<Skill[]>("/api/learning/skills?status=proposed").then(setSkills).catch(() => {});
-    api<Model>("/api/learning/owner-model").then(setOm).catch(() => {});
+    api<Skill[]>("/api/learning/skills?status=proposed").then(setSkills).catch(() => {});   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
+    api<Model>("/api/learning/owner-model").then(setOm).catch(() => {});   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
   };
   useEffect(load, []);
   const skill = (s: Skill, approve: boolean) => api(`/api/learning/skills/${s.id}`, { body: { approve } })

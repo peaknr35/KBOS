@@ -1,9 +1,16 @@
 # KBOS: one trusted memory for every AI tool you use
 
+> **Lyceum Demo Day judges: start here → [`demo-day/`](demo-day/README.md)**
+> A five-minute tour: [the flow on one page](demo-day/flow-on-one-page.md) ·
+> [receiver and evidence](demo-day/receiver-and-evidence.md) · [try it, no API key](demo-day/try-it.md) ·
+> [the ask](demo-day/the-ask.md) · [the five judging lines, mapped](demo-day/judging-map.md)
+
 Every AI tool you use keeps its own memory, guesses when it doesn't know, and can't tell you where a "fact" came
 from. KBOS (Knowledgebase Operation System) is the layer underneath them: **one memory and one library that Claude,
 Cursor, ChatGPT-style apps and your other tools share**, where every fact has a source, a date and a trust level, and
 nothing you said is overwritten without your OK. It runs on your computer; your data stays in one SQLite file.
+
+New here? [The foundation](docs/foundation.md) explains how KBOS remembers and finds things, in plain words.
 
 ![KBOS dashboard: the live brain, the activity panel and the ask box](docs/assets/dashboard.png)
 
@@ -102,19 +109,38 @@ Screenshots from a demo library of made-up notes (a bakery and a dental clinic).
 | ![Memory screen: notes and a preference, each with trust level, confidence and tags](docs/assets/memory.png) | ![Today screen: a new insight linking two memories, claims to review, calendar and open threads](docs/assets/today.png) |
 
 ## Quick start
-1. **Install.** `git clone <this repo> kbos && cd kbos`, then double-click **`START.bat`** (Windows) or run
-   **`./start.sh`** (macOS/Linux), then `kbos install` (API key hidden, default model, privacy level, folders to sync).
-2. **Connect your AI tool.** This is the main way to use KBOS: every tool shares the same memory you can check.
-   ```bash
-   claude mcp add kbos --scope user -- "<KBOS>/.venv/Scripts/kbos.exe" mcp
-   ```
-   Cursor, Claude Desktop and the rest are one config line each (table below).
-3. **Import your folders.** `kbos sync --plan && kbos sync` (preview, then import).
-4. **Check what it keeps.** `kbos memory review` shows what your tools proposed (keep, edit & keep, or reject);
-   `kbos memory why <id>` shows where a memory came from; `kbos ask "…" --why` shows how an answer was made.
+Get the code (`git clone <this repo> kbos`), then from the KBOS folder:
 
-`kbos doctor` checks every part, with fixes. The dashboard is at **http://127.0.0.1:8787**. Needs Python 3.11+ and
-Node.js 20+ (for the dashboard). Details and Docker: [docs/setup.md](docs/setup.md).
+<!-- quick-start -->
+```bash
+./start.sh                                    # Windows: START.bat. The first run sets KBOS up, then starts it; leave it running
+.venv/bin/kbos ingest "<your notes folder>"   # in a second terminal. Windows: .venv\Scripts\kbos (kbos is not on PATH)
+.venv/bin/kbos ask "what do my notes say about <topic>?"
+.venv/bin/kbos doctor                         # checks every part and prints the fix for anything wrong
+```
+<!-- /quick-start -->
+
+The first time the dashboard says it needs your API token, open its Settings screen and paste the value of
+`KBOS_API_TOKEN` from `.env` (setup created it; the launcher prints this reminder too).
+
+The first start creates `.venv`, installs KBOS and runs `kbos install` for you: a few questions (your documents
+folder, a model and its API key, the privacy level). With nobody to ask and no API key it uses local Ollama if it is
+running, else the offline `stub` test model, and says which. The launcher prints the full path of the `kbos` command;
+the lines below write `kbos` for short.
+
+- **Connect your AI tool.** This is the main way to use KBOS: every tool shares the same memory you can check.
+  ```bash
+  claude mcp add kbos --scope user -- "<KBOS>/.venv/Scripts/kbos.exe" mcp
+  ```
+  Cursor, Claude Desktop and the rest are one config line each (table below).
+- **Keep your folders in sync.** `kbos ingest <folder>` imports one folder or file now; `kbos sync` re-imports the
+  folders you named in setup (new and changed files only; `kbos sync --plan` previews it).
+- **Check what it keeps.** `kbos memory review` shows what your tools proposed (keep, edit & keep, or reject);
+  `kbos memory why <id>` shows where a memory came from; `kbos ask "…" --why` shows how an answer was made.
+
+The dashboard is at **http://127.0.0.1:8787**. Needs Python 3.11+. Node.js 20+ is needed only to build the dashboard;
+without it the command line, the API and the AI-tool connection still work. Details and Docker:
+[docs/setup.md](docs/setup.md).
 
 ## Connect your AI tools
 | Tool | One step |
@@ -133,7 +159,7 @@ Step-by-step pages: [docs/connect/](docs/connect/CONTEXT.md).
 | [docs/START-HERE.md](docs/START-HERE.md) | what KBOS is and the 5-minute path |
 | [docs/concepts/](docs/concepts/CONTEXT.md) | knowledge, memory, trust and claims, the brain, the wiki, research, the board, voice, nudges, safety nets |
 | [docs/operations/](docs/operations/CONTEXT.md) | sync, backups, troubleshooting, [updating](docs/operations/updating.md) (`kbos update --check`) |
-| [CHANGELOG.md](CHANGELOG.md) | what's new in each version |
+| [changelog/CHANGELOG.md](changelog/CHANGELOG.md) | what's new in each version |
 | [CLAUDE.md](CLAUDE.md) | the map for developers and coding agents |
 
 ## How the repo is organised

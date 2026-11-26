@@ -168,7 +168,7 @@ export function startBrainFeed(personal: boolean) {
   };
   // a different brain on screen: its own numbers and child brains at once, and a fresh thought stream
   const loadNode = () => api<BrainNode>(`/api/brains?id=${encodeURIComponent(useBrainNav.getState().id)}`)
-    .then((n) => { if (n.id === useBrainNav.getState().id) useBrainNav.getState().setNode(n); }).catch(() => {});
+    .then((n) => { if (n.id === useBrainNav.getState().id) useBrainNav.getState().setNode(n); }).catch(() => {});   // quiet on purpose: live feed; the next refresh retries, and refresh() above marks the server down
   useBrainNav.subscribe((s, prev) => {
     if (s.id === prev.id) return;
     useBrainUI.setState({ feed: [] });
@@ -187,7 +187,7 @@ export function startBrainFeed(personal: boolean) {
   };
   refresh();
   setInterval(refresh, 8000);
-  const loadJobs = () => api<JobState[]>("/api/jobs").then((l) => useJobs.getState().set(l)).catch(() => {});
+  const loadJobs = () => api<JobState[]>("/api/jobs").then((l) => useJobs.getState().set(l)).catch(() => {});   // quiet on purpose: background poll for the jobs pill; the Jobs screen loads the list itself and shows a failure
   loadJobs();
   setInterval(loadJobs, 10000); // catches jobs whose process died (shown as stopped)
 

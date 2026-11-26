@@ -23,6 +23,7 @@ dashboard / CLI / MCP (Claude, Cursor…) / OpenAI-style apps / WhatsApp / Obsid
 ## Pick a task
 | Task | Start at |
 |---|---|
+| Judge KBOS for Lyceum Demo Day (the five-minute tour) | `demo-day/README.md` |
 | Import files, search, cited answers, projects | `app/src/kbos/knowledge/CONTEXT.md` |
 | Memory: remember, recall, today, trust, claims, episodes, feedback | `app/src/kbos/memory/CONTEXT.md` + `factory/workflows/memory-loop/` (the loop, stage by stage) |
 | How KBOS learns, when training is allowed | `docs/concepts/learning.md` |
@@ -36,7 +37,8 @@ dashboard / CLI / MCP (Claude, Cursor…) / OpenAI-style apps / WhatsApp / Obsid
 | Telegram file storage | `app/src/kbos/storage_remote/CONTEXT.md` |
 | Agent personas | `factory/config/agents/CONTEXT.md` |
 | Teams (saved swarms), schedules | `app/src/kbos/runtime/CONTEXT.md` (`teams.py`) + `factory/config/teams/CONTEXT.md` |
-| Release a version, update an install | `CHANGELOG.md` + `VERSION` (bump both), `docs/operations/updating.md`, `UPDATE-WITH-AI.md` |
+| Record a change for users | add one file (NNN-slug.md) to `changelog/unreleased/`, then `python ops/scripts/build_changelog.py` (`changelog/CONTEXT.md`) |
+| Release a version, update an install | `changelog/` + `VERSION` (bump both), `docs/operations/updating.md`, `UPDATE-WITH-AI.md` |
 | Phone access, alerts on Telegram | `docs/connect/phone.md`, `app/src/kbos/api/remote.py`, `app/src/kbos/notify/CONTEXT.md` |
 | NotebookLM connector, Station view | `app/src/kbos/connectors/CONTEXT.md` (`notebooklm.py`), `docs/connect/notebooklm.md`, `app/src/kbos/runtime/CONTEXT.md` (`teams.py`) |
 | Quality loop, saved lessons, daily log | `app/src/kbos/runtime/CONTEXT.md` (`loop.py`), `app/src/kbos/memory/procedural/CONTEXT.md`, `app/src/kbos/memory/reports/CONTEXT.md` |

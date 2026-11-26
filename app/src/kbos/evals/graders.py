@@ -27,7 +27,8 @@ def grade(expect: dict, result: dict, base: dict | None = None) -> list[dict]:
         valid = result.get("valid_citations", True)
         add("cites", (bool(cites) and valid) == bool(expect["cites"]), f"{len(cites)} citation(s), valid={valid}")
     if "abstains" in expect:
-        abstained = bool(result.get("abstained")) or "don't have enough information" in low or "do not have enough information" in low
+        abstained = (bool(result.get("abstained")) or "don't have enough information" in low
+                     or "do not have enough information" in low or low.lstrip().startswith("i don't know"))
         add("abstains", abstained == bool(expect["abstains"]), "abstained" if abstained else "answered")
     for s in expect.get("contains", []):
         add(f"contains:{s}", s.lower() in low)

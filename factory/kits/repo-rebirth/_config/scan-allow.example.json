@@ -1,0 +1,7 @@
+{
+  "_comment": "Copy to scan-allow.json to suppress findings YOU have reviewed. Suppressions come only from your config, never from the scanned repo. trojan_source_bidi, osv_malicious_package and native_executable can never be suppressed.",
+  "allow": [
+    {"rule": "npm_lifecycle_hook", "path": "package.json", "reason": "prepare runs husky only — reviewed 2026-11-05"},
+    {"rule": "crypto_wallet_address", "path": "docs/*", "reason": "donation address in docs"}
+  ]
+}

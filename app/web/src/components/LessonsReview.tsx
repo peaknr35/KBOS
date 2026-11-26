@@ -20,10 +20,10 @@ export function LessonsReview() {
   const [log, setLog] = useState<{ name?: string; markdown?: string }>({});
   const [showLog, setShowLog] = useState(false);
   const load = () => {
-    api<{ review: Lesson[] }>("/api/lessons").then((r) => setReview(r.review)).catch(() => {});
-    api<{ items: Lesson[] }>("/api/lessons?kind=objective&status=active").then((r) => setGoals(r.items)).catch(() => {});
+    api<{ review: Lesson[] }>("/api/lessons").then((r) => setReview(r.review)).catch(() => {});   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
+    api<{ items: Lesson[] }>("/api/lessons?kind=objective&status=active").then((r) => setGoals(r.items)).catch(() => {});   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
   };
-  useEffect(() => { load(); api("/api/daily-log").then(setLog).catch(() => {}); }, []);
+  useEffect(() => { load(); api("/api/daily-log").then(setLog).catch(() => {}); }, []);   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
   const set = (l: Lesson, status: string) => api(`/api/lessons/${l.id}`, { method: "PUT", body: { status } }).then(load).catch((e) => toast(e.message, "bad"));
   const add = async (kind: "lesson" | "objective") => {
     try {

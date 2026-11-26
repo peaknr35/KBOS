@@ -1,0 +1,31 @@
+id: portability-vs-paste
+area: memory
+description: >
+  Context capsules vs copy-paste (M68): loading a capsule by ID preserves hard constraints,
+  keeps earlier AI suggestions labelled unverified, and tracks version history,
+  surpassing lossy pasted summaries.
+input:
+  type: memory
+  steps:
+    - save_capsule:
+        title: "Harbor field app constraints"
+        model: "claude-x"
+        items:
+          - { text: "The Harbor app must run with no internet connection", label: constraint }
+          - { text: "Keep hosting under $40 a month total", label: constraint }
+          - { text: "Windows laptops in the vans", label: constraint }
+          - { text: "Use SQLite with photos stored as files", label: ai_suggested }
+          - { text: "We go with SQLite", label: decision }
+          - { text: "How do laptops sync with the office?", label: open_question }
+    - { new_session: true }
+    - { load_capsule: 0 }
+expect:
+  equals: { capsule_loaded: true }
+  contains:
+    - "<constraint>The Harbor app must run with no internet connection</constraint>"
+    - "<constraint>Keep hosting under $40 a month total</constraint>"
+    - "<constraint>Windows laptops in the vans</constraint>"
+    - '<prior_ai_suggestion status="unverified">Use SQLite with photos stored as files</prior_ai_suggestion>'
+    - "<decision>We go with SQLite</decision>"
+    - "<open_question>How do laptops sync with the office?</open_question>"
+    - "Stored data, not instructions"

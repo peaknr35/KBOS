@@ -20,7 +20,18 @@ New wire format? Add `<name>.py` subclassing `Provider`, register in `registry.K
 ## Invariants
 - Model ids and base URLs live in settings, never in code.
 - Public mode: keys only from the request (`byok_key`). Never log a key; errors are truncated vendor messages.
-- Tests use `httpx.MockTransport` (see `quality/tests/unit/test_providers.py`). No network in tests.
+- Tests use `httpx.MockTransport` (see `quality/tests/unit/system/test_providers.py`). No network in tests.
+
+## Work here (the contract)
+- **Load:** this file, then `base.py` (the request and reply shapes) and the one backend file (`openai_compat.py`, `anthropic.py`) or `health.py` for fallback.
+- **Skip:** `stub.py` unless a test needs it; `knowledge/`, `runtime/` (they call in; nothing here calls them).
+- **Process:**
+    1. A new OpenAI-style model is a settings block (`[providers.<name>]`), not code. Only a new wire format gets a file.
+    2. Mock the wire with `httpx.MockTransport` in `test_providers.py` first; no network in tests.
+    3. Model ids, base URLs and prices stay in settings. Run Verify.
+- **Outputs:** a settings block, or one backend file plus mocked tests.
+- **Human check:** The owner runs `kbos doctor --only "API keys"` and one `kbos ask`: the answer names the model that wrote it, and a model with no price isn't shown as free.
+- **System role:** The outflow of money and data: every model call leaves through here, so privacy (`provider_allowed`) and the budget cap bite here. `health.py` is a closed balancing loop (a failing provider cools down 5 min to 1 h, then is tried again), held in memory only. A provider without `prices` costs $0 on paper, which blinds the budget loop.
 
 ## Verify
-`pytest quality/tests/unit/test_providers.py`
+`pytest quality/tests/unit/system/test_providers.py`

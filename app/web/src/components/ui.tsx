@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
-import { X } from "lucide-react";
+import { AlertTriangle, Loader2, X } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 import { exit } from "../lib/motion";
 
 // ---------- toasts ----------
@@ -104,6 +105,32 @@ export function Empty({ icon, title, children }: { icon?: ReactNode; title: stri
       {icon}
       <h3>{title}</h3>
       <div>{children}</div>
+    </div>
+  );
+}
+
+// ---------- a load that failed: says so, with a Retry (use with lib/useLoad.ts). Never show an empty state instead. ----------
+export function LoadError({ what, error, retry, busy }: { what: string; error: string; retry: () => void; busy?: boolean }) {
+  return (
+    <div className="error-box row" role="alert" style={{ flexWrap: "nowrap", gap: 10, marginBottom: 10, textAlign: "left" }}>
+      <AlertTriangle size={15} style={{ flex: "none" }} />
+      <div style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}><b>Couldn't load {what}.</b> {error}</div>
+      <button className="btn btn-sm" style={{ flex: "none" }} disabled={busy} onClick={retry}>
+        {busy && <Loader2 size={13} className="spin" />} Retry
+      </button>
+    </div>
+  );
+}
+
+// ---------- the catch-all route: an address no screen answers to ----------
+export function NotFound() {
+  const { pathname } = useLocation();
+  return (
+    <div className="page">
+      <Empty title="Nothing at this address">
+        <div>There is no screen at <code>{pathname}</code>. Pick one from the rail, or go back.</div>
+        <Link className="btn btn-primary" style={{ marginTop: 12, display: "inline-flex" }} to="/">Back to the brain</Link>
+      </Empty>
     </div>
   );
 }

@@ -17,3 +17,13 @@ read these; no code reads them.
 ## Read next only if needed
 - `docs/concepts/safety-nets.md` — the code behind these promises
 Skip: `app/`
+
+## Work here (the contract)
+- **Load:** this file, then the one page the task names.
+- **Skip:** `../architecture/`, `../assets/`, `../concepts/`, `../connect/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Write for the user: what changes for them, in plain words, with the exact command.
+    2. One home per fact: link to the page that owns it, don't copy it.
+    3. Run `.venv/Scripts/python -m pytest -q quality/tests/unit/repo/test_docs_commands.py` (every `kbos` command named must exist) and `python ops/scripts/check_icm.py` (links resolve).
+- **Outputs:** one page, and its row in this guide.
+- **Human check:** The owner follows the page once, as written, and gets the result it promises.

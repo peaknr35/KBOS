@@ -25,7 +25,7 @@ CASES_DIR = EVAL_CASES_DIR
 def load_cases(only: str | None = None, rules_dir: Path | None = None) -> list[dict]:
     """The shipped cases, plus your own from the mistake log (data/rules/R-NNN.yaml) once you set `ready: true`."""
     cases = []
-    files = sorted(CASES_DIR.glob("*.yaml")) + (sorted(rules_dir.glob("R-*.yaml")) if rules_dir and rules_dir.is_dir() else [])
+    files = sorted(CASES_DIR.rglob("*.yaml")) + (sorted(rules_dir.glob("R-*.yaml")) if rules_dir and rules_dir.is_dir() else [])
     for f in files:
         c = yaml.safe_load(f.read_text(encoding="utf-8"))
         if not isinstance(c, dict) or c.get("ready") is False:
@@ -41,6 +41,10 @@ def _sandbox(svc: Services, tmp: Path, provider: str | None, model: str | None =
     s.paths.data_dir = str(tmp / "data")
     s.wiki.dir = str(tmp / "wiki")           # cases that write the vault (loops, the daily log) never touch yours
     s.runtime.require_spec_approval = False
+    # Pinned, never inherited from your settings.toml: a result must not change because you changed your own trust
+    # level. "auto" is the most permissive level, so a case that passes here (an AI's claim waits for you) holds at every
+    # level. Cases that test the ladder set their own (`trust_level` / `auto_accept` in the case input).
+    s.memory.auto_accept, s.memory.trust_level = True, "auto"
     if provider:
         s.models.default = provider
         if model and provider in s.providers:          # M50: compare a provider's other models on the same suite
@@ -153,6 +157,22 @@ async def _run_case(case: dict, sb: Services) -> dict:
             elif "new_session" in step:            # a context reset: a fresh KBOS on the same database
                 from ..services import Services
                 mem = Services(sb.settings, db_path=sb._db_path, transport=sb.transport).memory
+            elif "save_capsule" in step:           # M68: saved context, as an AI tool's save_context makes it
+                from .. import capsules
+                cap = step["save_capsule"]
+                caps = result.setdefault("_capsules", [])
+                caps.append(capsules.save(mem.db.conn, cap["title"], cap["items"], scope=cap.get("scope", "global"),
+                                          parent=caps[cap["parent"]] if "parent" in cap else None, tool="mcp",
+                                          model=cap.get("model", ""))["id"])
+            elif "load_capsule" in step:           # M68: a different tool loads it by ID, in a fresh session
+                from .. import capsules
+                cid = result["_capsules"][step["load_capsule"]]
+                c = capsules.load(mem.db.conn, cid)
+                result["capsule_loaded"] = bool(c)
+                result["text"] = (result.get("text", "") + "\n" + (capsules.render(c, capsules.history(mem.db.conn, cid)) if c else "")).strip()
+            elif "revoke_capsule" in step:
+                from .. import capsules
+                capsules.revoke(mem.db.conn, result["_capsules"][step["revoke_capsule"]], purge=step.get("purge", False))
             elif "build_claims" in step:
                 mem.build_claims(publish=True)
                 result["claims"] = [r[0] for r in mem.db.conn.execute("SELECT status FROM claims WHERE status != 'superseded'")]
@@ -347,9 +367,11 @@ async def _run_case(case: dict, sb: Services) -> dict:
         data = yaml.safe_load((EVAL_CASES_DIR.parent / inp["file"]).read_text(encoding="utf-8"))
         for d in data["documents"]:
             sb.knowledge.ingest_text(d["title"], d["text"], source="eval", source_id=d["title"])
-        top5 = top1 = cited = 0
-        missed = []
-        for q in data["questions"]:
+        top5 = top1 = cited = held_back = 0
+        missed, invented = [], []
+        asked = [q for q in data["questions"] if q["gold"]]
+        nothing = [q for q in data["questions"] if not q["gold"]]      # gold: null = no document answers it
+        for q in asked:
             titles = [h.title for h in sb.knowledge.search(q["q"], limit=5)]
             first = sb.knowledge.evidence(q["q"]).items
             top5 += q["gold"] in titles
@@ -357,9 +379,19 @@ async def _run_case(case: dict, sb: Services) -> dict:
             cited += bool(first) and first[0].title == q["gold"]
             if q["gold"] not in titles[:1]:
                 missed.append(q["q"])
-        n = len(data["questions"]) or 1
-        result = {"text": f"recall@5 {top5}/{n}, top-1 {top1}/{n}, first evidence {cited}/{n}; not first: {'; '.join(missed) or 'none'}",
-                  "recall_at_5": round(top5 / n, 3), "top1": round(top1 / n, 3), "first_evidence": round(cited / n, 3)}
+        for q in nothing:                   # right when the evidence is not strong enough to answer from
+            if sb.knowledge.evidence(q["q"]).strong:
+                invented.append(q["q"])
+            else:
+                held_back += 1
+        n, total = len(asked) or 1, len(data["questions"]) or 1
+        text = f"recall@5 {top5}/{n}, top-1 {top1}/{n}, first evidence {cited}/{n}; not first: {'; '.join(missed) or 'none'}"
+        if nothing:
+            text = (f"grounded {cited + held_back}/{total}; " + text
+                    + f"; held back {held_back}/{len(nothing)}; strong evidence for an unanswerable question: {'; '.join(invented) or 'none'}")
+        result = {"text": text, "recall_at_5": round(top5 / n, 3), "top1": round(top1 / n, 3),
+                  "first_evidence": round(cited / n, 3), "abstained": round(held_back / (len(nothing) or 1), 3),
+                  "grounded": round((cited + held_back) / total, 3)}
     elif kind == "approved_answer":     # M57: an answer you signed off is given again, until a source it cites changes
         from ..knowledge import approved
         from ..knowledge.answer import answer_stream
@@ -903,6 +935,20 @@ async def _run_isolated(case: dict, svc: Services, provider: str | None, model: 
             sb.db.close()
 
 
+# The headline score: measured shares that still have room to rise, never the pass rate (which is 100% on the stub
+# by design). Each part is (name, case id, the number that case reports). A part is left out when its case didn't run.
+HEADLINE = (("retrieval", "retrieval-hard", "grounded"), ("memory held-out", "memory-heldout-2", "score"))
+
+
+def headline(measured: dict) -> dict | None:
+    """One number for a run: the mean of the HEADLINE parts that ran, with the parts beside it."""
+    parts = {name: float(measured[cid][key]) for name, cid, key in HEADLINE
+             if isinstance((measured.get(cid) or {}).get(key), (int, float))}
+    if not parts:
+        return None
+    return {"value": round(sum(parts.values()) / len(parts), 3), "parts": parts, "complete": len(parts) == len(HEADLINE)}
+
+
 def _usage_sum(sb: Services, field: str) -> int:
     total = 0
     try:
@@ -919,11 +965,12 @@ async def run_evals(svc: Services, label: str = "", provider: str | None = None,
     eval_id = new_id("eval")
     prov = provider or svc.settings.models.default
     model = model or (svc.settings.providers[prov].model if prov in svc.settings.providers else "")
-    results = []
+    results, measured = [], {}
     for case in cases:
         start = time.perf_counter()
         try:
             res = await _run_isolated(case, svc, provider, model)
+            measured[case["id"]] = res
             checks = grade(case.get("expect", {}), res)
             for v in case.get("variants") or []:   # change one premise (or only the wording) and compare with the base answer
                 vres = await _run_isolated(_variant(case, v), svc, provider, model)
@@ -947,6 +994,8 @@ async def run_evals(svc: Services, label: str = "", provider: str | None = None,
                "tokens": sum(r["tokens"] for r in results), "cost_usd": round(sum(r["cost_usd"] for r in results), 6),
                "tokens_out": sum(r["tokens_out"] for r in results),
                "avg_latency_ms": int(sum(r["latency_ms"] for r in results) / max(1, len(results)))}
+    if (score := headline(measured)):
+        summary["score"] = score
     previous = _latest(svc)
     with tx(svc.db.conn):
         svc.db.conn.execute("INSERT INTO eval_runs VALUES (?,?,?,?,?,?)", (eval_id, label, prov, model, json.dumps(summary), now()))
@@ -1090,6 +1139,9 @@ def print_report(rep: dict) -> None:
                 if not c["passed"]:
                     print(f"        ✗ {c['grader']} {c['detail']}")
     print(f"\n  {s['passed']}/{s['cases']} passed ({s['pass_rate']:.0%})  tokens={s['tokens']}  cost=${s['cost_usd']:.4f}  avg={s['avg_latency_ms']} ms")
+    if (sc := s.get("score")):
+        parts = ", ".join(f"{k} {v:.3f}" for k, v in sc["parts"].items())
+        print(f"  KBOS score {sc['value']:.3f}  ({parts})" + ("" if sc["complete"] else "  [partial: not every part ran]"))
     d = rep.get("diff")
     if d:
         print(f"  vs {d['against']}: pass rate {d['pass_rate_delta']:+.0%}, tokens {d['tokens_delta']:+d}"

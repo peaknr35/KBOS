@@ -34,3 +34,14 @@ env var `KBOS_<SECTION>__<KEY>` > `factory/config/settings.toml` > `factory/conf
 - Add API keys → `.env` (not here). Change a model id → `[providers.<name>] model`.
 - Go fully private → `[privacy] level = "local"` and `[models] default = "ollama"`.
 - New persona → copy `factory/templates/agent-persona.yaml` to `agents/<name>.yaml` (or use the Agents screen).
+
+## Work here (the contract)
+- **Load:** this file, then the one file you change (`settings.toml`, a persona, a policy).
+- **Skip:** every other config file; code.
+- **Process:**
+    1. Edit `settings.toml` (yours, gitignored) or the example for everyone.
+    2. No secrets here: name the env var; the value goes in `.env`.
+    3. Run `kbos doctor` and read the rows for what you changed.
+- **Outputs:** one config file.
+- **Human check:** The owner reads the doctor row for the change (for example "memory trust level: review") and confirms it says what they meant.
+- **System role:** The parameters (leverage point #12). Many behaviour-shaping numbers are still hardcoded in code (trust-ladder steps, judge bands), not here.

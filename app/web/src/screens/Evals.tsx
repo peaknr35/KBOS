@@ -1,22 +1,23 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CheckCircle2, FlaskRound, Loader2, Play, XCircle } from "lucide-react";
 import { api } from "../lib/api";
+import { useLoad } from "../lib/useLoad";
 import { ago, ms, tokens, usd } from "../lib/format";
 import { useSettings } from "../store/settings";
-import { Empty, toast } from "../components/ui";
+import { Empty, LoadError, toast } from "../components/ui";
 import { ModelScoreboard } from "../components/ModelScoreboard";
 import { ProofPanels } from "../components/ProofPanels";
 
 export function Evals() {
   const { config } = useSettings();
-  const [runs, setRuns] = useState<any[]>([]);
   const [sel, setSel] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [label, setLabel] = useState("");
   const [provider, setProvider] = useState("");
-  const load = () => api<any[]>("/api/evals").then((r) => { setRuns(r); if (r[0] && !sel) open(r[0].id); });
-  const open = (id: string) => api(`/api/evals/${id}`).then(setSel);
-  useEffect(() => { load().catch((e) => toast(e.message, "bad")); }, []); // eslint-disable-line
+  const open = (id: string) => api(`/api/evals/${id}`).then(setSel).catch((e) => toast(e.message, "bad"));
+  const ev = useLoad(() => api<any[]>("/api/evals").then((r) => { if (r[0] && !sel) open(r[0].id); return r; }));
+  const runs = ev.data || [];
+  const load = ev.reload;
 
   const run = async () => {
     setBusy(true);
@@ -49,7 +50,8 @@ export function Evals() {
       <ProofPanels />
       <ModelScoreboard />
 
-      {runs.length === 0 ? (
+      {ev.error && <LoadError what="the eval runs" error={ev.error} retry={ev.retry} busy={ev.loading} />}
+      {!ev.data ? (ev.error ? null : <Loader2 className="spin" />) : runs.length === 0 ? (
         <Empty icon={<FlaskRound size={34} />} title="No eval runs yet">Run the suite to get a baseline, then re-run after each change. Cases live in <code>quality/evals/cases/</code>.</Empty>
       ) : (
         <div className="grid" style={{ gridTemplateColumns: "minmax(240px, 300px) 1fr" }}>

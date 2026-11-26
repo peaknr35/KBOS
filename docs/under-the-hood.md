@@ -103,7 +103,7 @@ To see your own library's size (documents, memories, database size), run `kbos d
    - The memories it used are **marked recalled**, which strengthens their synapses (§4.6).
 
 "Abstained" means the answer cited nothing. The evals check that KBOS abstains when the notes don't cover a question
-(`quality/evals/cases/abstain-no-evidence.yaml`). Your own **golden set** (`kbos eval run --golden`) measures the same
+(`quality/evals/cases/knowledge/abstain-no-evidence.yaml`). Your own **golden set** (`kbos eval run --golden`) measures the same
 thing, plus "did it cite the right document and get the facts", on your real library.
 
 ---

@@ -10,6 +10,13 @@ Each case runs against a **fresh temporary database** (your real data is never t
 `kbos eval run --golden` (your own questions on your own library; data/evals/golden.yaml, private) · `kbos eval run` (default provider) · `kbos eval run --strict` (exit 2 on any failure; CI runs it on the stub) · `kbos eval gate` (fails on a regression vs the run labelled `baseline`) · `kbos eval run --provider openai --label "gpt after prompt v2"` · `--only memory`
 Dashboard: Evals screen (runs, per-case detail, fixed/regressed vs the previous run).
 
+## The KBOS score
+Every run prints one line: `KBOS score 0.xxx (retrieval …, memory held-out …)`, stored as `summary.score`. It is the
+mean of two measured shares that still have room to rise: `retrieval-hard` (`grounded`: the right document first, or
+no strong evidence when nothing answers) and `memory-heldout-2` (`score`). It is never the pass rate, which is 100% on
+the stub by design. Free to compute: `kbos eval run --provider stub`. The parts are listed in `HEADLINE` in
+`app/src/kbos/evals/runner.py`. The trust benchmark (`kbos trustbench`) is separate and not in it yet.
+
 ## Cases (`cases/*.yaml`, copy `factory/templates/eval-case.yaml`)
 | Area | Proves |
 |---|---|
@@ -49,3 +56,13 @@ The judge (Jev) runs in evals when `TYPESAFE_API_KEY` is set, as in real use. A 
 ## Rules
 - Add a case whenever you fix a bug that a model or prompt change could bring back.
 - The offline `stub` provider passes the whole suite; real models are what you are measuring.
+
+## Work here (the contract)
+- **Load:** this file, then the one case or result file you need (find cases by name, never by reading them all). If the task is in a subfolder (`cases/`, `contextlab/`, `fixtures/`, `heldout/`), read that folder's guide next and stop reading here.
+- **Skip:** `../benchmarks/`, `../tests/`; anything this guide doesn't name.
+- **Process:**
+    1. Copy the nearest case as a starting point; one behaviour per case.
+    2. Never edit a case after a run that reported it; add a new one.
+    3. Run `kbos eval run --provider stub --only <id>`, then `--strict` for all.
+- **Outputs:** one case file (or one dated result file); nothing else.
+- **Human check:** The owner reads the case's description: it states what must and must not happen, in their words.

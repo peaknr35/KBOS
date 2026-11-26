@@ -21,5 +21,15 @@ Cases from `quality/benchmarks/trust/cases.yaml` → `quality/benchmarks/trust/r
 - Every system gets the same cases, the same model and embedder, and the same grading.
 - How each system is driven is written in `run_compare.py`'s docstring and in `docs/benchmark.md`.
 
+## Work here (the contract)
+- **Load:** this file, then the one script or config the task names.
+- **Skip:** `../deploy/`, `../scripts/`; anything this guide doesn't name.
+- **Process:**
+    1. Scripts are read-only checks or builds unless this guide says otherwise; say what a script writes.
+    2. Never push, publish or deploy from a script without the owner asking.
+    3. Run the script once on this repo and read its output.
+- **Outputs:** one script or config, and its row in this guide.
+- **Human check:** The owner runs the command in this guide and reads what it reports.
+
 ## Verify
 `<compare-venv>/Scripts/python ops/benchmarks/run_compare.py mem0 --model qwen2.5:3b --limit 3`

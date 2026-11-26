@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookOpenText, History, Loader2, Search, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
-import { Empty, toast, pressable } from "../components/ui";
+import { useLoad } from "../lib/useLoad";
+import { Empty, LoadError, toast, pressable } from "../components/ui";
 import { useBrainUI } from "../brain/bus";
 import { WikiGraph } from "../components/WikiGraph";
 
@@ -12,9 +13,6 @@ const LABEL: Record<string, string> = { overview: "Overviews", project: "Project
 
 /** The LLM-maintained wiki: KBOS compiles each source once into interlinked pages and keeps them current. */
 export function Wiki() {
-  const [data, setData] = useState<{ dir: string; pages: Page[]; by_type: Record<string, number> } | null>(null);
-  const [log, setLog] = useState<LogEntry[]>([]);
-  const [next, setNext] = useState<{ documents: { id: string; title: string }[]; remaining: number } | null>(null);
   const [lint, setLint] = useState<any | null>(null);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -25,12 +23,17 @@ export function Wiki() {
   const openItem = useBrainUI((s) => s.openItem);
   const openNow = useBrainUI((s) => s.item);
 
-  const load = () => {
-    api("/api/wiki").then(setData).catch((e) => toast(e.message, "bad"));
-    api<LogEntry[]>("/api/wiki/log?n=25").then(setLog).catch(() => {});
-    api(`/api/wiki/candidates?limit=${n}&under=${encodeURIComponent(under)}`).then(setNext).catch(() => {});
-  };
-  useEffect(load, [n, under]); // eslint-disable-line
+  const wiki = useLoad<{ dir: string; pages: Page[]; by_type: Record<string, number> }>(() => api("/api/wiki"));
+  const wlog = useLoad(() => api<LogEntry[]>("/api/wiki/log?n=25"));
+  // tagged with the filter it was loaded for: useLoad keeps the last good data, and a list for another folder must not show
+  const candKey = `${n}|${under}`;
+  const cand = useLoad<{ key: string; documents: { id: string; title: string }[]; remaining: number }>(
+    () => api<{ documents: { id: string; title: string }[]; remaining: number }>(`/api/wiki/candidates?limit=${n}&under=${encodeURIComponent(under)}`)
+      .then((r) => ({ ...r, key: candKey })), [n, under]);
+  const data = wiki.data;
+  const log = wlog.data || [];
+  const next = cand.data?.key === candKey ? cand.data : null;
+  const load = () => { wiki.reload(); wlog.reload(); cand.reload(); };
   const applyUnder = () => {
     setUnder(underDraft.trim());
     try { localStorage.setItem("kbos.wiki.under", underDraft.trim()); } catch { /* private window */ }
@@ -90,11 +93,13 @@ export function Wiki() {
               onChange={(e) => setUnderDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && applyUnder()} />
             <button className="btn btn-sm" onClick={applyUnder} disabled={underDraft.trim() === under}>Apply</button>
           </div>
+          {cand.error && <LoadError what="the sources waiting to be compiled" error={cand.error} retry={cand.retry} busy={cand.loading} />}
           {next?.documents.length ? (
             <div className="list" style={{ marginBottom: 8 }}>
               {next.documents.map((d) => <div key={d.id} className="list-item small" {...pressable(() => openItem({ doc: d.id }))}>{d.title}</div>)}
             </div>
-          ) : <div className="muted small" style={{ marginBottom: 8 }}>Everything is compiled and up to date.</div>}
+          ) : !next ? cand.error ? null : <div className="muted small" style={{ marginBottom: 8 }}><Loader2 size={14} className="spin" /></div>
+            : <div className="muted small" style={{ marginBottom: 8 }}>Everything is compiled and up to date.</div>}
           <div className="row">
             <select className="select" style={{ width: 90 }} value={n} onChange={(e) => setN(+e.target.value)}>
               {[1, 3, 5, 10].map((v) => <option key={v} value={v}>{v}</option>)}
@@ -133,7 +138,8 @@ export function Wiki() {
             <Search size={14} className="muted" />
             <input className="input" placeholder="Filter pages…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          {!data ? <div className="muted small"><Loader2 size={14} className="spin" /></div>
+          {wiki.error && <LoadError what="the wiki pages" error={wiki.error} retry={wiki.retry} busy={wiki.loading} />}
+          {!data ? (wiki.error ? null : <div className="muted small"><Loader2 size={14} className="spin" /></div>)
             : data.pages.length === 0 ? <Empty title="No pages yet">Compile a few sources to start your wiki.</Empty>
             : groups.map(([type, pages]) => (
               <div key={type} style={{ marginBottom: 12 }}>
@@ -148,7 +154,8 @@ export function Wiki() {
         </div>
         <div className="card">
           <h3><History size={15} /> Log</h3>
-          {log.length === 0 ? <div className="muted small">Nothing yet.</div> : (
+          {wlog.error && <LoadError what="the wiki log" error={wlog.error} retry={wlog.retry} busy={wlog.loading} />}
+          {log.length === 0 ? (wlog.error ? null : <div className="muted small">Nothing yet.</div>) : (
             <div className="list">
               {log.map((e, i) => (
                 <div key={i} className="list-item small" style={{ display: "block" }}>

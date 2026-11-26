@@ -21,7 +21,7 @@ export function Nudges() {
   const root = useRef<HTMLDivElement>(null);
   const nav = useNavigate();
   useListIn(root, ".nudge", [d, all]);
-  const load = () => api<NudgeList>("/api/nudges").then(setD).catch(() => {});
+  const load = () => api<NudgeList>("/api/nudges").then(setD).catch(() => {});   // quiet on purpose: home extras; a server that can't be reached already shows in the App banner
   useEffect(() => {
     load();
     return onActivity((e) => {

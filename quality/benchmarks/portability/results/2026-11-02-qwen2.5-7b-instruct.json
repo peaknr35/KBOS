@@ -1,0 +1,312 @@
+{
+ "model": "qwen2.5:7b-instruct",
+ "answers": true,
+ "cases": [
+  {
+   "id": "harbor-database",
+   "constraints": 3,
+   "arms": {
+    "paste": {
+     "kept": [
+      "offline",
+      "budget",
+      "windows"
+     ],
+     "tokens": 83,
+     "moved_by_hand_words": 53,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 2571
+    },
+    "capsule": {
+     "kept": [
+      "offline",
+      "budget",
+      "windows"
+     ],
+     "tokens": 118,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 1400
+    },
+    "snapshot": {
+     "kept": [
+      "offline",
+      "budget",
+      "windows"
+     ],
+     "tokens": 288,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 1682
+    }
+   }
+  },
+  {
+   "id": "northwind-launch-email",
+   "constraints": 4,
+   "arms": {
+    "paste": {
+     "kept": [
+      "uk-english",
+      "no-em-dashes",
+      "length",
+      "date"
+     ],
+     "tokens": 40,
+     "moved_by_hand_words": 26,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 370
+    },
+    "capsule": {
+     "kept": [
+      "uk-english",
+      "no-em-dashes",
+      "length",
+      "date"
+     ],
+     "tokens": 160,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 271
+    },
+    "snapshot": {
+     "kept": [
+      "uk-english",
+      "no-em-dashes",
+      "length",
+      "date"
+     ],
+     "tokens": 260,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 352
+    }
+   }
+  },
+  {
+   "id": "acme-hiring",
+   "constraints": 3,
+   "arms": {
+    "paste": {
+     "kept": [
+      "rust",
+      "salary",
+      "timezone"
+     ],
+     "tokens": 54,
+     "moved_by_hand_words": 34,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 2522
+    },
+    "capsule": {
+     "kept": [
+      "rust",
+      "salary",
+      "timezone"
+     ],
+     "tokens": 201,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 2667
+    },
+    "snapshot": {
+     "kept": [
+      "rust",
+      "salary",
+      "timezone"
+     ],
+     "tokens": 247,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 2495
+    }
+   }
+  },
+  {
+   "id": "globex-api",
+   "constraints": 3,
+   "arms": {
+    "paste": {
+     "kept": [
+      "v1-sunset",
+      "rate-limit"
+     ],
+     "tokens": 41,
+     "moved_by_hand_words": 27,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 3248
+    },
+    "capsule": {
+     "kept": [
+      "v1-sunset",
+      "no-breaking",
+      "rate-limit"
+     ],
+     "tokens": 143,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 3259
+    },
+    "snapshot": {
+     "kept": [
+      "v1-sunset",
+      "no-breaking",
+      "rate-limit"
+     ],
+     "tokens": 262,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 3175
+    }
+   }
+  },
+  {
+   "id": "harbor-trip",
+   "constraints": 4,
+   "arms": {
+    "paste": {
+     "kept": [
+      "vegetarian",
+      "budget",
+      "flight"
+     ],
+     "tokens": 51,
+     "moved_by_hand_words": 33,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 2576
+    },
+    "capsule": {
+     "kept": [
+      "dates",
+      "vegetarian",
+      "budget",
+      "flight"
+     ],
+     "tokens": 145,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 2005
+    },
+    "snapshot": {
+     "kept": [
+      "dates",
+      "vegetarian",
+      "budget",
+      "flight"
+     ],
+     "tokens": 247,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 1489
+    }
+   }
+  },
+  {
+   "id": "northwind-dashboard",
+   "constraints": 3,
+   "arms": {
+    "paste": {
+     "kept": [
+      "on-prem",
+      "refresh",
+      "colourblind"
+     ],
+     "tokens": 51,
+     "moved_by_hand_words": 31,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 2889
+    },
+    "capsule": {
+     "kept": [
+      "on-prem"
+     ],
+     "tokens": 108,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 2260
+    },
+    "snapshot": {
+     "kept": [
+      "on-prem",
+      "refresh",
+      "colourblind"
+     ],
+     "tokens": 269,
+     "moved_by_hand_words": 1,
+     "empty": false,
+     "broken": [],
+     "reasked": false,
+     "answer_chars": 1996
+    }
+   }
+  }
+ ],
+ "summary": {
+  "paste": {
+   "kept_pct": 90.0,
+   "tokens": 320,
+   "kept_per_100_tokens": 5.62,
+   "empty": 0,
+   "moved_by_hand_words": 204,
+   "broken": 0,
+   "reasked": 0
+  },
+  "capsule": {
+   "kept_pct": 90.0,
+   "tokens": 875,
+   "kept_per_100_tokens": 2.06,
+   "empty": 0,
+   "moved_by_hand_words": 6,
+   "broken": 0,
+   "reasked": 0
+  },
+  "snapshot": {
+   "kept_pct": 100.0,
+   "tokens": 1573,
+   "kept_per_100_tokens": 1.27,
+   "empty": 0,
+   "moved_by_hand_words": 6,
+   "broken": 0,
+   "reasked": 0
+  },
+  "verdict": {
+   "capsule_beats_paste_by_20": false,
+   "capsule_within_3x_tokens": true,
+   "pass": false
+  }
+ }
+}

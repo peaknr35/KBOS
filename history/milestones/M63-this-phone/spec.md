@@ -28,7 +28,7 @@ suggest back. Notes, ideas, reminders and calendar come in through Apple Shortcu
 - **Guide:** `docs/connect/iphone.md`, the three Shortcuts step by step (Save to KBOS, KBOS sync, KBOS reminders).
 
 ## Acceptance test
-- `quality/tests/unit/test_phone.py`:
+- `quality/tests/unit/connect/test_phone.py`:
   - each level refuses what's above it;
   - a synced note is searchable and updates in place;
   - a due promise is suggested once;

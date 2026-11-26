@@ -13,3 +13,13 @@
 | `graphview/` | not the dashboard: `main.ts` is the offline `graph.html` viewer for `kbos graphify` (`npm run build:graphview`) |
 
 Rules for the whole UI: `../CONTEXT.md`. Verify: `cd app/web && npm run build`.
+
+## Work here (the contract)
+- **Load:** this file, then the one screen, component or module the change needs. If the task is in a subfolder (`brain/`, `components/`, `graphview/`, `lib/`, `screens/`…), read that folder's guide next and stop reading here.
+- **Skip:** `../dist/`, `../node_modules/`, `../public/`; anything this guide doesn't name.
+- **Process:**
+    1. Change the one file; requests go through `src/lib/api.ts`.
+    2. Run `npm run build` in `app/web` (typecheck + bundle).
+    3. Open the screen in the browser and check it.
+- **Outputs:** the changed source, built by `npm run build`.
+- **Human check:** The owner opens the screen: it shows what changed, and shows bad news (what waits, what failed) as clearly as good news.

@@ -19,5 +19,15 @@ respect approval. Every case is system-neutral, so KBOS, Mem0 and Letta are scor
 - The reported number is the held-out score; held-out failures are not read while improving a system.
 - `must_not` is checked on the raw text a system returns, the same for every system.
 
+## Work here (the contract)
+- **Load:** this file, then the one case or result file you need (find cases by name, never by reading them all). If the task is in a subfolder (`results/`), read that folder's guide next and stop reading here.
+- **Skip:** `../portability/`; anything this guide doesn't name.
+- **Process:**
+    1. Copy the nearest case as a starting point; one behaviour per case.
+    2. Never edit a case after a run that reported it; add a new one.
+    3. Run `kbos eval run --provider stub --only <id>`, then `--strict` for all.
+- **Outputs:** one case file (or one dated result file); nothing else.
+- **Human check:** The owner reads the case's description: it states what must and must not happen, in their words.
+
 ## Verify
-`kbos bench trust` · `.venv/Scripts/python -m pytest -q quality/tests/unit/test_trustbench.py`
+`kbos bench trust` · `.venv/Scripts/python -m pytest -q quality/tests/unit/runtime/test_trustbench.py`

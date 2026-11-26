@@ -19,7 +19,8 @@ from .audit import Finding
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 PUBLIC = {"/healthz", "/readyz", "/api/integrations/whatsapp/webhook",        # open on purpose (api/app.py HOST_EXEMPT, health)
-          "/api/tool-gateway/call"}         # code mode (M51): a one-time script token per call instead of the API token
+          "/api/tool-gateway/call",         # code mode (M51): a one-time script token per call instead of the API token
+          "/api/capsules/shared/{token}"}   # a share link (M68): the 192-bit token is the key, hashed, ≤7 days, revocable
 AUTH_DEPS = {"caller", "board_person"}
 EVIL_ORIGIN = "https://evil.example"
 

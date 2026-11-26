@@ -23,3 +23,13 @@ case nobody is making). Loaded by `app/src/kbos/runtime/council.py`.
 Private named lenses (a seat modelled on a public figure's published work, labelled a simulation) live in
 `data/council/lenses/<slug>/lens.yaml`, made with `kbos council lens add`. Your default board and board mode:
 `data/council/roster.json` (`kbos council board`).
+
+## Work here (the contract)
+- **Load:** this file, then the one file the task names. If the task is in a subfolder (`seats/`), read that folder's guide next and stop reading here.
+- **Skip:** `../agents/`, `../policies/`, `../review/`, `../security/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Copy the nearest existing file as the starting point; keep its shape.
+    2. No secrets here: name the env var; the value lives in `.env`.
+    3. Run `kbos doctor` (and the eval or test this guide names), and read the rows for what you changed.
+- **Outputs:** one config, rule or stage file.
+- **Human check:** The owner reads the changed file and the doctor row: the system now behaves as the file says.

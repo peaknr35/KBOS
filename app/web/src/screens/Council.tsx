@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Download, Gavel, Loader2, Play, Printer, ShieldAlert, DoorOpen, DoorClosed } from "lucide-react";
 import { api } from "../lib/api";
+import { useLoad } from "../lib/useLoad";
 import { ago, download, tokens, usd } from "../lib/format";
 import { Markdown } from "../components/Markdown";
-import { Empty, StatusBadge, toast } from "../components/ui";
+import { Empty, LoadError, StatusBadge, toast } from "../components/ui";
 
 type Seat = { key: string; name: string; pillar: string; question: string; kind: "role" | "lens"; guard?: boolean; dissent?: boolean };
 type Card = {
@@ -13,13 +14,20 @@ type Card = {
   risk: string; change_mind: string; this_week: string; question: string; broken?: boolean;
 };
 
+const NO_SEATS: Seat[] = [];
+const ASK_ROSTER: { board: string; default: string[] } = { board: "ask", default: [] };
 const BAND: Record<string, string> = { GO: "var(--ok)", "GO WITH CONDITIONS": "var(--accent)", RESHAPE: "var(--warn)", "DON'T DO IT": "var(--bad)", WAIT: "var(--warn)" };
 
 export function Council() {
   const [params, setParams] = useSearchParams();
-  const [seats, setSeats] = useState<Seat[]>([]);
-  const [roster, setRoster] = useState<{ board: string; default: string[] }>({ board: "ask", default: [] });
-  const [list, setList] = useState<any[]>([]);
+  const board = useLoad(() => api<{ seats: Seat[]; roster: { board: string; default: string[] } }>("/api/council/seats"));
+  const seats = board.data?.seats ?? NO_SEATS;
+  const roster = board.data?.roster ?? ASK_ROSTER;
+  const hist = useLoad(() => api<any[]>("/api/council"));
+  const list = hist.data || [];
+  const loadList = hist.reload;
+  const [detailErr, setDetailErr] = useState<string | null>(null);   // the open council didn't load, or its refresh failed
+  const [again, setAgain] = useState(0);                             // Retry: run the detail effect once more
   const [loaded, setDetail] = useState<any>(null);
   const [question, setQuestion] = useState("");
   const [quick, setQuick] = useState(true);
@@ -30,20 +38,16 @@ export function Council() {
   const sel = params.get("run");
   const detail = loaded?.run?.id === sel ? loaded : null; // never show the previous council while the next one loads
 
-  const loadList = () => api<any[]>("/api/council").then(setList).catch(() => {});
-  useEffect(() => {
-    api<{ seats: Seat[]; roster: any }>("/api/council/seats").then((r) => { setSeats(r.seats); setRoster(r.roster); }).catch((e) => toast(e.message, "bad"));
-    loadList();
-  }, []);
-  useEffect(() => { setDetail(null); setRound(""); setReply(""); }, [sel]);
+  useEffect(() => { setDetail(null); setRound(""); setReply(""); setDetailErr(null); }, [sel]);
   useEffect(() => {
     if (!sel) return;
     let stop = false;
-    const load = () => api<any>(`/api/council/${sel}`).then((d) => { if (!stop) setDetail(d); }).catch(() => {});
+    const load = () => api<any>(`/api/council/${sel}`).then((d) => { if (!stop) { setDetail(d); setDetailErr(null); } })
+      .catch((e) => { if (!stop) setDetailErr(e.message || "The request failed"); });
     load();
     const t = setInterval(() => { if (!["done", "failed", "canceled"].includes(detail?.run?.status)) load(); }, 2500);
     return () => { stop = true; clearInterval(t); };
-  }, [sel, detail?.run?.status]); // eslint-disable-line
+  }, [sel, detail?.run?.status, again]); // eslint-disable-line
 
   useEffect(() => { if (detail?.run?.status) loadList(); }, [detail?.run?.status]); // eslint-disable-line
 
@@ -89,6 +93,7 @@ export function Council() {
               <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} /> Quick: 4 seats, 2 rounds (full: 5–7 seats, 3 rounds)</label>
             </div>
             <div className="small muted">Seats {pick.length ? `(${pick.length} picked)` : roster.board === "ask" ? "(the Chair recommends, you confirm)" : roster.board === "auto" ? "(the Chair picks)" : "(your default board)"}</div>
+            {board.error && <LoadError what="the council seats" error={board.error} retry={board.retry} busy={board.loading} />}
             <div className="row" style={{ gap: 6 }}>
               {seats.map((s) => (
                 <button key={s.key} title={s.question} aria-pressed={pick.includes(s.key)}
@@ -103,6 +108,7 @@ export function Council() {
               {busy ? <Loader2 size={15} className="spin" /> : <Play size={15} />} Convene the council
             </button>
           </div>
+          {hist.error && <LoadError what="past councils" error={hist.error} retry={hist.retry} busy={hist.loading} />}
           {list.map((r) => (
             <button key={r.id} className={`research-item ${sel === r.id ? "active" : ""}`} onClick={() => setParams({ run: r.id })}>
               <span className="row" style={{ gap: 6 }}><StatusBadge status={r.status} /><span className="spacer" /><span className="small muted">{ago(r.created_at)}</span></span>
@@ -111,12 +117,15 @@ export function Council() {
           ))}
         </div>
 
-        {!detail && sel ? (
+        {!detail && sel && detailErr ? (
+          <div><LoadError what="this council" error={detailErr} retry={() => { setDetailErr(null); setAgain((n) => n + 1); }} /></div>
+        ) : !detail && sel ? (
           <div className="muted"><Loader2 size={14} className="spin" /> Loading the council…</div>
         ) : !detail ? (
           <Empty icon={<Gavel size={34} />} title="No council open">Write a decision on the left, or open a past council. From a terminal: <code>kbos council "…" --quick</code>.</Empty>
         ) : (
           <div className="col" style={{ minWidth: 0 }}>
+            {detailErr && <LoadError what="the latest state of this council (this is the last one that loaded)" error={detailErr} retry={() => { setDetailErr(null); setAgain((n) => n + 1); }} />}
             <div className="card">
               <div className="row">
                 <h3 style={{ margin: 0 }} className="ellipsis">{detail.run.goal}</h3>

@@ -157,7 +157,7 @@ function CardDrawer({ id, data, onOpen, onClose }: { id: string; data: BoardData
     .catch((e) => toast(e.message, "bad"));
   useEffect(() => {
     load();
-    const t = setInterval(() => api<BoardCard>(`/api/board/cards/${id}`).then(setC).catch(() => {}), 3000);
+    const t = setInterval(() => api<BoardCard>(`/api/board/cards/${id}`).then(setC).catch(() => {}), 3000);   // quiet on purpose: a 3 s poll of the open card; load() above reports a failure
     return () => clearInterval(t);
   }, [id]); // eslint-disable-line
   const call = async (path: string, body: any, method = "POST") => {

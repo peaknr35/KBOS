@@ -54,7 +54,8 @@ def check(settings: Settings, cfg: ConnectorCfg) -> str:
 # ---------------- the session-start hook (M66): KBOS memory arrives before you type ----------------
 HOOK_MARK = "kbos context --for-hook"
 OBSERVE_MARK = "kbos observe --for-hook"          # M67: the per-prompt observer (silent until it earns speaking)
-HOOKS = {"SessionStart": HOOK_MARK, "UserPromptSubmit": OBSERVE_MARK}
+RECEIPT_MARK = "kbos receipt --for-hook"          # M68: every answer gets a receipt ID (a pointer; nothing is saved)
+HOOKS = {"SessionStart": HOOK_MARK, "UserPromptSubmit": OBSERVE_MARK, "Stop": RECEIPT_MARK}
 
 
 def hook_command(mark: str = HOOK_MARK) -> str:
@@ -65,7 +66,8 @@ def hook_command(mark: str = HOOK_MARK) -> str:
 def hook_entry() -> dict:
     """What `kbos connect claude-code --hook` adds to ~/.claude/settings.json (shown to you before it is written)."""
     return {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": hook_command(HOOK_MARK), "timeout": 10}]}],
-                      "UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook_command(OBSERVE_MARK), "timeout": 5}]}]}}
+                      "UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook_command(OBSERVE_MARK), "timeout": 5}]}],
+                      "Stop": [{"hooks": [{"type": "command", "command": hook_command(RECEIPT_MARK), "timeout": 5}]}]}}
 
 
 def _load(path: Path) -> dict:
@@ -93,6 +95,130 @@ def install_hook(path: Path | None = None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return path
+
+
+def refresh_hooks(path: Path | None = None) -> list[str]:
+    """Keep an opted-in install current. Three independent sets, each only where it's already in settings.json: the
+    session hooks (adding ones a newer version brought), the guard, and the capture hooks. Commands pointing at an old
+    Python are fixed. Never installs a set for someone who hasn't (or who removed it). Returns the events changed."""
+    path = path or CLAUDE_HOME / "settings.json"
+    try:
+        hooks = _load(path).get("hooks", {})
+    except (OSError, ValueError):
+        return []
+
+    def cmds(event: str, mark: str) -> list:
+        return [h.get("command", "") for g in hooks.get(event, []) for h in g.get("hooks", []) if mark in str(h.get("command", ""))]
+
+    changed: list[str] = []
+    sets = ((HOOKS, install_hook), ({"PreToolUse": GUARD_MARK}, install_guard),
+            ({e: CAPTURE_MARK for e in CAPTURE_EVENTS}, install_capture))
+    for marks, install in sets:
+        present = {e: cmds(e, m) for e, m in marks.items()}
+        if not any(present.values()):
+            continue                                          # never turned on: left alone
+        stale = [e for e, m in marks.items() if present[e] != [hook_command(m)]]
+        if stale:
+            install(path)
+            changed += stale
+    return changed
+
+
+# ---------------- save now, process later (M73 part 4): SessionEnd + PreCompact, opt-in ----------------
+CAPTURE_MARK = "kbos inbox-save"
+CAPTURE_EVENTS = ("SessionEnd", "PreCompact")
+
+
+def capture_entry() -> dict:
+    return {e: [{"hooks": [{"type": "command", "command": hook_command(CAPTURE_MARK), "timeout": 10}]}]
+            for e in CAPTURE_EVENTS}
+
+
+def capture_installed(path: Path | None = None) -> bool:
+    try:
+        hooks = _load(path or CLAUDE_HOME / "settings.json").get("hooks", {})
+    except (OSError, ValueError):
+        return False
+    return any(CAPTURE_MARK in str(h.get("command", "")) for e in CAPTURE_EVENTS for g in hooks.get(e, [])
+               for h in g.get("hooks", []))
+
+
+def install_capture(path: Path | None = None) -> Path:
+    path = path or CLAUDE_HOME / "settings.json"
+    data = _load(path)
+    hooks = data.setdefault("hooks", {})
+    for event, groups in capture_entry().items():
+        hooks[event] = _without_hook(hooks.get(event, []), CAPTURE_MARK) + groups
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return path
+
+
+def remove_capture(path: Path | None = None) -> bool:
+    path = path or CLAUDE_HOME / "settings.json"
+    data = _load(path)
+    hooks = data.get("hooks", {})
+    changed = False
+    for event in CAPTURE_EVENTS:
+        groups = hooks.get(event, [])
+        kept = _without_hook(groups, CAPTURE_MARK)
+        if kept != groups:
+            changed = True
+            if kept:
+                hooks[event] = kept
+            else:
+                hooks.pop(event)
+    if not changed:
+        return False
+    if not hooks:
+        data.pop("hooks", None)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return True
+
+
+# ---------------- the guard (M73 part 1): a PreToolUse hook, opt-in on its own because it blocks ----------------
+GUARD_MARK = "kbos guard --for-hook"
+GUARD_MATCHER = "Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell"
+
+
+def guard_entry() -> dict:
+    return {"matcher": GUARD_MATCHER, "hooks": [{"type": "command", "command": hook_command(GUARD_MARK), "timeout": 5}]}
+
+
+def guard_installed(path: Path | None = None) -> bool:
+    try:
+        groups = _load(path or CLAUDE_HOME / "settings.json").get("hooks", {}).get("PreToolUse", [])
+    except (OSError, ValueError):
+        return False
+    return any(GUARD_MARK in str(h.get("command", "")) for g in groups for h in g.get("hooks", []))
+
+
+def install_guard(path: Path | None = None) -> Path:
+    """Add the guard to PreToolUse, keeping everything else (an older KBOS guard is replaced, never doubled)."""
+    path = path or CLAUDE_HOME / "settings.json"
+    data = _load(path)
+    hooks = data.setdefault("hooks", {})
+    hooks["PreToolUse"] = _without_hook(hooks.get("PreToolUse", []), GUARD_MARK) + [guard_entry()]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return path
+
+
+def remove_guard(path: Path | None = None) -> bool:
+    path = path or CLAUDE_HOME / "settings.json"
+    data = _load(path)
+    groups = data.get("hooks", {}).get("PreToolUse", [])
+    kept = _without_hook(groups, GUARD_MARK)
+    if kept == groups:
+        return False
+    if kept:
+        data["hooks"]["PreToolUse"] = kept
+    else:
+        data["hooks"].pop("PreToolUse")
+        if not data["hooks"]:
+            data.pop("hooks")
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return True
 
 
 def remove_hook(path: Path | None = None) -> bool:

@@ -28,3 +28,13 @@ A stage result can be right in one way and wrong in another, so checks are recor
   `replaces`) and everything made from the old one gets `stale_reason` plus an `artifact_stale` event. Nothing is deleted
   or rerun on its own; `run_detail()["stale"]` lists them.
 - **outcome:** it serves the brief. The verifier decides, then you. A parser can't certify that.
+
+## Work here (the contract)
+- **Load:** this file, then the one file the task names.
+- **Skip:** `../config/`, `../kits/`, `../playbooks/`, `../rubrics/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Copy the nearest existing file as the starting point; keep its shape.
+    2. No secrets here: name the env var; the value lives in `.env`.
+    3. Run `kbos doctor` (and the eval or test this guide names), and read the rows for what you changed.
+- **Outputs:** one config, rule or stage file.
+- **Human check:** The owner reads the changed file and the doctor row: the system now behaves as the file says.

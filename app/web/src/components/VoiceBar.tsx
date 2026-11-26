@@ -32,7 +32,7 @@ export function VoiceBar() {
   const [liveOn, setLiveOn] = useState(false);
   const [heard, setHeard] = useState("");
 
-  const load = () => api<VoiceState>("/api/voice").then(setSt).catch(() => {});
+  const load = () => api<VoiceState>("/api/voice").then(setSt).catch(() => {});   // quiet on purpose: the voice bar is an extra; it keeps its last state if this can't be read
   useEffect(() => {
     load();
     return onActivity((e) => {
@@ -57,7 +57,7 @@ export function VoiceBar() {
   }
   async function startLive() {
     endHandsFree();
-    const lv = new LiveVoice(onLive, (task) => api("/api/voice/played", { body: { task_id: task.id, version: task.version } }).then(load).catch(() => {}));
+    const lv = new LiveVoice(onLive, (task) => api("/api/voice/played", { body: { task_id: task.id, version: task.version } }).then(load).catch(() => {}));   // quiet on purpose: a best-effort 'played' receipt; nothing for the owner to act on
     try { await lv.start(); liveRef.current = lv; setLiveOn(true); }
     catch { lv.stop(); toast("Microphone access was denied", "bad"); }
   }
@@ -69,13 +69,13 @@ export function VoiceBar() {
     audioEl.current = null;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeaking(false);
-    if (tell) api("/api/voice/stop", { method: "POST" }).catch(() => {});
+    if (tell) api("/api/voice/stop", { method: "POST" }).catch(() => {});   // quiet on purpose: best-effort; playback has already stopped in this browser
   }
 
   function say(text: string, audio: string | null, receipt?: { task_id: string; version: number }) {
     stopSpeaking(false);
     if (!text) return;
-    const done = () => { setSpeaking(false); if (receipt) api("/api/voice/played", { body: receipt }).then(load).catch(() => {}); };
+    const done = () => { setSpeaking(false); if (receipt) api("/api/voice/played", { body: receipt }).then(load).catch(() => {}); };   // quiet on purpose: a best-effort 'played' receipt; nothing for the owner to act on
     setSpeaking(true);
     if (audio) {
       const el = new Audio(`data:audio/wav;base64,${audio}`);

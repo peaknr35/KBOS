@@ -1,22 +1,23 @@
 """Action tools (M12): call HTTP APIs, read/write spreadsheets, query SQLite — inside a run's workspace.
 
 Anything that changes the outside world pauses for your approval (non-GET HTTP, writing a database). Files live in
-`data/runs/<run-id>/files/`; paths can't escape it. `http_request` refuses private, loopback and link-local hosts.
+`data/runs/<run-id>/files/`; paths can't escape it. `http_request` refuses private, loopback and link-local hosts,
+and connects to the exact address it checked (one DNS lookup, so a second answer can't rebind it).
 """
 
 from __future__ import annotations
 
 import csv
 import io
-import ipaddress
 import json
 import re
-import socket
 import sqlite3
 from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
+
+from .web_search import _pinned, read_capped
 
 MAX_ROWS = 200
 MAX_BODY = 6000
@@ -41,24 +42,33 @@ def http_needs_approval(args: dict) -> bool:
     return str(args.get("method", "GET")).upper() not in ("GET", "HEAD")
 
 
-def _public_host(url: str) -> None:
-    host = urlparse(url).hostname or ""
-    if urlparse(url).scheme not in ("http", "https") or not host:
+def _public_host(url: str) -> str:
+    """Refuse non-http(s) URLs and hosts with any private, loopback, link-local, reserved or multicast address.
+    Returns the URL with its host swapped for the address that was checked, so the request needs no second lookup."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("only http(s) URLs")
-    for info in socket.getaddrinfo(host, None):
-        ip = ipaddress.ip_address(info[4][0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            raise ValueError(f"{host} resolves to a private address — refused")
+    return _pinned(url)
 
 
 async def http_request(svc, args, ctx) -> dict:
     method, url = str(args.get("method", "GET")).upper(), str(args.get("url", ""))
-    _public_host(url)
+    pinned = _public_host(url)   # the only DNS lookup: every address is checked, the first one is used
+    headers = {k: str(v) for k, v in (args.get("headers") or {}).items()}
     body = args.get("json")
     async with httpx.AsyncClient(transport=svc.transport, timeout=30, follow_redirects=False) as c:
-        r = await c.request(method, url, headers={k: str(v) for k, v in (args.get("headers") or {}).items()},
-                            json=body if body is not None else None)
-    text = r.text[:MAX_BODY]
+        if svc.transport is None:   # real network: go to the checked address, keep the name for Host and TLS
+            headers = {k: v for k, v in headers.items() if k.lower() != "host"}
+            headers["Host"] = httpx.URL(url).netloc.decode()
+            req = c.build_request(method, pinned, headers=headers, json=body if body is not None else None,
+                                  extensions={"sni_hostname": httpx.URL(url).host})
+        else:
+            req = c.build_request(method, url, headers=headers, json=body if body is not None else None)
+        r = await c.send(req, stream=True)
+        try:
+            text = (await read_capped(r, MAX_BODY * 4))[:MAX_BODY]   # the byte cap leaves room for multi-byte text
+        finally:
+            await r.aclose()
     return {"summary": f"{method} {urlparse(url).hostname} → {r.status_code}", "content": f"HTTP {r.status_code}\n{text}"}
 
 

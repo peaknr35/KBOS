@@ -5,6 +5,8 @@
 config/settings.toml
 factory/config/settings.toml
 data/
+# a copy of the live data folder (C:/KBOS-data): database and secrets, never commit
+KBOS-data/
 secrets/
 
 # reference + archive material (large, not ours)
@@ -30,6 +32,9 @@ app/packages/obsidian-plugin/main.js
 # os
 .DS_Store
 Thumbs.db
+
+# editor auto-save copies (VS Code "Local History"): never project content
+.history/
 
 # your LLM-maintained wiki (private, like data/)
 KB OS/

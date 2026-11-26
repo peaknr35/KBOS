@@ -62,7 +62,7 @@ def _stem(word: str) -> str:
 
 def _hits(terms: list[str], text: str) -> int:
     """How many of the request's key terms (by stem) appear in the memory."""
-    words = {w for w in re.findall(r"[a-z0-9]+", text.lower())}
+    words = {w for w in re.findall(r"[^\W_]+", text.lower())}   # any script (M74): "Zürich", "Peña"
     return sum(1 for t in terms if any(w.startswith(_stem(t)) for w in words))
 
 
@@ -206,6 +206,7 @@ def recall(conn: sqlite3.Connection, query: str, profile: str = "answer", budget
     from ..metamemory.confirm import unconfirmed_ids
     stale = unconfirmed_ids(conn, [m["id"] for m in ranked[:limit] if m.get("status") == "active"], confirm_after_days)
     for m in ranked[:limit]:
+        said = m["content"]
         if m.get("_replaced"):                # history question: the old value, labelled as replaced
             line = f"- [{m['kind']}, OLD] {m['content']} (from {m['created_at'][:10]}; replaced on {m.get('_replaced_on', '?')})"
         elif m["id"] in contested:
@@ -214,11 +215,18 @@ def recall(conn: sqlite3.Connection, query: str, profile: str = "answer", budget
             label = (f"{m['kind']}, exception" if m.get("subject") == "exception"          # M66: a one-off, not the rule
                      else f"{m['kind']}, COUNTERFACTUAL" if m.get("subject") == "counterfactual"   # M67: a road not taken
                      else m["kind"])
-            line = (f"- [{label}] {m['content']} (since {m['created_at'][:10]}{', linked' if m.get('_linked') else ''}"
-                    + (f"; unconfirmed since {stale[m['id']]}" if m["id"] in stale else "") + ")")
+            # "I left Contoso and joined Fabrikam" is current, but it names the value it replaced: a question about
+            # now gets the sentence with that value left out (a question about the past gets it whole).
+            olds = [] if history or asks_about_past(query) else [
+                v for v in _replaced_values(conn, m) if not _names(query, v)]     # the question names it: hand it whole
+            said = without_replaced(m["content"], m.get("value") or "", olds)
+            line = (f"- [{label}] {said} (since {m['created_at'][:10]}{', linked' if m.get('_linked') else ''}"
+                    + (f"; unconfirmed since {stale[m['id']]}" if m["id"] in stale else "")
+                    + ("; the value it replaced is left out: ask about the past to see it" if said != m["content"] else "") + ")")
         if used + len(line) > budget:
             break
         used += len(line) + 1
+        m["said"] = said        # what this request is handed; `content` stays as stored. Callers that print items use this.
         lines.append(line); ids_out.append(m["id"]); items.append(m)
     disputed_ids = []
     for m in disputed:
@@ -266,6 +274,86 @@ def decayed_score(m: dict, rank: float, t_now: str) -> float:
     fresh = 1.0 if m.get("pinned") else 0.5 ** (age / HALF_LIFE_DAYS.get(m.get("kind", ""), 180))
     helped, hurt = min(int(m.get("helped") or 0), 5), min(int(m.get("hurt") or 0), 5)
     return (1.0 / (1.0 + rank)) * (0.6 + 0.4 * fresh) * (1.0 + 0.1 * helped - 0.15 * hurt)
+
+
+EARLIER = "[earlier value]"
+# A question about the past that HISTORY does not catch ("did I ever work at Contoso", "what was my last job"): it
+# is handed the sentence whole. Wider than HISTORY on purpose: this one only decides masking, never which memories match.
+PAST_ASK = re.compile(r"(?i)\b(ever|did (i|we)|(was|were) (my|our|i|we)|last|earlier|prior|former|formerly|"
+                      r"old \w+|at the time)\b")
+# The words that tie a value to "this is what changed": only a value shortly after one of them (same clause) is masked.
+_CUE = (r"(?:(?<!\w)(?:left|leaving|quit|quitting|resigned from|no longer|not|no more|from|instead of|rather than|"
+        r"used to|after|stopped|dropped|ditched|replaced|formerly|previously|away from|out of|was|were|sold|traded in|"
+        r"gave up|given up|rid of|cancell?ed|retired|abandoned|closed|ended|removed|swapped|switched)(?!\w)|n['’]t(?!\w))")
+_GAP = r"(?:[^\w,;:.!?]+[\w'’\-]+){0,4}?[^\w,;:.!?]+"      # up to four words, never across a clause break
+# Somebody else's clause ("my sister still lives in Cork", "and she left Cork"): their fact, not the replaced one.
+# "My employer is no longer Contoso" is your own fact, so a subject followed by is/are/was does not count.
+_OTHER = re.compile(r"(?i)(?:^|\b(?:and|but|while|whereas|though|although|so|yet|where|because)\s)\s*"
+                    r"(?:he|she|they|(?:my|our|his|her|their)\s+[\w'’\-]+)\s+(?!(?:is|are|was|were|isn['’]t|aren['’]t|wasn['’]t)\b)"
+                    r"(?!.*\b(?:I|we)\b)", re.S)
+
+
+def asks_about_past(query: str) -> bool:
+    return bool(HISTORY.search(query or "") or PAST_ASK.search(query or ""))
+
+
+def _clean(old: str) -> str:
+    return re.sub(r"\s*\(against\)$", "", (old or "").strip().lower())
+
+
+def _names(query: str, old: str) -> bool:
+    """The question itself says the replaced value ("did I work at Contoso")."""
+    old = _clean(old)
+    return len(old) >= 2 and bool(re.search(rf"(?<!\w){re.escape(old)}(?!\w)", query or "", re.I))
+
+
+def without_replaced(content: str, value: str, old_values: list[str]) -> str:
+    """The sentence with each replaced value masked: "I left Contoso and joined Fabrikam" -> "I left [earlier value]
+    and joined Fabrikam". The stored memory is unchanged; only what a question about now is handed. Only a mention
+    tied to the change is masked (shortly after left / no longer / not / from / after …, in the same clause, and not
+    in a clause about somebody else): "my sister still lives in Cork" stays. When the sentence writes the value with
+    a capital, only capitalised mentions count ("Go" the employer, not "I go"). An old value that is part of the
+    current one ("York" in "New York") is never masked."""
+    current = (value or "").lower()
+    spans: list[tuple[int, int]] = []
+    for old in dict.fromkeys(old_values):
+        old = _clean(old)
+        if len(old) < 2 or old == current or re.search(rf"(?<!\w){re.escape(old)}(?!\w)", current):
+            continue
+        words = r"\W+".join(re.escape(w) + r"(?:e?s)?" for w in old.split())      # values are kept singular
+        hits = list(re.finditer(rf"{_CUE}{_GAP}(?P<v>{words})(?!\w)", content, flags=re.I))
+        if any(h.group("v")[:1].isupper() for h in re.finditer(rf"(?<!\w)(?P<v>{words})(?!\w)", content, flags=re.I)):
+            hits = [h for h in hits if h.group("v")[:1].isupper()]
+        for h in hits:
+            clause = re.split(r"[,;:.!?]", content[:h.start()])[-1]
+            if not _OTHER.search(clause):
+                spans.append(h.span("v"))
+    end = len(content) + 1
+    for a, b in sorted(set(spans), reverse=True):
+        if b <= end:                          # two old values can share words: mask a stretch once
+            content, end = content[:a] + EARLIER + content[b:], a
+    return content
+
+
+def _replaced_values(conn: sqlite3.Connection, m: dict, hops: int = 3) -> list[str]:
+    """The values of the memories this one replaced (and the ones those replaced), for the same predicate."""
+    if not m.get("predicate") or m.get("status") != "active":
+        return []
+    out, ids, seen = [], [m["id"]], {m["id"]}
+    for _ in range(hops):
+        if not ids:
+            break
+        marks = ",".join("?" * len(ids))
+        try:
+            olds = rows(conn.execute(f"SELECT id, value FROM memories WHERE status='superseded' AND predicate=? "
+                                     f"AND superseded_by IN ({marks})", (m["predicate"], *ids)).fetchall())
+        except DBOperationalError:      # before the predicate / superseded_by columns
+            return out
+        olds = [o for o in olds if o["id"] not in seen]
+        seen.update(o["id"] for o in olds)
+        out += [o["value"] for o in olds if o["value"]]
+        ids = [o["id"] for o in olds]
+    return out
 
 
 def _rivals_of(conn: sqlite3.Connection, conflict_ids: list[str]) -> set[str]:

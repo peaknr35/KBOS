@@ -69,8 +69,8 @@ class EvidencePacket:
             when = f" (says {it.dated})" if it.dated else ""        # the date it mentions that matches the question (M56)
             lines.append(f"[{it.id}] {meta} ({it.date[:10]}){when} {it.location}{flag}\n{it.passage}")
         if self.missing:
-            lines.append(f"(Not found in these passages: {', '.join(self.missing)}. If the question needs them, say which "
-                         "part the notes don't cover instead of filling it in.)")
+            lines.append(f"(Not found in these passages: {', '.join(self.missing)}. If the question needs one, write "
+                         "\"I don't know: missing <it>\" for it instead of filling it in, and ask the user for it.)")
         lines.append("</evidence>")
         return "\n".join(lines)
 
@@ -82,13 +82,18 @@ class EvidencePacket:
         return [asdict(i) for i in self.items if i.id in used]
 
 
+# A word in any script: letters and digits, so "Zürich", "Peña" and "Москва" match their key terms (M74). Underscore
+# still splits words, as the ASCII pattern did.
+WORD = re.compile(r"[^\W_]+")
+
+
 def _stem(word: str) -> str:
     return word[:max(4, len(word) - 2)] if len(word) > 4 else word
 
 
 def _covers(terms: list[str], text: str) -> set[str]:
     """Which of the question's key terms (by stem) a passage contains."""
-    words = set(re.findall(r"[a-z0-9]+", text.lower()))
+    words = set(WORD.findall(text.lower()))
     return {t for t in terms if any(w.startswith(_stem(t)) for w in words)}
 
 
@@ -145,7 +150,7 @@ def build_packet(hits, budget_tokens: int, top_k: int, min_coverage: float,
         if fingerprint in seen_text:   # same passage from a duplicate file: sending it twice is wasted context
             continue
         seen_text.add(fingerprint)
-        words = set(re.findall(r"[a-z0-9]+", h.text.lower()))
+        words = set(WORD.findall(h.text.lower()))
         if terms and h.chunk_id not in pinned_chunks and any(_similar(words, w) >= NEAR_DUPLICATE for w in picked_words):
             continue                   # says what a chosen passage already says: room for something new instead
         cap = 2 + len(pinned_chunks) if h.document_id in pinned_docs else 2

@@ -16,5 +16,5 @@ recall, and semantic synapses during sleep. Off by default; never required.
 - search/recall fusion; `kbos embed [--dry-run]`; sync embeds new passages; sleep embeds new memories
 
 ## Acceptance test
-`pytest tests/unit/test_semantic.py` — "car service" finds "Automobile upkeep…" only with embeddings; unreachable
+`pytest tests/unit/memory/test_semantic.py` — "car service" finds "Automobile upkeep…" only with embeddings; unreachable
 embedder falls back to keywords.

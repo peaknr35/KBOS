@@ -111,7 +111,7 @@ async def test_whatsapp_task_and_agent_capture(services, monkeypatch):
     async def fake_send(svc, to, text):
         sent.append(text)
     monkeypatch.setattr(whatsapp, "send_text", fake_send)
-    services.settings.integrations.whatsapp_allowed_numbers = []
+    services.settings.integrations.whatsapp_allowed_numbers = ["351"]
     await whatsapp.handle_message(services, {"id": "w1", "from": "351", "text": "/task Book the venue\nfor 12 people"})
     card = services.board.list(status="inbox")[0]
     assert card["title"] == "Book the venue" and card["brief"] == "for 12 people" and "Inbox" in sent[-1]

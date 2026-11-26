@@ -1,0 +1,8 @@
+id: retrieval-hard
+area: retrieval
+description: A harder search test over a made-up bakery's 40 documents (evals/fixtures/retrieval-brindle.yaml), many of them near-twins (one per shop, per season, retail and wholesale). 69 questions are worded the way staff ask, not the way the documents are written, and each has one document that must come first. 14 questions cannot be answered from these documents, and there the evidence must not be strong. "grounded" is the share of all 83 that came out right. The floor is the first measured score, so a regression fails while the gap stays visible.
+input:
+  type: retrieval_recall
+  file: fixtures/retrieval-brindle.yaml
+expect:
+  at_least: { grounded: 0.79 }   # measured 66/83 (0.795): first evidence 57/69, held back 9/14

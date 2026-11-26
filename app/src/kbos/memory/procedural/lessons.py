@@ -73,8 +73,9 @@ def get(conn, lid: str) -> dict | None:
 
 def promotion_problems(lesson: dict) -> list[str]:
     """Why a lesson KBOS proposed may not become trusted yet (07-validate). Lessons you wrote yourself need none of
-    this: you are the authority. Your approval is still the last step; this is what has to be true before it."""
-    if lesson["kind"] != "lesson" or lesson["source"] == "you":
+    this: you are the authority. Neither do rules an AI tool relayed for you (source `mcp:<tool>`, M74): they wait
+    for your approval and nothing else. Your approval is still the last step; this is what has to be true before it."""
+    if lesson["kind"] != "lesson" or lesson["source"] == "you" or str(lesson["source"] or "").startswith("mcp:"):
         return []
     out = []
     if not lesson.get("supporting_episodes"):

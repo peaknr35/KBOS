@@ -17,7 +17,7 @@ export function Assistant() {
   useListIn(root, ".assistant-need", [b]);
   useGlideNumber(doneRef, (b?.daily_loop || []).filter((x: any) => x.done).length);
   useEffect(() => {
-    const load = () => api("/api/memory/today").then(setB).catch(() => {});
+    const load = () => api("/api/memory/today").then(setB).catch(() => {});   // quiet on purpose: home extras; a server that can't be reached already shows in the App banner
     load();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const off = onActivity((e) => {

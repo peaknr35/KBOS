@@ -6,7 +6,7 @@ import asyncio
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import AsyncIterator
+from typing import AsyncIterator, Callable
 
 import httpx
 
@@ -56,9 +56,20 @@ class ProviderError(Exception):
 
 
 class Provider(ABC):
+    # Set by Services.provider (owner's keys only, not BYOK): () -> why paid calls must stop, or None. Past [budget]
+    # hard_daily_usd every paid call is refused here, so no route, worker or tool can spend around the cap.
+    spend_gate: Callable[[], str | None] | None = None
+
     def __init__(self, name: str, cfg: ProviderCfg, api_key: str = "", transport: httpx.AsyncBaseTransport | None = None):
         self.name, self.cfg, self.api_key = name, cfg, api_key
         self._transport = transport
+
+    def _check_spend(self) -> None:
+        if self.cfg.local or self.spend_gate is None:
+            return
+        why = self.spend_gate()
+        if why:
+            raise ProviderError(self.name, f"not sent: {why}", 402)
 
     def client(self, timeout: float = 120.0) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=self._transport, timeout=timeout)
@@ -92,6 +103,7 @@ class Provider(ABC):
 
     # Public API: network failures always surface as ProviderError (never a raw httpx exception).
     async def complete(self, req: ChatRequest) -> Completion:
+        self._check_spend()
         for wait in (*RATE_LIMIT_WAITS, None):
             try:
                 return await self._complete(req)
@@ -104,6 +116,7 @@ class Provider(ABC):
                 await asyncio.sleep(wait)
 
     async def stream(self, req: ChatRequest) -> AsyncIterator[Chunk]:
+        self._check_spend()
         try:
             async for ch in self._stream(req):
                 yield ch

@@ -12,3 +12,13 @@ role (Code Reviewer, Growth Marketer…), use a specialist instead: `../speciali
 - `allowed_tools` is checked again by Python against `../policies/permissions.yaml` and the privacy level.
   Special entries: `plugins` (every enabled plugin), `connectors` (every connector's tools), `<prefix>_*` (a family,
   e.g. `crm_*`). Computer tools (`computer_info`, `file_*`, `shell_run`, `open_path`) also need `[computer] access`.
+
+## Work here (the contract)
+- **Load:** this file, then the one file the task names.
+- **Skip:** `../council/`, `../policies/`, `../review/`, `../security/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Copy the nearest existing file as the starting point; keep its shape.
+    2. No secrets here: name the env var; the value lives in `.env`.
+    3. Run `kbos doctor` (and the eval or test this guide names), and read the rows for what you changed.
+- **Outputs:** one config, rule or stage file.
+- **Human check:** The owner reads the changed file and the doctor row: the system now behaves as the file says.

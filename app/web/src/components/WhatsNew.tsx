@@ -9,9 +9,9 @@ type Entry = { version: string; title: string; body: string };
 export function WhatsNew() {
   const [data, setData] = useState<{ version: string; unseen: Entry[] } | null>(null);
   const [more, setMore] = useState(false);
-  useEffect(() => { api("/api/changelog").then(setData).catch(() => {}); }, []);
+  useEffect(() => { api("/api/changelog").then(setData).catch(() => {}); }, []);   // quiet on purpose: an extra panel; the screen it sits in reports a server that can't be reached
   if (!data?.unseen?.length) return null;
-  const dismiss = () => { api("/api/changelog/seen", { method: "POST" }).catch(() => {}); setData(null); };
+  const dismiss = () => { api("/api/changelog/seen", { method: "POST" }).catch(() => {}); setData(null); };   // quiet on purpose: best-effort; at worst the note shows once more
   const e = data.unseen[0];
   return (
     <div className="card whats-new fade">

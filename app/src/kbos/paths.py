@@ -45,12 +45,19 @@ SPECIALISTS_DIR = CONFIG_DIR / "specialists"        # specialists that ship with
 COUNCIL_SEATS_DIR = CONFIG_DIR / "council" / "seats"  # council role seats (private named lenses: data/council/lenses/)
 TEAMS_DIR = CONFIG_DIR / "teams"                      # team templates that ship with KBOS (yours: data/teams/)
 VERSION_FILE = SHIPPED / "VERSION"                       # the installed KBOS version (kbos update compares it)
-CHANGELOG = SHIPPED / "CHANGELOG.md"                     # what changed, newest first (What's new reads it)
+CHANGELOG = SHIPPED / "changelog" / "CHANGELOG.md"       # what changed, newest first (What's new reads it); built from changelog/
+if not CHANGELOG.is_file() and (SHIPPED / "CHANGELOG.md").is_file():   # a copy from before the changelog/ folder
+    CHANGELOG = SHIPPED / "CHANGELOG.md"
 
 # ---- app ------------------------------------------------------------------------------------------------------
 WEB_DIR = SHIPPED / "app" / "web"
 WEB_DIST = WEB_DIR / "dist"
 PLUGINS_DIR = SHIPPED / "app" / "plugins"
+# The built Claude Code plugin: machine-specific, so it lives in your user folder (Claude Code only adds a marketplace from
+# a local drive it can check; an exFAT or network KBOS drive is refused). KBOS_PLUGIN_DIR overrides it.
+CLAUDE_PLUGIN_DIST = Path(os.environ.get("KBOS_PLUGIN_DIR") or Path.home() / ".kbos" / "claude-plugin")
+KB_SKILLS_DIR = SHIPPED / ".claude" / "skills"           # the /kb-* skills the plugin ships
+KITS_DIR = SHIPPED / "factory" / "kits"                  # ICM tools that ship with KBOS (icm-architect, kits, ...)
 
 # ---- quality --------------------------------------------------------------------------------------------------
 EVAL_CASES_DIR = SHIPPED / "quality" / "evals" / "cases"

@@ -23,5 +23,16 @@ persona's `retrieval_profile` (`answer` broad / `act` narrow) · allowed tool li
   contract is visible across runs.
 - Memory is wrapped as data. Public mode recalls nothing.
 
+## Work here (the contract)
+- **Load:** this file, then `compiler.py` (what a worker sees), `pack.py` (when evidence is too big) or `needles.py` (lines kept word for word).
+- **Skip:** `memory/retrieval/` internals (it's called, not changed here); `factory/workflows/` stage text.
+- **Process:**
+    1. Reproduce in `test_runtime.py -k manifest`.
+    2. Whatever goes in is listed in the manifest: nothing reaches a worker unrecorded.
+    3. Half the model's window is a ceiling, not a target. Run Verify.
+- **Outputs:** code plus a manifest test.
+- **Human check:** The owner opens one run's manifest: it lists exactly what the worker saw, with token counts, and nothing from another worker's conversation.
+- **System role:** The valve on the context stock (principle P4): it bounds what each model call loads and records it. The wasted-context number (sent minus cited) is measured downstream but never fed back here: an open loop.
+
 ## Verify
 `pytest quality/tests/unit/test_runtime.py -k manifest`

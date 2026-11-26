@@ -22,7 +22,7 @@ to your business systems, and it learns from all of it and acts on it, with ever
 - Docs: `docs/connect/connectors.md`, `docs/concepts/computer.md`.
 
 ## Acceptance test
-- `quality/tests/unit/test_connectors.py` (real stdio MCP server fixture) and `test_computer.py` pass.
+- `quality/tests/unit/connect/test_connectors.py` (real stdio MCP server fixture) and `test_computer.py` pass.
 - `kbos connect import` previews your Claude connectors without saving; `kbos computer scan` saves the profile.
 
 ## Human check

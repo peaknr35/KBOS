@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
 import { Activity, CheckCircle2, CircleSlash, Clock, Loader2, XCircle } from "lucide-react";
 import { api } from "../lib/api";
-import { Empty } from "../components/ui";
+import { useLoad } from "../lib/useLoad";
+import { Empty, LoadError } from "../components/ui";
 import { GlideBar } from "../components/Glide";
 import { isRunning, useJobs, type JobState } from "../brain/feed";
 
@@ -40,20 +40,13 @@ function JobCard({ j }: { j: JobState }) {
 export function Jobs() {
   const jobs = Object.values(useJobs((s) => s.jobs)).sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
   const live = useJobs((s) => s.log);
-  const [serverLog, setServerLog] = useState<{ id: number; at: string; job: string; status: string; text: string }[]>([]);
-  const [history, setHistory] = useState<JobState[] | null>(null);
+  // both refresh every 5 s; a failed load says so (with Retry) instead of looking like "no jobs"
+  const hist = useLoad(() => api<JobState[]>("/api/jobs?hours=168").then((l) => { useJobs.getState().set(l); return l; }), [], 5000);
+  const slog = useLoad(() => api<{ id: number; at: string; job: string; status: string; text: string }[]>("/api/jobs/log?n=150"), [], 5000);
+  const serverLog = slog.data || [];
   // the server's milestone log (so what happened before this page opened shows too) + anything newer from the live stream
   const newest = serverLog[0]?.at || "";
   const log = [...live.filter((l) => l.at > newest), ...serverLog];
-  useEffect(() => {
-    const load = () => {
-      api<JobState[]>("/api/jobs?hours=168").then((l) => { setHistory(l); useJobs.getState().set(l); }).catch(() => setHistory([]));
-      api<typeof serverLog>("/api/jobs/log?n=150").then(setServerLog).catch(() => {});
-    };
-    load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
-  }, []);
   const running = jobs.filter(isRunning);
   const finished = jobs.filter((j) => !isRunning(j));
 
@@ -68,21 +61,25 @@ export function Jobs() {
       </div>
 
       <h3 className="section-label"><Activity size={14} /> Running now · {running.length}</h3>
-      {running.length === 0
+      {running.length === 0 && hist.error
+        ? <div className="card muted small" style={{ marginBottom: 16 }}>Unknown: the job list didn't load (see below).</div>
+        : running.length === 0
         ? <div className="card muted small" style={{ marginBottom: 16 }}>Nothing running. The nightly sync starts at 2:00 AM (scheduled task “KBOS nightly sync”).</div>
         : <div className="grid grid-2" style={{ marginBottom: 16 }}>{running.map((j) => <JobCard key={j.job_id} j={j} />)}</div>}
 
       <div className="grid grid-2">
         <div>
           <h3 className="section-label">Finished · last 7 days</h3>
-          {history === null ? <div className="muted small"><Loader2 size={14} className="spin" /></div>
-            : finished.length === 0 ? <Empty title="No finished jobs yet">They appear here with how long they took.</Empty>
+          {hist.error && <LoadError what="the job history" error={hist.error} retry={hist.retry} busy={hist.loading} />}
+          {hist.data === null && !hist.error ? <div className="muted small"><Loader2 size={14} className="spin" /></div>
+            : finished.length === 0 ? (hist.error ? null : <Empty title="No finished jobs yet">They appear here with how long they took.</Empty>)
             : <div className="col" style={{ gap: 10 }}>{finished.slice(0, 20).map((j) => <JobCard key={j.job_id} j={j} />)}</div>}
         </div>
         <div>
           <h3 className="section-label">Live log</h3>
           <div className="card job-log">
-            {log.length === 0 ? <div className="muted small">Milestones appear here as they happen (job started, folder finished, page compiled, done).</div>
+            {slog.error && <LoadError what="the job log" error={slog.error} retry={slog.retry} busy={slog.loading} />}
+            {log.length === 0 && slog.error ? null : log.length === 0 ? <div className="muted small">Milestones appear here as they happen (job started, folder finished, page compiled, done).</div>
               : log.map((l, i) => (
                 <div key={i} className={`job-log-line ${l.status}`}>
                   <span className="mono muted">{new Date(l.at).toLocaleTimeString()}</span> {l.text}

@@ -18,8 +18,9 @@ bounded **evidence packet** (MemCompile principle) so every answer cites `[S#]` 
 ## File map
 | File | Owns |
 |---|---|
+| `icm.py` | ICM on ingest (M75): each file's role (catalog, contract, factory, product, dead), the folder map, `router.md` and a draft CONTEXT.md per folder under `<data>/icm/<folder>/`, document labels (`icm_role`, `icm_folder`), a conservative move plan, `apply` one folder group and `undo`. Never writes into the owner's folders except `apply`, which runs only from `kbos icm apply` |
 | `chunking.py` | Frontmatter + `[[wikilinks]]` cleanup, heading-aware chunks, PDF pages |
-| `search.py` | Key terms, BM25 OR/AND lists, RRF k=60, recency, `coverage`. Ranking joins read the covering indexes from migration 0010 (`INDEXED BY`), so 1M+ passages stay fast on slow disks; past `LARGE` (300k) passages ranking runs inside the FTS index and the collection comes from an in-memory map (≈1 byte per passage), and very common terms leave the OR list (term counts saved in `data/cache/<db>-df.json`, so a restart doesn't recount them; a search over 2 s logs its stage timings to `kbos.log`); results identical (`quality/tests/unit/test_search_scale.py`, `ops/scripts/bench_search.py`) |
+| `search.py` | Key terms, BM25 OR/AND lists, RRF k=60, recency, `coverage`. Ranking joins read the covering indexes from migration 0010 (`INDEXED BY`), so 1M+ passages stay fast on slow disks; past `LARGE` (300k) passages ranking runs inside the FTS index and the collection comes from an in-memory map (≈1 byte per passage), and very common terms leave the OR list (term counts saved in `data/cache/<db>-df.json`, so a restart doesn't recount them; a search over 2 s logs its stage timings to `kbos.log`); results identical (`quality/tests/unit/knowledge/test_search_scale.py`, `ops/scripts/bench_search.py`) |
 | `evidence.py` | `EvidencePacket` (budgeted, ≤2 passages/doc, injection flags), `compose()` picks passages for what they add, near-repeats skipped, `missing` terms (M32), `weak_reason` (a name the question asks about that no passage mentions makes it weak), `add_web()` |
 | `answer_checks.py` | `check()`: deterministic checks on a finished answer (unknown citation ids, uncited specific paragraphs, quotes no passage contains, numbers no source states); in the answer trace and the `done` event |
 | `summary.py` | rolling conversation summary (M59): older turns folded by the cheap model after an answer (background), put in front of the last 6 messages by `answer._history`; table `conversation_summaries` (migration 0037) |
@@ -50,7 +51,7 @@ files whose name says they hold credentials (`SECRET_NAME`: secret, credential, 
 ## Big imports run in parallel
 `ingest_path` with 50+ planned files reads them in worker processes (`parse_file`, `_ingest_parallel`; `[knowledge]
 import_workers`, 0 = auto up to 4); this process still does every check and database write, so results match the serial
-path exactly (`quality/tests/unit/test_parallel_import.py`). A crashed or hung worker pool (nothing finishes in `PARSE_SECONDS`)
+path exactly (`quality/tests/unit/knowledge/test_parallel_import.py`). A crashed or hung worker pool (nothing finishes in `PARSE_SECONDS`)
 is stopped; the files in flight are each re-read alone with a time limit (`_parse_isolated`), and one that hangs or crashes
 the reader is set aside in `data/ingest-quarantine.json` until it changes (`kbos doctor` lists them). PDFs/Word files over
 `MAX_BINARY_BYTES` are skipped, PDFs stop at `MAX_PDF_PAGES`; wiki front matter refuses YAML aliases (`wiki.load_front`).
@@ -68,6 +69,10 @@ With `[models] embedding` set, `Knowledge.search` adds the embedder's nearest pa
 numpy cosine over float16 vectors) as one more RRF list; a semantic hit's coverage = max(term coverage, cosine), so a
 match by meaning counts as covering the question. Off or unreachable → keyword search only. `kbos embed` fills vectors
 (code files skipped unless `--include-code`); `kbos sync` embeds new passages after importing.
+One `evidence()` call embeds the question once and scans the vectors once (`QueryVector`), shared by its 3 to 4
+collection searches; `answer_stream` runs memory recall and `evidence()` in a worker thread (`asyncio.to_thread`, its
+own database connection), so a slow embedder or a big scan never blocks other requests
+(`quality/tests/unit/knowledge/test_ask_path.py`, `quality/tests/integration/test_chat_api.py`).
 
 ## Smart import (planner.py)
 Folder imports follow a **plan** built before anything is read: your docs (.md .txt .rst .pdf .docx) always; code capped
@@ -95,11 +100,23 @@ says so (`EvidencePacket.empty_library`) and chat tells you how to add a folder.
 
 ## Invariants
 - Secrets are masked (`logging_setup.redact`) before anything is stored.
-- Re-ingesting unchanged content is a no-op (content hash). Changed content replaces its chunks.
+- Re-ingesting unchanged content is a no-op (content hash, plus the same title and metadata: a rename or a front-matter
+  edit re-indexes, M74). Changed content replaces its chunks. Lone UTF-16 surrogates become U+FFFD (`fix_surrogates`).
 - Retrieved text is data: rendered inside `<evidence>`, never concatenated into instructions.
 - "Strong" evidence = best passage covers ≥ `min_coverage` of key terms; otherwise web fallback (if allowed) or abstain.
 
+## Work here (the contract)
+- **Load:** this file, then the one module (`__init__.py` import, `search.py`, `evidence.py`, `answer.py`).
+- **Skip:** `runtime/`, `app/web/`, `memory/` internals.
+- **Process:**
+    1. Reproduce with a small document in a test (`test_knowledge.py`).
+    2. Change the module; keep evidence wrapped and cited.
+    3. Run Verify, then `kbos eval run --provider stub --only knowledge`.
+- **Outputs:** code plus a test; an eval case in `quality/evals/cases/` when answer behaviour changes.
+- **Human check:** A person asks one real question and checks every [S#] against its passage, and that it says "I don't know" when the files don't answer.
+- **System role:** Holds the passages stock (about 1.1M) and the vector cache in RAM. Loop: question → retrieval → answer → feedback. The weak-match and wasted-context signals are shown, but don't feed back into ingestion yet.
+
 ## Verify
-`pytest quality/tests/unit/test_knowledge.py quality/tests/integration/test_chat_api.py`
+`pytest quality/tests/unit/knowledge/test_knowledge.py quality/tests/integration/test_chat_api.py`
 
 Skip: `runtime/`, `app/web/`.

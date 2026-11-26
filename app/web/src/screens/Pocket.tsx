@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CalendarCheck, Inbox as InboxIcon, Loader2, Play, Repeat, Smartphone, Users } from "lucide-react";
 import { api } from "../lib/api";
+import { useLoad } from "../lib/useLoad";
 import type { RunEvent, Task } from "../lib/types";
 import { onActivity, useLive } from "../brain/feed";
 import { BrainMap } from "../brain/BrainMap";
 import { ago } from "../lib/format";
 import { useResearch } from "../store/research";
 import { Markdown } from "../components/Markdown";
-import { toast, pressable } from "../components/ui";
+import { LoadError, toast, pressable } from "../components/ui";
 import { InboxPanel, Roster, type InboxItem } from "./Workers";
 import { MemoryToCheck } from "../components/TrustReview";
 import { ThisPhone } from "../components/ThisPhone";
@@ -22,11 +23,8 @@ const ICON: Record<string, string> = { question: "❓", done: "✓", error: "✗
 /** Pocket Mission Control: the phone home (the installed app opens here). What waits on you, who's working, start a
  *  team or a loop, today's spend and the latest daily log — big targets, one column. */
 export function Pocket() {
-  const [inbox, setInbox] = useState<InboxItem[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
   const [spend, setSpend] = useState<any>(null);
   const [log, setLog] = useState<{ name?: string; markdown?: string }>({});
-  const [teams, setTeams] = useState<Team[]>([]);
   const [team, setTeam] = useState("");
   const [vars, setVars] = useState<Record<string, string>>({});
   const [loopTask, setLoopTask] = useState({ task: "", done: "" });
@@ -39,11 +37,14 @@ export function Pocket() {
 
   const live = useLive((s) => s.connected);
   const [recent, setRecent] = useState<RunEvent[]>([]);
-  const load = () => {
-    api<InboxItem[]>("/api/inbox").then(setInbox).catch(() => {});
-    api<Task[]>("/api/workers").then(setTasks).catch(() => {});
-    api("/api/spend").then(setSpend).catch(() => {});
-  };
+  // what waits on you and who is working: a failure shows (with Retry), never "Nothing is waiting on you"
+  const main = useLoad(() => Promise.all([api<InboxItem[]>("/api/inbox"), api<Task[]>("/api/workers")]).then(([inbox, tasks]) => ({ inbox, tasks })));
+  const inbox = main.data?.inbox || [];
+  const tasks = main.data?.tasks || [];
+  const tm = useLoad(() => api<Team[]>("/api/teams"));
+  const teams = tm.data || [];
+  const loadSpend = () => api("/api/spend").then(setSpend).catch(() => {});   // quiet on purpose: only the spend badge in the header
+  const load = () => { main.reload(); loadSpend(); };
   // Live: anything that happens on any device (a run finishing, a question for you, a capture, a memory) refreshes
   // this screen at once, and the meaningful ones show under "Just now". Polling stays as a slow safety net.
   useEffect(() => {
@@ -52,16 +53,15 @@ export function Pocket() {
     const off = onActivity((e) => {
       if (!NOISE.has(e.type)) soon();
       if (SHOWN.has(e.type) && e.message) setRecent((r) => [e, ...r.filter((x) => x.id !== e.id)].slice(0, 8));
-      if (e.type === "wiki" || e.type === "sleep") api("/api/daily-log").then(setLog).catch(() => {});
+      if (e.type === "wiki" || e.type === "sleep") api("/api/daily-log").then(setLog).catch(() => {});   // quiet on purpose: the daily log card is optional
     });
     const back = () => { if (document.visibilityState === "visible") load(); };
     document.addEventListener("visibilitychange", back);
     return () => { off(); document.removeEventListener("visibilitychange", back); if (timer) clearTimeout(timer); };
   }, []);
   useEffect(() => {
-    load();
-    api<Team[]>("/api/teams").then(setTeams).catch(() => {});
-    api("/api/daily-log").then(setLog).catch(() => {});
+    loadSpend();
+    api("/api/daily-log").then(setLog).catch(() => {});   // quiet on purpose: the daily log card is optional
     const shared = new URLSearchParams(window.location.search).get("captured");   // back from Share → KBOS
     if (shared) {
       toast(shared === "nothing" ? "Nothing to capture in what you shared" : shared === "memory" ? "Saved to memory" : "Saved to your notes",
@@ -121,7 +121,9 @@ export function Pocket() {
           ))}
         </div>
       )}
-      {inbox.length === 0 && <div className="card card-tight small muted">Nothing is waiting on you.</div>}
+      {main.error && <LoadError what="what waits on you and who is working" error={main.error} retry={main.retry} busy={main.loading} />}
+      {!main.data && !main.error && <div className="card card-tight small muted"><Loader2 size={14} className="spin" /></div>}
+      {main.data && !main.error && inbox.length === 0 && <div className="card card-tight small muted">Nothing is waiting on you.</div>}
       <InboxPanel items={inbox} reload={load} openRun={openRun} />
       <MemoryToCheck />
       <ThisPhone compact />
@@ -139,6 +141,7 @@ export function Pocket() {
 
       <div className="card col pocket-card">
         <b><Users size={15} /> Start a team</b>
+        {tm.error && <LoadError what="your teams" error={tm.error} retry={tm.retry} busy={tm.loading} />}
         <select className="select" value={team} onChange={(e) => { setTeam(e.target.value); setVars({}); }}>
           <option value="">Pick a team…</option>
           {teams.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}

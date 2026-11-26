@@ -22,7 +22,10 @@ def review_date(value: str | None, today: date | None = None) -> str | None:
         return None
     m = REVIEW.match(str(value).strip().lower())
     if not m:
-        return date.fromisoformat(str(value).strip()).isoformat()
+        try:
+            return date.fromisoformat(str(value).strip()).isoformat()
+        except ValueError:
+            raise ValueError(f"review is 30d / 2w / 3m or YYYY-MM-DD, not {str(value).strip()[:40]!r}") from None
     n, unit = int(m[1]), m[2]
     return ((today or date.today()) + timedelta(days=n * {"d": 1, "w": 7, "m": 30}[unit])).isoformat()
 
@@ -42,12 +45,13 @@ class Decisions:
     def record(self, title: str, conclusion: str = "", *, question: str = "", options=(), assumptions=(), flips_if=(),
                evidence_ids=(), decided_by: str = "user", review: str | None = None, run_id: str | None = None) -> dict:
         did = new_id("dec")
-        status = "decided" if decided_by == "user" else "open"
+        review_on = review_date(review)          # a bad review date fails before anything is written
+        status = "open" if decided_by == "kbos" else "decided"      # KBOS drafts; you (or your AI tool, named) decide
         self.conn.execute(
             "INSERT INTO decisions (id, title, question, options, conclusion, assumptions, flips_if, evidence_ids, decided_by, "
             "status, review_on, run_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (did, title.strip()[:200], question, json.dumps(list(options)), conclusion, json.dumps(list(assumptions)),
-             json.dumps(list(flips_if)[:5]), json.dumps(list(evidence_ids)), decided_by, status, review_date(review),
+             json.dumps(list(flips_if)[:5]), json.dumps(list(evidence_ids)), decided_by, status, review_on,
              run_id, now(), now()))
         activity(self.conn, "decision", f"decision · {title[:100]}", {"id": did, "status": status, "decided_by": decided_by})
         return self.get(did)
@@ -106,7 +110,8 @@ class Decisions:
 
 
 def render(d: dict) -> str:
-    lines = [f"{d['id']}  [{d['status']}{' · by KBOS' if d['decided_by'] == 'kbos' else ''}]  {d['title']}"]
+    by = {"kbos": " · by KBOS", "user": ""}.get(d["decided_by"], f" · via {d['decided_by']}")   # mcp:<tool>: the AI tool
+    lines = [f"{d['id']}  [{d['status']}{by}]  {d['title']}"]
     if d["question"]:
         lines.append(f"  question:   {d['question']}")
     if d["conclusion"]:

@@ -3,6 +3,7 @@ import { Ban, Check, Eye, FlaskConical, Loader2, MessageSquareReply, Presentatio
 import { useResearch, type LiveSession, type RunView } from "../store/research";
 import { useSettings } from "../store/settings";
 import { api, useSignedUrl } from "../lib/api";
+import { useLoad } from "../lib/useLoad";
 import { ago, ms, tokens, usd } from "../lib/format";
 import type { Persona } from "../lib/types";
 import { StageBar, Timeline } from "../components/Timeline";
@@ -11,7 +12,9 @@ import { Markdown } from "../components/Markdown";
 import { ExportMenu } from "../components/ExportMenu";
 import { RunFiles } from "../components/RunFiles";
 import { ModelPicker } from "../components/ModelPicker";
-import { Empty, Modal, StatusBadge, toast } from "../components/ui";
+import { Empty, LoadError, Modal, StatusBadge, toast } from "../components/ui";
+
+const NO_RUNS: any[] = [];
 
 export function Research() {
   const st = useResearch();
@@ -21,16 +24,14 @@ export function Research() {
   const [persona, setPersona] = useState("researcher");
   const [mode, setMode] = useState<"background" | "live">(personal ? "background" : "live");
   const [personas, setPersonas] = useState<Persona[]>([]);
-  const [runs, setRuns] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
 
   const selectedStatus = st.selected?.kind === "run" ? st.runs[st.selected.id]?.run?.status : undefined;
   useEffect(() => {
-    api<Persona[]>("/api/personas").then((p) => setPersonas(p.filter((x) => x.role === "researcher"))).catch(() => {});
+    api<Persona[]>("/api/personas").then((p) => setPersonas(p.filter((x) => x.role === "researcher"))).catch(() => {});   // quiet on purpose: the persona picker is optional; without it a run uses the default researcher
   }, []);
-  useEffect(() => {
-    if (personal) api("/api/runs").then(setRuns).catch(() => {});
-  }, [personal, st.selected, selectedStatus]);
+  const hist = useLoad<any[]>(() => (personal ? api("/api/runs") : Promise.resolve(NO_RUNS)), [personal, st.selected, selectedStatus]);
+  const runs = hist.data ?? NO_RUNS;
 
   // Re-subscribe to any unfinished durable run after navigation or reload.
   useEffect(() => {
@@ -76,7 +77,8 @@ export function Research() {
     <div className="research">
       <aside className="research-list">
         <div className="small muted" style={{ padding: "0 6px 6px" }}>Research history</div>
-        {items.length === 0 && <div className="small muted" style={{ padding: 6 }}>Nothing yet.</div>}
+        {hist.error && <LoadError what="your past runs" error={hist.error} retry={hist.retry} busy={hist.loading} />}
+        {items.length === 0 && !hist.error && <div className="small muted" style={{ padding: 6 }}>Nothing yet.</div>}
         {items.map((it) => (
           <button
             key={it.kind + it.id}

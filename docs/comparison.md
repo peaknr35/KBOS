@@ -54,6 +54,16 @@ The "does it actually learn?" tests behind the KBOS row are in [benchmark.md](be
 | Mem0 + custom client | Server-side conflict resolution documented | Application must call retrieval and write-back | SDK/integration-driven; client orchestrates | Scoped user/agent/run contexts | Backend records/API; application logging needed |
 | Letta + MemFS | Git sync conflict tools; not proof of semantic belief reconciliation | Persistent blocks influence subsequent turns; behavior requires testing | Memory subagents, SDK/CLI; custom orchestration | Individual agents and shared-memory patterns | Git history, diffs, backups; experimental filesystem feature |
 
+## Context portability: moving a project between AIs (M68)
+Moving context from one AI to another has prior work. KBOS's capsules ([concepts](concepts/context-capsules.md)) build on it:
+
+| | What it is | Storage and access | Who said what | Versions | Gaps a handoff still has |
+|---|---|---|---|---|---|
+| **CTP 0.1** (Context Transfer Protocol) | an open JSON "capsule": role, instructions, files, people | none: a payload format you paste or link | no field for it | no | no store, no revoking, no labels; KBOS exports to it (`kbos capsule show --ctp`) |
+| **PromptQL** | a shared, self-improving context layer over MCP for teams | hosted knowledge graph | not documented | revision history | corrections apply team-wide, a hosted service |
+| **Mnemoverse** | one memory across ChatGPT, Claude, Gemini (MCP, Actions, REST) | hosted API, one account | not documented | no | memories, not snapshots of a piece of work |
+| **KBOS capsules** | saved context with an ID (`ctx_…`), loaded by MCP, the dashboard, paste or CTP | your SQLite, a share link that ends (M65 grant) | `you_said` vs `ai_suggested` (unverified), decision, constraint, open question | a parent chain per snapshot | single user; a bare ID does nothing in an app that can't reach KBOS; the receipt-per-answer is Claude Code only |
+
 ## Sources
 - Cortex: https://www.aris-space.com/documents/memory/cortex
 - Obsidian: https://www.taskade.com/blog/notion-vs-obsidian
@@ -64,3 +74,5 @@ The "does it actually learn?" tests behind the KBOS row are in [benchmark.md](be
 - Hindsight: https://vectorize.io/articles/ai-second-brain-that-learns · https://hindsight.vectorize.io/developer/mental-models
 - Mem0: https://docs.mem0.ai/changelog/highlights
 - Letta: https://docs.letta.com/concepts/memfs · https://docs.letta.com/reference/changelog/
+- CTP: https://github.com/context-transfer-protocol/ctp-spec · PromptQL: https://promptql.io/blog/share-context-across-llms ·
+  Mnemoverse: https://mnemoverse.com/docs/api/use-cases/chat-extensions

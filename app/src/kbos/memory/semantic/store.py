@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from ...config import Settings
+from ...knowledge import fix_surrogates
 from ...storage import Database, activity, new_id, now, row, rows, tx
 from ..metamemory import admission as policy
 from ..retrieval.recall import RecallPacket, recall
@@ -54,12 +55,13 @@ class Memory:
 
     # ---------- write gate ----------
     def remember(self, text: str, kind: str = "note", source: tuple[str, str] = ("user", "explicit"),
-                 pinned: bool = False, scope: str = "global") -> Decision:
+                 pinned: bool = False, scope: str = "global", review: str = "") -> Decision:
         """Explicit save. From you: kept (unless it looks like a secret) and replaces an active memory about the same
         subject. From anyone else (another AI tool over MCP, a worker, a lesson): a standing instruction or a replacement
         waits for you (M56). scope: "global", or "project:<name>" / "client:<name>" (then only recalled there)."""
         if not policy.SCOPE.fullmatch(scope):
             return Decision("reject", reason="scope is global, project:<name> or client:<name>")
+        text = fix_surrogates(text)
         if policy.asks_for_secret(text):
             return Decision("reject", reason="asks to reveal a secret: never kept as a standing rule")
         cand = policy.classify(text, explicit=True, kind_hint=kind)
@@ -71,6 +73,8 @@ class Memory:
             return Decision("reject", kind=cand.kind, content=cand.content, reason=refused)
         if policy.trust_for(source[0]) != "high" and policy.INSTRUCTION.search(cand.content):
             cand.review = f"a standing instruction from {source[0]}, not from you"
+        if review:                       # the caller knows it needs your yes (M68: an AI's suggestion promoted from a capsule)
+            cand.review = cand.review or review
         return self._admit(cand, source, pinned=pinned, scope=self._scope_for(cand, scope))
 
     def observe(self, text: str, source: tuple[str, str] = ("message", ""), scope: str = "global") -> list[Decision]:
@@ -79,7 +83,7 @@ class Memory:
         if not self.settings.memory.observe:
             return []
         decisions = []
-        for sentence in _sentences(text):
+        for sentence in _sentences(fix_surrogates(text)):
             cand, review, why = self._classify(sentence)
             if cand is not None and policy.gate(cand.content, cand.kind, policy.trust_for(source[0])):
                 continue
@@ -194,7 +198,7 @@ class Memory:
     def _admit(self, cand: policy.Candidate, source: tuple[str, str], pinned: bool = False, scope: str = "global",
                review: bool = False) -> Decision:
         conn = self.db.conn
-        review = review or bool(cand.review)
+        review = review or bool(cand.review) or source[0] in policy.ALWAYS_PROPOSE   # M74: a saved session always proposes
         norm = policy.normalize(cand.content)
         gone = conn.execute("SELECT id FROM memories WHERE status IN ('forgotten','rejected') AND norm=? AND scope=? LIMIT 1",
                             (norm, scope)).fetchone()
@@ -379,19 +383,46 @@ class Memory:
                 except Exception:  # noqa: BLE001 - database from before migration 0029
                     pass
         activity(conn, "memory", f"{status}: [{cand.kind}] {cand.content[:120]}", {"memory_id": mid, "kind": cand.kind, "status": status})
+        if status in ("active", "conflict", "proposed"):
+            self._embed_now(mid, cand.kind, cand.content)
         return Decision("accept", mid, cand.kind, cand.content, supersedes=supersedes)
+
+    def _embed_now(self, memory_id: str, kind: str, content: str) -> None:
+        """Give a new memory its vector right away (when semantic memory is on), so the next recall can find it by
+        meaning. The first time the embedder doesn't answer, this stops trying for the session: a bulk import never
+        waits on a dead server, and `kbos embed` / Sleep fill in the rest later."""
+        e = getattr(self, "embedder", None)
+        if e is None or not e.available or getattr(self, "_embed_down", False):
+            return
+        from ...providers.embeddings import embed_memory_now
+        if not embed_memory_now(self.db.conn, e, memory_id, kind, content):
+            self._embed_down = True
 
     def _add_source(self, memory_id: str, source: tuple[str, str], excerpt: str) -> None:
         self.db.conn.execute("INSERT OR IGNORE INTO memory_sources VALUES (?,?,?,?,?)",
                              (memory_id, source[0], source[1] or "-", excerpt[:300], now()))
 
     # ---------- edits ----------
-    def correct(self, memory_id: str, new_text: str) -> Decision:
+    def correct(self, memory_id: str, new_text: str, source: tuple[str, str] = ("user", "correction")) -> Decision:
+        """Replace a memory's wording; the old one stays as history. The new text passes the same checks as remember
+        (M74): a secret, an empty text or (from anyone but you) an injected instruction is refused. A forgotten or
+        rejected memory can't be corrected back to life: remember it again instead. source: who corrects it."""
         old = self.get(memory_id)
         if old is None:
             raise KeyError(memory_id)
-        cand = policy.with_slot(policy.Candidate(old["kind"], new_text.strip(), policy.subject_of(old["kind"], new_text), explicit=True))
-        d = self._insert(cand, "active", ("user", "correction"), bool(old["pinned"]), old["scope"], supersedes=memory_id)
+        if old["status"] in ("forgotten", "rejected"):
+            raise ValueError(f"{memory_id} is {old['status']}: it can't be corrected (remember it again instead)")
+        text = fix_surrogates(new_text or "").strip()
+        if policy.asks_for_secret(text):
+            return Decision("reject", reason="asks to reveal a secret: never kept as a standing rule")
+        if not text or policy.looks_secret_text(text):
+            return Decision("reject", reason="looks like a secret or is empty — not stored")
+        refused = policy.gate(text, old["kind"], policy.trust_for(source[0]))
+        if refused:
+            activity(self.db.conn, "memory", f"refused: {text[:100]} — {refused}", {"status": "refused", "source": source[0]})
+            return Decision("reject", kind=old["kind"], content=text, reason=refused)
+        cand = policy.with_slot(policy.Candidate(old["kind"], text, policy.subject_of(old["kind"], text), explicit=True))
+        d = self._insert(cand, "active", source, bool(old["pinned"]), old["scope"], supersedes=memory_id)
         d.reason = "correction"
         return d
 
@@ -437,7 +468,7 @@ class Memory:
             raise KeyError(memory_id)
         if old["status"] not in ("proposed", "conflict"):
             raise ValueError(f"{memory_id} is {old['status']}: only what waits for you can be edited and kept (use correct)")
-        text = (new_text or "").strip()
+        text = fix_surrogates(new_text or "").strip()
         if not text:
             raise ValueError("empty text")
         if policy.normalize(text) == old["norm"]:
@@ -487,12 +518,27 @@ class Memory:
         _event(self.db.conn, memory_id, "confirm", "user")
 
     def resolve_conflict(self, keep_id: str, drop_id: str) -> None:
-        """User picks the winner; the loser becomes superseded (lineage kept)."""
-        with tx(self.db.conn):
-            self.db.conn.execute("UPDATE memories SET status='active', supersedes=?, updated_at=? WHERE id=?", (drop_id, now(), keep_id))
-            _close(self.db.conn, drop_id, keep_id, now())
-            _event(self.db.conn, keep_id, "resolve", "user", related=drop_id)
-            _confirm(self.db.conn, keep_id)
+        """User picks the winner; the loser becomes superseded (lineage kept). Only a live conflict is settled (M74):
+        two different memories, both in play (active, proposed or conflict), at least one of them a conflict."""
+        keep, drop = self.get(keep_id), self.get(drop_id)
+        if keep is None or drop is None:
+            raise KeyError(keep_id if keep is None else drop_id)
+        if keep_id == drop_id:
+            raise ValueError("keep and drop are the same memory")
+        for m in (keep, drop):
+            if m["status"] not in ("active", "proposed", "conflict"):
+                raise ValueError(f"{m['id']} is {m['status']}: only memories in play can settle a conflict")
+        if "conflict" not in (keep["status"], drop["status"]):
+            raise ValueError(f"neither {keep_id} nor {drop_id} is in conflict: nothing to resolve")
+        conn = self.db.conn
+        with tx(conn):
+            conn.execute("UPDATE memories SET status='active', supersedes=?, updated_at=? WHERE id=?", (drop_id, now(), keep_id))
+            _close(conn, drop_id, keep_id, now())
+            conn.execute("DELETE FROM memories_fts WHERE id=?", (keep_id,))      # the winner is searchable, once
+            conn.execute("INSERT INTO memories_fts (id, content, subject) VALUES (?,?,?)",
+                         (keep_id, keep["content"], policy.search_words(keep["subject"])))
+            _event(conn, keep_id, "resolve", "user", related=drop_id)
+            _confirm(conn, keep_id)
 
     def close_thread(self, memory_id: str) -> None:
         self._set_status(memory_id, "closed")
@@ -654,9 +700,9 @@ class Memory:
         with tx(self.db.conn):
             return learn(self.db.conn, used, good, reason)
 
-    def today(self) -> dict:
+    def today(self, scope: str | None = None) -> dict:
         from ..reports.briefing import build_briefing
-        return build_briefing(self)
+        return build_briefing(self, scope)
 
     # ---------- claims + releases (the semantic layer; see claims.py) ----------
     def build_claims(self, publish: bool = True) -> dict:

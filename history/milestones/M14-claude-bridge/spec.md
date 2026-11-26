@@ -17,7 +17,7 @@ in under 3 seconds, even while a sync is writing to the database.
 - connect guides: `docs/connect/` (tool reference: `docs/connect/mcp-reference.md`)
 
 ## Acceptance test
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_mcp.py`, then
+`.venv/Scripts/python -m pytest -q quality/tests/unit/connect/test_mcp.py`, then
 `claude mcp add kbos -- <repo>/.venv/Scripts/kbos.exe mcp` and ask Claude Code "what am I working on?".
 
 ## Human check

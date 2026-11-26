@@ -23,5 +23,16 @@ MCP `security_audit`, `kbos doctor` (last report's open highs).
 - A line with `kbos: allow <rule-id>` is a reviewed exception and is skipped.
 - Rules live in `factory/config/security/rules.yaml`, not in code.
 
+## Work here (the contract)
+- **Load:** this file, then `audit.py` (static rules), `probe.py` (the live, local-only probe) or `launch.py` (the launch check).
+- **Skip:** `factory/config/security/rules.yaml` unless adding a rule; report folders under `data/runs/`.
+- **Process:**
+    1. A new check is a rule in `factory/config/security/rules.yaml`, not code.
+    2. The probe stays on this computer and uses GET only; secrets are masked before anything is printed, saved or sent.
+    3. Run Verify, then `kbos secure audit app` on this repo.
+- **Outputs:** a rule or one function, plus a test.
+- **Human check:** The owner reads the last report's open highs in `kbos doctor`, and confirms nothing in the report shows a full secret.
+- **System role:** A sensor for security debt. It runs only when someone runs it (`kbos secure …`), and doctor shows the last report's open highs: a manual balancing loop with a delay as long as the gap between runs.
+
 ## Verify
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_security.py` · live: `kbos secure audit app` · `kbos secure probe`
+`.venv/Scripts/python -m pytest -q quality/tests/unit/system/test_security.py` · live: `kbos secure audit app` · `kbos secure probe`

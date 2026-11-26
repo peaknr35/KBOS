@@ -26,7 +26,7 @@ Validryn (atomic writes, process-tree timeouts, exact approvals), and the remain
 - Eval cases: memory-delayed-recall, memory-pattern-separation, memory-scope-isolation, memory-ai-claims-need-you.
 
 ## Acceptance test
-`quality/tests/unit/test_memory_trust.py`, `test_durability.py` pass; `ruff check app/src` clean; `kbos eval run` on the
+`quality/tests/unit/memory/test_memory_trust.py`, `test_durability.py` pass; `ruff check app/src` clean; `kbos eval run` on the
 stub passes all 18 cases.
 
 ## Human check

@@ -25,7 +25,7 @@ to each other, and capture takes seconds.
   cards for due decisions and insights for stuck cards; insights → cards; board in the brain view; teammate isolation.
 
 ## Acceptance test
-- `quality/tests/unit/test_board.py`, `quality/tests/integration/test_board_flow.py`, `test_board_brain.py` pass.
+- `quality/tests/unit/runtime/test_board.py`, `quality/tests/integration/test_board_flow.py`, `test_board_brain.py` pass.
 - `kbos eval run` passes on the stub (case `board-bounce-vague-task`).
 
 ## Human check

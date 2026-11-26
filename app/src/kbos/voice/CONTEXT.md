@@ -37,8 +37,19 @@ feedback (`memory/episodic/feedback.give`), `activity(type="voice")`, and `activ
   checked against the live version; a reply to an utterance you already followed with another is never spoken.
 - Speech is optional: without `kbos[voice]` the dashboard speaks with the browser's voice and typed turns still work.
 
+## Work here (the contract)
+- **Load:** this file, then `ledger.py` (decide, check, receipts) or `turn.py` (one spoken turn).
+- **Skip:** `live.py` (the cloud realtime relay) unless the task is cloud voice; `notify/`.
+- **Process:**
+    1. Reproduce in the voice tests with text in place of audio.
+    2. A model picks the operation; `check` applies it only to the task's current live version (a stale pick does nothing).
+    3. Voice never approves anything: approvals change only from a tap. Run Verify.
+- **Outputs:** code plus a test.
+- **Human check:** The owner says one command and one correction: the first does one checked thing, the second is recorded as their correction.
+- **System role:** An input channel that counts as the owner speaking (a spoken correction is high trust). That is why it must never let a model speak its own words as the owner's, or approve by voice.
+
 ## Verify
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_voice.py quality/tests/unit/test_voice_live.py`
+`.venv/Scripts/python -m pytest -q quality/tests/unit/runtime/test_voice.py quality/tests/unit/runtime/test_voice_live.py`
 
 ## Read next only if needed
 - `docs/concepts/voice.md` — what you can say and how to set it up

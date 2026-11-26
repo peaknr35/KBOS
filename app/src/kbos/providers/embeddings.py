@@ -2,11 +2,15 @@
 
 Off unless `[models] embedding = "<provider>/<model>"`. Vectors are L2-normalized, truncated to `embedding_dim`, stored as
 float16 (chunks → `embeddings`, memories → `memory_embeddings`). Search is brute-force cosine with numpy over an
-in-memory matrix that reloads only when the vector count changes — fine for a few hundred thousand passages.
+in-memory matrix: one per database file (shared by every thread and connection), built once, then topped up with only
+the new rows. A full rebuild happens only when rows were deleted (1M+ vectors = 1.6 GB and about a minute to read).
 `embed_pending` fills missing vectors as a visible Job (`kbos embed`; `kbos sync` runs it for new files).
 """
 
 from __future__ import annotations
+
+import os
+import threading
 
 import numpy as np
 import httpx
@@ -16,7 +20,23 @@ from ..storage import activity
 
 PRICE_PER_MTOK = {"openai": 0.02, "gemini": 0.0, "ollama": 0.0}   # USD per million input tokens (estimate only)
 BATCH = 64
-_INDEX: dict[tuple, tuple[int, list, np.ndarray]] = {}            # (db, table, model) → (count, ids, float16 matrix)
+# (database file, table, model) → {"n": rows, "top": max rowid, "ids": [...], "pos": {id: row}, "buf": float16 rows
+# with spare room at the end}. Keyed by file, not connection: each request thread has its own connection, and a
+# per-connection key made every thread read its own copy of all vectors (a minute and 1.6 GB each).
+_INDEX: dict[tuple, dict] = {}
+_INDEX_LOCK = threading.Lock()   # one thread builds or tops up; the others wait and reuse it
+_LAST_USE = [0.0]                # time.monotonic() of the last search that read the matrix
+
+
+def drop_idle_vectors(idle_seconds: float) -> bool:
+    """Free the cached matrices when no search used them for `idle_seconds`. The stdio MCP bridge (one per AI window)
+    calls this so an idle window doesn't hold gigabytes; the next search reads them again. True when something was freed."""
+    import time
+    with _INDEX_LOCK:
+        if not _INDEX or time.monotonic() - _LAST_USE[0] < idle_seconds:
+            return False
+        _INDEX.clear()
+    return True
 
 
 class Embedder:
@@ -30,7 +50,7 @@ class Embedder:
         self.available = bool(spec and self.model and self.cfg and key_ok and settings.provider_allowed(self.provider))
         self.key = f"{spec}@{self.dim}"
 
-    def embed(self, texts: list[str]) -> np.ndarray:
+    def embed(self, texts: list[str], timeout: float = 120) -> np.ndarray:
         """(n, dim) float32, L2-normalized. Raises httpx errors on failure (callers decide what to skip)."""
         if not texts:
             return np.zeros((0, self.dim), dtype=np.float32)
@@ -38,7 +58,7 @@ class Embedder:
         body: dict = {"model": self.model, "input": texts}
         if self.provider == "openai":
             body["dimensions"] = self.dim      # text-embedding-3 can shorten server-side
-        with httpx.Client(transport=self._transport, timeout=120) as c:
+        with httpx.Client(transport=self._transport, timeout=timeout) as c:
             r = c.post(self.cfg.base_url.rstrip("/") + "/embeddings", json=body, headers=headers)
             r.raise_for_status()
         data = sorted(r.json()["data"], key=lambda d: d.get("index", 0))
@@ -56,34 +76,114 @@ def _blob(v: np.ndarray) -> bytes:
     return v.astype(np.float16).tobytes()
 
 
+def _db_file(conn) -> str:
+    path = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
+    return os.path.normcase(os.path.abspath(path)) if path else f"memory:{id(conn)}"   # :memory: dbs stay per connection
+
+
+def _add(c: dict, rows: list) -> None:
+    """Append (id, blob) rows to the cached matrix, growing its spare room by 25 % when full."""
+    if not rows:
+        return
+    dim = len(rows[0][1]) // 2
+    buf, n = c["buf"], len(c["ids"])
+    if buf is None or buf.shape[1] != dim or n + len(rows) > len(buf):
+        grown = np.empty((max(int((n + len(rows)) * 1.25), 1024), dim), dtype=np.float16)
+        if buf is not None and buf.shape[1] == dim:
+            grown[:n] = buf[:n]
+        buf = c["buf"] = grown
+    for j, (i, blob) in enumerate(rows, start=n):
+        buf[j] = np.frombuffer(blob, dtype=np.float16)
+        c["pos"][i] = j
+        c["ids"].append(i)
+
+
 def _matrix(conn, table: str, id_col: str, model: str) -> tuple[list, np.ndarray]:
-    key = (id(conn), table, model)
-    n = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE model=?", (model,)).fetchone()[0]
-    cached = _INDEX.get(key)
-    if cached and cached[0] == n:
-        return cached[1], cached[2]
-    ids, vecs = [], []
-    for i, blob in conn.execute(f"SELECT {id_col}, vector FROM {table} WHERE model=?", (model,)):
-        ids.append(i)
-        vecs.append(np.frombuffer(blob, dtype=np.float16))
-    mat = np.vstack(vecs) if vecs else np.zeros((0, 1), dtype=np.float16)
-    _INDEX[key] = (n, ids, mat)
-    return ids, mat
+    key = (_db_file(conn), table, model)
+    n, top = conn.execute(f"SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM {table} WHERE model=?", (model,)).fetchone()
+    # SQLite reuses the highest rowid after that row is deleted, so the id sitting there is part of the signature.
+    top_id = conn.execute(f"SELECT {id_col} FROM {table} WHERE rowid=?", (top,)).fetchone() if top else None
+    top_id = top_id[0] if top_id else None
+    with _INDEX_LOCK:
+        import time
+        _LAST_USE[0] = time.monotonic()
+        c = _INDEX.get(key)
+        if c and c["n"] == n and c["top"] == top and c["top_id"] == top_id:
+            return c["ids"], c["buf"][: len(c["ids"])]
+        if c and top > c["top"]:
+            # New rows only. A saved-again memory (INSERT OR REPLACE) comes back with a new rowid: overwrite it in place.
+            fresh = conn.execute(f"SELECT {id_col}, vector FROM {table} WHERE model=? AND rowid > ? ORDER BY rowid",
+                                 (model, c["top"])).fetchall()
+            again = [(i, b) for i, b in fresh if i in c["pos"]]
+            new = [(i, b) for i, b in fresh if i not in c["pos"]]
+            if len(c["ids"]) + len(new) == n and all(len(b) // 2 == c["buf"].shape[1] for _, b in again):
+                for i, b in again:
+                    c["buf"][c["pos"][i]] = np.frombuffer(b, dtype=np.float16)
+                _add(c, new)
+                c["n"], c["top"], c["top_id"] = n, top, top_id
+                return c["ids"], c["buf"][: len(c["ids"])]
+        # First time, or rows were deleted: read everything once.
+        c = {"n": n, "top": top, "top_id": top_id, "ids": [], "pos": {}, "buf": None}
+        cur = conn.execute(f"SELECT {id_col}, vector FROM {table} WHERE model=?", (model,))
+        while batch := cur.fetchmany(50_000):
+            _add(c, batch)
+        if c["buf"] is None:
+            c["buf"] = np.zeros((0, 1), dtype=np.float16)
+        _INDEX[key] = c
+        return c["ids"], c["buf"][: len(c["ids"])]
 
 
-def nearest(conn, embedder: Embedder, query: str, table: str = "embeddings", id_col: str = "chunk_id", k: int = 40) -> list[tuple]:
-    """[(id, cosine)] best first; [] when semantic memory is off or the embedder is unreachable."""
+class QueryVector:
+    """One question's vector, embedded at most once and reused by every search that answers it (one answer searches
+    3 to 4 collections). Also keeps the last ranked scan, so a later search asking for no more rows reuses it.
+    Lazy: nothing is embedded until a search has vectors to compare against."""
+
+    def __init__(self, embedder: Embedder, query: str):
+        self.embedder, self.query = embedder, query
+        self._done, self._v = False, None
+        self._scan: tuple | None = None          # (table, id_col, k, ranked)
+        self._lock = threading.Lock()
+
+    def get(self) -> np.ndarray | None:
+        with self._lock:
+            if not self._done:
+                self._v, self._done = self.embedder.embed_one(self.query), True
+            return self._v
+
+
+def _top_k(sims: np.ndarray, k: int) -> np.ndarray:
+    """Row numbers of the k highest values, best first, equal values in row order: what a stable full sort gives,
+    without sorting every row (argpartition finds the cut, only the rows at or above it are sorted)."""
+    if k <= 0:
+        return np.empty(0, dtype=np.intp)
+    if k < len(sims):
+        cut = sims[np.argpartition(-sims, k - 1)[k - 1]]
+        cand = np.flatnonzero(sims >= cut)       # every row tied at the cut is kept, so the tie-break stays by row
+        if len(cand) >= k:
+            return cand[np.argsort(-sims[cand], kind="stable")[:k]]
+    return np.argsort(-sims, kind="stable")[:k]   # few rows, or NaNs made the cut unusable
+
+
+def nearest(conn, embedder: Embedder, query: str, table: str = "embeddings", id_col: str = "chunk_id", k: int = 40,
+            vector: QueryVector | None = None) -> list[tuple]:
+    """[(id, cosine)] best first; [] when semantic memory is off or the embedder is unreachable.
+    vector: this question's QueryVector, so several searches for one question embed it and scan the matrix once."""
     if not embedder or not embedder.available:
         return []
     ids, mat = _matrix(conn, table, id_col, embedder.key)
     if not ids:
         return []
-    q = embedder.embed_one(query)
+    scan = vector._scan if vector is not None else None
+    if scan and scan[:2] == (table, id_col) and scan[2] >= k:
+        return scan[3][:k]
+    q = vector.get() if vector is not None else embedder.embed_one(query)
     if q is None or mat.shape[1] != q.shape[0]:
         return []
     sims = np.concatenate([mat[i:i + 20000].astype(np.float32) @ q for i in range(0, len(ids), 20000)])
-    top = np.argsort(-sims)[:k]
-    return [(ids[i], float(sims[i])) for i in top]
+    out = [(ids[i], float(sims[i])) for i in _top_k(sims, k)]
+    if vector is not None:
+        vector._scan = (table, id_col, k, out)
+    return out
 
 
 def memory_vectors(svc, ids: list[str]) -> dict[str, np.ndarray]:
@@ -107,6 +207,25 @@ def _pending(conn, model: str, include_code: bool, limit: int | None):
         """SELECT m.id, m.kind, m.content FROM memories m LEFT JOIN memory_embeddings e ON e.memory_id = m.id AND e.model = ?
            WHERE e.memory_id IS NULL AND m.status IN ('active','proposed','conflict')""", (model,)).fetchall()
     return ([(r[0], f"{r[1]}\n{r[2]}\n{r[3]}"[:2000]) for r in chunks], [(r[0], f"[{r[1]}] {r[2]}"[:2000]) for r in mems])
+
+
+def memory_text(kind: str, content: str) -> str:
+    """What a memory's vector is made from (the same text `kbos embed` and Sleep use)."""
+    return f"[{kind}] {content}"[:2000]
+
+
+def embed_memory_now(conn, embedder: Embedder, memory_id: str, kind: str, content: str, timeout: float = 5) -> bool:
+    """Embed one memory the moment it is saved, so meaning-based recall finds it right away instead of after the
+    next `kbos embed` or Sleep. False (nothing stored) when semantic memory is off or the embedder doesn't answer."""
+    if not embedder or not embedder.available:
+        return False
+    try:
+        v = embedder.embed([memory_text(kind, content)], timeout=timeout)[0]
+    except (httpx.HTTPError, KeyError, ValueError, IndexError):
+        return False
+    conn.execute("INSERT OR REPLACE INTO memory_embeddings (memory_id, model, dim, vector) VALUES (?,?,?,?)",
+                 (memory_id, embedder.key, len(v), _blob(v)))
+    return True
 
 
 def embed_memories(svc) -> int:

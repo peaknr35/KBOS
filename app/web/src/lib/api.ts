@@ -30,7 +30,8 @@ export function url(path: string): string {
 export function headers(provider?: string, extra: Record<string, string> = {}): Record<string, string> {
   const { apiToken, provider: selected } = useSettings.getState();
   const p = provider ?? selected;
-  const h: Record<string, string> = { ...extra };
+  // Names the dashboard; the server takes it as your own word only with your token and a same-origin browser fetch.
+  const h: Record<string, string> = { "X-KBOS-Client": "dashboard", ...extra };
   if (apiToken) h["Authorization"] = `Bearer ${apiToken}`;
   if (p) h["X-Provider"] = p;
   const key = p ? useKeys.getState().keys[p] : undefined;

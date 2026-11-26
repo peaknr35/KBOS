@@ -238,6 +238,10 @@ class AssistantCfg(BaseModel):
     topics: list[str] = Field(default_factory=list)            # stay on these; politely decline the rest
     never_recommend: list[str] = Field(default_factory=list)   # competitors: never recommend them (answers that do are flagged)
     extra_rules: list[str] = Field(default_factory=list)
+    accent: str = ""                   # the dashboard's accent colour for this organisation, e.g. "#1d4ed8" ("" = KBOS blue)
+    pitch: str = ""                    # one line the brain screen shows under the name ("" = none)
+    standouts: list[str] = Field(default_factory=list)          # up to three short lines the brain screen lists under the pitch
+    examples: list[str] = Field(default_factory=list)           # up to four try-it questions on the home screen ([] = KBOS's own)
 
     @property
     def active(self) -> bool:
@@ -533,6 +537,30 @@ class Settings(BaseModel):
     @property
     def playbooks_dir(self) -> Path:
         return self.data_dir / "playbooks"      # your troubleshooting playbooks (M58, kbos troubleshoot)
+
+    @property
+    def icm_dir(self) -> Path:
+        return self.data_dir / "icm"              # the ICM map of each ingested folder, and its move plans (M75)
+
+    @property
+    def workspaces_file(self) -> Path:
+        return self.data_dir / "workspaces.json"   # project folders registered with KBOS (M73 part 7, kbos workspace)
+
+    @property
+    def inbox_sessions_dir(self) -> Path:
+        return self.data_dir / "inbox" / "sessions"   # saved session excerpts waiting to be processed (M73 part 4)
+
+    @property
+    def email_rules_file(self) -> Path:
+        return self.data_dir / "email-rules.json"   # how you sort senders, learned from your corrections (M73 part 6)
+
+    @property
+    def drafts_dir(self) -> Path:
+        return self.data_dir / "drafts"           # reply drafts KBOS wrote; never sent, you copy them (M73 part 6)
+
+    @property
+    def summary_dir(self) -> Path:
+        return self.data_dir / "summary"          # the owner summary, its snapshots and held edits (M73 part 5)
 
     @property
     def teams_dir(self) -> Path:

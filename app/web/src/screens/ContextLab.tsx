@@ -29,7 +29,7 @@ export function ContextLab() {
   const open = (id: string) => api(`/api/contextlab/runs/${id}`).then(setSel);
   useEffect(() => {
     api<any[]>("/api/contextlab/suites").then((s) => { setSuites(s); if (s[0]) pick(s[0].name); }).catch((e) => toast(e.message, "bad"));
-    loadLabs().then(() => {}).catch(() => {});
+    loadLabs().then(() => {}).catch(() => {});   // quiet on purpose: runs beside the suites load above, which reports a failure
   }, []); // eslint-disable-line
 
   // a running lab: follow it until it's done

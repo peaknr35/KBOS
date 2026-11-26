@@ -50,7 +50,7 @@ export default class KbosPlugin extends Plugin {
       method: body === undefined ? "GET" : "POST",
       contentType: "application/json",
       body: body === undefined ? undefined : JSON.stringify(body),
-      headers: this.settings.token ? { Authorization: `Bearer ${this.settings.token}` } : {},
+      headers: { "X-KBOS-Client": "obsidian", ...(this.settings.token ? { Authorization: `Bearer ${this.settings.token}` } : {}) },
       throw: false,
     });
     if (res.status >= 400) {

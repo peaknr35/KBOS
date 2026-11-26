@@ -1,0 +1,19 @@
+id: capsule-is-not-memory
+area: memory
+description: >
+  Context capsules (M68): a saved AI suggestion never becomes memory by itself, so recall can't return it; and a
+  revoked capsule loads nothing in any tool.
+input:
+  type: memory
+  steps:
+    - save_capsule:
+        title: "Northwind dashboard"
+        items:
+          - { text: "Host the Northwind dashboard on Looker Studio in the cloud", label: ai_suggested }
+          - { text: "Northwind sales data must stay on their own servers", label: constraint }
+    - { revoke_capsule: 0 }
+    - { load_capsule: 0 }
+  recall: "where should the Northwind dashboard be hosted"
+expect:
+  equals: { capsule_loaded: false }
+  not_contains: ["Looker Studio", "must stay on their own servers"]

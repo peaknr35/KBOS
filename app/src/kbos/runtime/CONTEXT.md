@@ -61,6 +61,17 @@ per role (`TaskCtx.model` → the turn loop). Each finished/failed run leaves a 
 - The verifier also checks reasoning: `logic` / `causal` issues fail a report, `assumption` issues alone never do. A passed report
   gets a "What this rests on" section (conclusion, assumptions, flips_if) saved as a new report version (`scheduler._rests_on`).
 
+## Work here (the contract)
+- **Load:** this file, then the one module (`scheduler.py` for claiming and leases, `turn_loop.py` for a worker's turn, `teams.py`, `council.py`).
+- **Skip:** `app/web/`, `knowledge/chunking.py`, `memory/` internals.
+- **Process:**
+    1. Reproduce in `test_runtime.py` (dead worker, budget, approval…).
+    2. Change the module; claims use `tx(conn, immediate=True)`.
+    3. Run Verify.
+- **Outputs:** code plus a test.
+- **Human check:** The owner checks that a stuck or failed run shows up in Today with a next step, and never silently retries forever.
+- **System role:** Holds the runs, tasks and approvals stocks. Closed loops: lease reclaim (60 s), retry (3 attempts), budget pause. Open: approvals wait for the owner with no expiry.
+
 ## Verify
 `pytest quality/tests/integration/test_runtime.py quality/tests/integration/test_runs_api.py`
 Skip: `app/web/`, `knowledge/chunking.py`.

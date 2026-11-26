@@ -24,6 +24,11 @@ class Caller:
     byok_key: str | None = None      # X-Provider-Key — never logged, never stored
 
 
+def same_secret(supplied: str, expected: str) -> bool:
+    """Constant-time compare as bytes: `hmac.compare_digest` raises on non-ASCII str (a junk token = 401, not 500)."""
+    return hmac.compare_digest(str(supplied).encode("utf-8", "surrogatepass"), str(expected).encode("utf-8", "surrogatepass"))
+
+
 LOCAL_NAMES = {"localhost", "127.0.0.1", "::1", "testserver"}
 
 
@@ -74,7 +79,7 @@ def verify_link(token: str, path: str, exp: str, sig: str) -> bool:
             _used_links.pop(s, None)
     if not exp.isdigit() or int(exp) < now_s or sig in _used_links:
         return False
-    if not hmac.compare_digest(sig, _link_sig(token, path, exp)):
+    if not same_secret(sig, _link_sig(token, path, exp)):
         return False
     _used_links[sig] = float(exp)
     return True
@@ -106,9 +111,24 @@ def caller(
                 if verify_link(token, request.url.path, request.query_params.get("exp", ""), request.query_params.get("sig", "")):
                     return Caller(provider=x_provider or None, byok_key=x_provider_key or None)
                 raise HTTPException(401, "this link expired or was already used: open it again from the dashboard")
-            if not hmac.compare_digest(supplied, token):
+            if not same_secret(supplied, token):
                 raise HTTPException(401, "missing or invalid API token")
     return Caller(provider=x_provider or None, byok_key=x_provider_key or None)
+
+
+def is_owner(request: Request, settings: Settings) -> bool:
+    """Is this request the owner's own credential: the owner API token, the owner's Tailscale login on the phone
+    door, or no token set on a 127.0.0.1 laptop (single user)? A signed link or any other token is not."""
+    if settings.public:
+        return False
+    from .remote import on_remote_port, tailnet_owner
+    if on_remote_port(request, settings):
+        return tailnet_owner(request, settings)
+    token = secret(settings.server.api_token_env)
+    if not token:
+        return True
+    supplied = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+    return bool(supplied) and same_secret(supplied, token)
 
 
 def personal_only(settings: Settings = Depends(get_settings_dep)) -> None:
@@ -135,7 +155,7 @@ def board_person(
     # header only: a token in the URL leaks into logs, history and Referer headers (the board needs no SSE)
     supplied = (authorization or "").removeprefix("Bearer ").strip()
     token = secret(settings.server.api_token_env)
-    if supplied and token and hmac.compare_digest(supplied, token):
+    if supplied and token and same_secret(supplied, token):
         return board.owner()
     if supplied.startswith("kbos_board_"):
         person = board.by_token(supplied)

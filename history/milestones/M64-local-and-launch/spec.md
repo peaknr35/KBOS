@@ -49,6 +49,6 @@ updated: 2026-11-01
   - no private file is in the wheel.
 
 ## Acceptance test
-- `quality/tests/unit/test_privacy_local.py` (4) and eval `privacy-local-blocks-outbound`.
+- `quality/tests/unit/system/test_privacy_local.py` (4) and eval `privacy-local-blocks-outbound`.
 - The demo script runs end to end on a temp folder.
 - The release build and the fresh-venv install above.

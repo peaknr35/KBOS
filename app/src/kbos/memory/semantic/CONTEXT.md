@@ -12,5 +12,14 @@
 | `owner_model.py` | The owner model (M38): `reflect()` proposes lines with evidence (preferences, voice, standing decisions, what you check); only approved lines count; append-only log; approved preferences are recall's floor; exported to the vault |
 | `importers.py` | Seed memory from a Claude memory export or a Perplexity export, or restore a KBOS export exactly (`kbos import-memory`) |
 
-- **Human check:** approve claims and memories on the Memory screen; nothing AI-only becomes a claim unreviewed.
-- **Load / Skip:** load the one file you change; skip `loop/`, `reports/`.
+
+## Work here (the contract)
+- **Load:** this file, then `store.py` (`Memory`: the only writer of memories) or the one file for claims, decisions, standing answers or origins.
+- **Skip:** `../loop/`, `../reports/`; `importers.py` unless importing another assistant's memory.
+- **Process:**
+    1. Write the test in `test_memory*.py` first, with the source that matters (`user`, `claude`, `app`…).
+    2. Every write goes through `Memory`; who wrote it (`source`) decides its trust in `../metamemory/admission.py`.
+    3. A change to who may replace a fact also runs `test_correction_trust.py`, `test_mcp_writer.py` and `test_memory_rest_writer.py`.
+- **Outputs:** code plus a test that names the source.
+- **Human check:** The owner tries to change one of their facts as an AI tool: it waits in review, and the history names the tool.
+- **System role:** The main stock: memories, their sources and their history. Inflows: chat, the owner, AI tools, imports, run notes. Outflow: only `forget`, and the daily purge of forgotten ones. This is where principle P1 lives (only the owner's word replaces a kept fact).

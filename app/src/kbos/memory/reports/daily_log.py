@@ -118,6 +118,14 @@ def build(svc, day: date | None = None) -> tuple[str, str, dict]:
         lines += ["## Decisions"] + [f"- recorded: {d['title'][:120]} ({'draft from KBOS' if d['decided_by'] == 'kbos' else 'yours'})"
                                      for d in decided] + [f"- due for review: {d['title'][:120]} (since {d['review_on']})"
                                                           for d in due] + [""]
+    saved = rows(conn.execute("SELECT message FROM events WHERE type='inbox' AND created_at >= ? AND created_at < ? "
+                              "ORDER BY id", (lo, hi)).fetchall())
+    retired = rows(conn.execute("SELECT message FROM events WHERE type='summary' AND created_at >= ? AND created_at < ? "
+                                "ORDER BY id", (lo, hi)).fetchall())
+    if retired:                                             # M73 part 5: what left your summary today, kept here
+        lines += ["## Your summary"] + [f"- {r_['message']}" for r_ in retired] + [""]
+    if saved:                                               # M73 part 4: sessions saved at their end, processed later
+        lines += ["## Saved sessions"] + [f"- {s_['message']}" for s_ in saved] + [""]
     if goals:
         lines += ["## Your objectives"] + [f"- {g['text']}" for g in goals] + [""]
     lines += ["## Spend", f"- ${cost:.2f} and {tokens:,} tokens today"

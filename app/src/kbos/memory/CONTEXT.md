@@ -38,13 +38,32 @@ removed in M33: import from the folders above.
 - A superseded memory is closed, never deleted: `superseded_by`, `valid_until` (world time), `expired_at` (system
   time) (M56). Recall labels open conflicts `DISPUTED`; `recall(as_of=…, as_known=…)` answers either clock.
   Rules: `docs/concepts/memory.md` → Time, History.
+- A current memory that names the value it replaced ("I left Contoso and joined Fabrikam") is stored as said, but
+  a question about now is handed it with the replaced value masked (`[earlier value]`, `without_replaced` in
+  `retrieval/recall.py`); a question about the past, or one that names the old value, gets it whole. The masked
+  wording is in `packet.text` and on each item as `said`; `content` is always the stored sentence.
 - Every decision is a `memory_events` line (who, what, when); a purge removes those lines too.
+- `correct` passes the same checks as `remember` (secret, empty, injection from a non-owner source) and refuses a
+  forgotten or rejected memory; `resolve_conflict` needs two different live memories, one of them in conflict (M74).
+- Source `session` (saved sessions) always proposes, whatever the trust ladder (`admission.ALWAYS_PROPOSE`, M74).
 - Someone else's words and standing instructions wait for you; an instruction to reveal a secret is never stored.
   Only a person approves (CLI `kbos memory`, dashboard, API): MCP can list the queue, never approve.
 - Trust = who wrote it (`metamemory/admission.py`). Claims never edit memories; consolidation never edits content.
 - `forget(purge=True)` removes a memory and everything derived from it (synapses, insights, claims, releases, events).
 - Slot rules are measured on held-out wordings (`quality/evals/heldout/`): never tune on the batch that reports.
 
+## Work here (the contract)
+- **Load:** this file, then only the one subfolder you change (`semantic/store.py` for writes, `retrieval/recall.py` for recall, `metamemory/` for trust).
+- **Skip:** `knowledge/`, `runtime/`, `app/web/`, `neuro/` unless the task names them.
+- **Process:**
+    1. Find the rule in `docs/concepts/memory.md` that the change touches.
+    2. Write or change a test in `quality/tests/unit/test_memory*.py` first (it must fail).
+    3. Change the one function; writes go only through `Memory` in `semantic/store.py`.
+    4. Run Verify; for trust changes also run `test_correction_trust.py` and `test_mcp_writer.py`.
+- **Outputs:** code in one subfolder plus its test; this file's tables if a file's job changed.
+- **Human check:** The owner checks one thing: can any AI tool, script or import now replace a fact they set? If yes, it fails.
+- **System role:** Holds the biggest stock (memories, sources, events). Loops: write → review queue → owner → judgments → trust ladder (only goes up today); feedback → links and lessons; sleep → insights. Every learning loop ends in a queue waiting for the owner.
+
 ## Verify
-`.venv/Scripts/python -m pytest -q quality/tests/unit/test_memory.py quality/tests/unit/test_memory_trust.py quality/tests/unit/test_memory_temporal.py quality/tests/unit/test_memory_time_history.py`
+`.venv/Scripts/python -m pytest -q quality/tests/unit/memory/test_memory.py quality/tests/unit/memory/test_memory_trust.py quality/tests/unit/memory/test_memory_temporal.py quality/tests/unit/memory/test_memory_time_history.py`
 `kbos eval run --provider stub --only memory`

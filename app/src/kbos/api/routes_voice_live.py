@@ -9,13 +9,13 @@ Then: binary frames = microphone PCM 16 kHz in, KBOS's speech PCM 24 kHz out; JS
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ..config import secret
+from .auth import same_secret
 
 router = APIRouter(prefix="/api/voice")
 
@@ -48,7 +48,7 @@ async def voice_live(ws: WebSocket):
     except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
         return await bye("say hello first")
     token = secret(svc.settings.server.api_token_env)
-    if token and not hmac.compare_digest(str(hello.get("token") or ""), token):
+    if token and not same_secret(str(hello.get("token") or ""), token):
         return await bye("missing or invalid API token")
     why = live.refuse(svc)
     if why:

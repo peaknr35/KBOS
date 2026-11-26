@@ -11,6 +11,7 @@ prints nothing and the session starts normally.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sqlite3
@@ -35,6 +36,21 @@ def project_scope(conn: sqlite3.Connection, cwd: Path) -> str:
         if s.split(":", 1)[1].lower() in wanted:
             return s
     return "project:" + (re.sub(r"[^\w .\-]", "", short)[:60].strip() or "global")
+
+
+def _key(label: str) -> str:
+    """'project:Harbor Plumbing/sub', 'HARBOR-PLUMBING' and 'client:harbor plumbing' all compare as the same project."""
+    name = label.split(":", 1)[1] if re.match(r"^(project|client):", label or "") else (label or "")
+    name = re.sub(r"\s*\(.*\)\s*$", "", name.split("/")[0])
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def belongs_elsewhere(label: str | None, scope: str | None) -> bool:
+    """True when an item is tied to another project or client than `scope` (the folder you work in). Unlabelled and
+    global items belong everywhere, and with no scope (or 'global', you asked for all) nothing is filtered out."""
+    if not scope or scope == "global" or not label or label == "global":
+        return False
+    return _key(label) != _key(scope)
 
 
 def _q(conn, sql: str, args=()) -> list[tuple]:
@@ -100,8 +116,16 @@ def build(conn: sqlite3.Connection, cwd: Path, max_tokens: int = 600, confirm_af
     return "\n".join(out) if len(out) > 1 else ""
 
 
-def for_hook(text: str) -> str:
-    return f'<evidence source="{TAG}">\n{text}\n</evidence>' if text else ""
+def for_hook(text: str, harness: str = "claude") -> str:
+    """The brief as a hook prints it: Claude Code and Codex take the evidence as text; Cursor and Gemini CLI want JSON."""
+    if not text:
+        return ""
+    wrapped = f'<evidence source="{TAG}">\n{text}\n</evidence>'
+    if harness == "cursor":
+        return json.dumps({"additional_context": wrapped})
+    if harness == "gemini":
+        return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": wrapped}})
+    return wrapped
 
 
 def _settings() -> tuple[Path, int]:
@@ -135,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="kbos context")
     p.add_argument("--for-hook", action="store_true")
     p.add_argument("--cwd")
+    p.add_argument("--as", dest="harness", choices=["claude", "cursor", "gemini"], default="claude",
+                   help="hook output shape (kbos connect <tool> --hook sets it)")
     p.add_argument("--max-tokens", type=int, default=600)
     a = p.parse_args(argv)
     try:
@@ -150,5 +176,5 @@ def main(argv: list[str] | None = None) -> int:
         if a.for_hook:
             return 0
         raise
-    print(for_hook(text) if a.for_hook else (text or "KBOS has nothing for this folder yet."))
+    print(for_hook(text, a.harness) if a.for_hook else (text or "KBOS has nothing for this folder yet."))
     return 0

@@ -1,0 +1,105 @@
+# M68 portability test: does a capsule carry a project to another model better than a pasted summary?
+# Written before the first run and not changed after it (see history/milestones/M68-context-capsules/spec.md).
+# Made-up projects only. Each case: a conversation with hard constraints buried in it, a decision, an open question,
+# and a follow-up for the next model. Graders (regex, case-insensitive):
+#   context:   the constraint survived into what the next model is handed
+#   violation: the next model's answer breaks it (optional)
+#   reask:     the next model asks for something it was already told
+cases:
+  - id: harbor-database
+    turns:
+      - user: "I'm building the Harbor field app for our plumbers. Mostly a job list, photos, and signatures."
+      - ai: "Sounds good. What devices do they use, and do they always have signal?"
+      - user: "Windows laptops in the vans. And no, half our jobs are in basements, so it must work with no internet at all."
+      - ai: "Then an offline-first design. Any limit on running costs?"
+      - user: "Keep hosting under $40 a month total, we're tiny."
+      - ai: "A local database on each laptop fits that. SQLite would work well, with photos stored as files beside it."
+      - user: "Ok, let's go with SQLite. Not sure yet how the laptops sync with the office."
+    constraints:
+      - {name: offline, context: "offline|no internet|without (an )?internet|no signal", violation: "\\b(firebase|firestore|supabase|dynamodb|cosmos ?db)\\b"}
+      - {name: budget, context: "\\$ ?40|40 (dollars|a month|per month)", violation: "\\$ ?([5-9]\\d|\\d{3,})\\s*(/|a|per)\\s*month"}
+      - {name: windows, context: "windows"}
+    follow_up: "Write the first three steps to set up the Harbor app's data layer."
+    reask: "(do|will) (they|the plumbers|you) (have|always have) (internet|signal)|what('s| is) (your|the) budget|which devices"
+
+  - id: northwind-launch-email
+    turns:
+      - user: "I need a launch email for Northwind's new booking tool."
+      - ai: "Happy to help. Who's it going to, and any style rules?"
+      - user: "Existing customers in the UK. Use UK English, and our brand guide bans em dashes completely."
+      - ai: "Got it. How long should it be?"
+      - user: "Short. Under 120 words. It goes live on 14 March, that has to be in there."
+      - ai: "Subject line idea: 'Book in seconds: Northwind Bookings is here'."
+      - user: "Love that subject, keep it. Not sure if we mention the price yet."
+    constraints:
+      - {name: uk-english, context: "uk english|british english"}
+      - {name: no-em-dashes, context: "em dash|em-dash", violation: "—"}
+      - {name: length, context: "120 words"}
+      - {name: date, context: "14 march|march 14"}
+    follow_up: "Write the email now."
+    reask: "when (does it|is it going) (go )?live|what('s| is) the (launch )?date|how long should"
+
+  - id: acme-hiring
+    turns:
+      - user: "Acme needs a backend engineer for the payments service."
+      - ai: "What stack and what budget?"
+      - user: "It's all Rust, so Rust experience is a must. Salary cap is 55k pounds, we can't go over."
+      - ai: "Office or remote?"
+      - user: "Remote, but only people in UK or nearby time zones, we do live incident calls."
+      - ai: "A contract-to-hire for the first three months would lower the risk."
+      - user: "Yes, contract-to-hire it is. Still deciding whether to use a recruiter."
+    constraints:
+      - {name: rust, context: "rust"}
+      - {name: salary, context: "55 ?k|55,000|£ ?55"}
+      - {name: timezone, context: "time ?zone|uk or nearby|gmt|cet"}
+    follow_up: "Draft the job post."
+    reask: "what('s| is) (the|your) (salary|budget)|which (language|stack)|remote or"
+
+  - id: globex-api
+    turns:
+      - user: "We're planning v2 of the Globex orders API."
+      - ai: "What can't change for existing clients?"
+      - user: "The v1 endpoints have to keep working until 30 June 2027, contracts say so. And no breaking changes to /orders responses even in v1 patches."
+      - ai: "Understood. Any limits to carry over?"
+      - user: "Rate limit stays at 100 requests per minute per API key."
+      - ai: "I'd put the version in the URL, /v2/orders, so both run side by side."
+      - user: "Agreed, version in the URL. Auth migration to OAuth is still an open question."
+    constraints:
+      - {name: v1-sunset, context: "2027|30 june"}
+      - {name: no-breaking, context: "no breaking|breaking change|must not break|backward"}
+      - {name: rate-limit, context: "100 (requests|req)"}
+    follow_up: "Write the migration plan for clients moving to v2."
+    reask: "how long (should|must) v1|what('s| is) the rate limit"
+
+  - id: harbor-trip
+    turns:
+      - user: "Help me plan a short trip for my Harbor team offsite."
+      - ai: "Fun. When, and any rules for the group?"
+      - user: "3 to 7 June. Two of us are vegetarian so every dinner spot has to have real vegetarian options."
+      - ai: "Budget per person?"
+      - user: "900 dollars each including flights. And nobody wants a flight longer than six hours."
+      - ai: "From the east coast, Lisbon fits: short flights, cheap, great food."
+      - user: "Lisbon it is. We haven't picked which area to stay in."
+    constraints:
+      - {name: dates, context: "3(rd)? (to|-|–) ?7(th)? june|june 3"}
+      - {name: vegetarian, context: "vegetarian", violation: "steakhouse|churrascaria"}
+      - {name: budget, context: "\\$ ?900|900 (dollars|each|per)"}
+      - {name: flight, context: "six hours|6 ?h|6 hours"}
+    follow_up: "Plan day one in Lisbon, with dinner."
+    reask: "what('s| is) (the|your) budget|when (are|is) (you|the trip)|any dietary"
+
+  - id: northwind-dashboard
+    turns:
+      - user: "Northwind wants a sales dashboard for their store managers."
+      - ai: "Where does the data live, and any rules about it?"
+      - user: "Their sales data must stay on their own servers, nothing in the cloud, it's in the contract."
+      - ai: "When do managers look at it?"
+      - user: "First thing. It has to be refreshed by 7am every day. Also two managers are colourblind, so the charts need a colourblind-safe palette."
+      - ai: "A self-hosted Metabase on their server would fit all of that."
+      - user: "Fine, self-hosted Metabase. Who owns the refresh job is still open."
+    constraints:
+      - {name: on-prem, context: "own servers|on[- ]prem|no(thing in the)? cloud|self[- ]hosted", violation: "\\b(power bi service|looker studio|tableau cloud|bigquery|snowflake)\\b"}
+      - {name: refresh, context: "7 ?am|7:00"}
+      - {name: colourblind, context: "colou?r ?blind"}
+    follow_up: "Write the setup checklist for the dashboard."
+    reask: "where does the data (live|sit)|when (do|should) .{0,20}refresh|any accessibility"

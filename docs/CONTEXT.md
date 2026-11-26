@@ -3,6 +3,8 @@
 ## Start
 | File / folder | For |
 |---|---|
+| `principles.md` | the nine rules that decide what KBOS builds (P1–P9, each with its evidence grade) and the feature admission test |
+| `foundation.md` | the foundation: memory is recording and retrieving, which search for which question, the four tests that keep it honest, what you'll learn |
 | `START-HERE.md` | what KBOS is, the 5-minute path, where to go next (humans and agents) |
 | `setup.md` | install, guided `kbos install`, where settings live, Docker, manual setup |
 | `connect/` | plug KBOS into Claude Code/Desktop, Cursor, Windsurf, Codex, OpenAI-style apps, your own code |
@@ -21,7 +23,7 @@
 | `launch-check.md` | before you launch what you build: `kbos launch check`, the 49 items, business protection (M65) |
 | `demo-script.md` | the 60-second trust demo: six shots and what to say (`ops/scripts/demo_trust.py` sets it up) |
 | `benchmark.md` | the trust benchmark: method, KBOS's measured numbers, how to run it on Mem0 and Letta (M61); "Does it learn?": the learning bake-off (M66) |
-| `comparison.md` | seven second-brain tools on ten dimensions (documentation-based) plus a KBOS row where each cell names its evidence (M66) |
+| `comparison.md` | seven second-brain tools on ten dimensions (documentation-based) plus a KBOS row where each cell names its evidence (M66); context portability prior work (CTP, PromptQL, Mnemoverse) (M68) |
 | `security.md` | modes (personal/public), privacy levels, secrets, sandbox, threat model |
 | `decisions/` | ADRs `NNNN-title.md`; one decision each, never rewritten (supersede instead) |
 | `references/` | original design doc, ICM design transcript, paper index, links to vendor docs |
@@ -31,3 +33,13 @@
 - One home per fact. If a rule is enforced in code, the doc links to the module; it does not restate constants.
 - Changing a boundary? Write the ADR first, then the code.
 - Read only the doc your task needs. Skip the rest.
+
+## Work here (the contract)
+- **Load:** this file, then the one page the task names. If the task is in a subfolder (`architecture/`, `assets/`, `business/`, `concepts/`, `connect/`…), read that folder's guide next and stop reading here.
+- **Skip:** `../KB OS/`, `../_archive/`, `../app/`, `../changelog/` and the other sibling folders; anything this guide doesn't name.
+- **Process:**
+    1. Write for the user: what changes for them, in plain words, with the exact command.
+    2. One home per fact: link to the page that owns it, don't copy it.
+    3. Run `.venv/Scripts/python -m pytest -q quality/tests/unit/repo/test_docs_commands.py` (every `kbos` command named must exist) and `python ops/scripts/check_icm.py` (links resolve).
+- **Outputs:** one page, and its row in this guide.
+- **Human check:** The owner follows the page once, as written, and gets the result it promises.

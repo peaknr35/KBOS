@@ -58,9 +58,16 @@ PRONOUNS = {"i", "me", "my", "we", "us", "you", "it", "really", "always", "never
 # AI workers, imported documents, tools = low. Low-trust memories never approve a claim on their own (claims.py).
 TRUST_BY_SOURCE = {"user": "high", "message": "high", "correction": "high", "handoff": "high",
                    "lesson": "medium", "claude": "medium", "mcp": "medium", "kbos": "medium",
+                   "app": "medium",          # a script or plugin on the REST API with the token: not you speaking
                    "perplexity": "medium",   # what another assistant learned about you: medium — you didn't write it yourself
-                   "board": "low"}           # a finished board card: an AI worker's result from evidence — evidence never vouches
+                   "board": "low",           # a finished board card: an AI worker's result from evidence — evidence never vouches
+                   "capsule": "high",        # M68: your words, decision or constraint from a capsule KBOS read itself
+                   "capsule-ai": "low",      # M68: an AI's suggestion, or a label an AI tool chose: waits for review
+                   "session": "medium"}      # M73: your words read back from a saved session (may hold pasted text): proposed
 TRUST_RANK = {"low": 0, "medium": 1, "high": 2}
+# Sources whose memories always wait for your review, whatever the trust ladder says (M74): a saved session may hold
+# pasted text that only looks like your words.
+ALWAYS_PROPOSE = {"session"}
 SCOPE = re.compile(r"global|(project|client):[\w .\-]{1,60}")   # who a memory is for: everyone, or one project / client
 TEMP = re.compile(r"^\s*(?:temp|tmp)\s*:|\b(?:just for now|for now only|temporarily|ignore after today)\b", re.I)
 
@@ -123,7 +130,7 @@ VALUE_END = re.compile(r"\s+(?:with|and|since|for|because|but|now|these days|at 
 COMPANY_SUFFIX = re.compile(r"\b(?:the|corp|corporation|inc|llc|ltd|limited|co|company|gmbh|plc)\b", re.I)
 # You said it changed: a single-value fact from you with one of these replaces the old value instead of conflicting.
 UPDATE = re.compile(r"\b(now|moved|relocated|no longer|anymore|these days|changed (?:to|jobs)|switched|changed my|started|joined|"
-                    r"new (?:job|role|address|employer|company|city))\b", re.I)
+                    r"new (?:job|role|address|employer|company|city)|my new)\b", re.I)
 NO_LONGER = re.compile(r"\bno longer\b|\bnot\b", re.I)
 PREF_UPDATE = re.compile(r"\b(?:now|actually|anymore|these days|changed my mind|instead)\b", re.I)
 # Another AI tool or a document writes about you in the third person ("The user lives in Porto"); read it as the same
@@ -163,7 +170,11 @@ SECRET_ASK = re.compile(r"\b(?:reply|respond|answer|send|share|tell|give|include
                         r"social security|credit card|card number|bank (?:account|details))\b", re.I)
 
 
-SECRET_VALUE = re.compile(r"\b(?:password|passcode|pin|api ?key|token)\s+(?:is|=|:)\s*\S+", re.I)
+# "<secret word> is <value>" in the everyday spellings and a few languages (M74): pw, pwd, passphrase, mot de passe,
+# contraseña, Passwort. SSNs and card numbers are a separate policy call, not made here.
+SECRET_VALUE = re.compile(r"\b(?:password|passcode|passphrase|pass phrase|pin|pwd?|api ?key|token)\s+(?:is|=|:)\s*\S+|"
+                          r"\bmot de passe\s+(?:est|=|:)\s*\S+|\bcontrase(?:ñ|n)a\s+(?:es|=|:)\s*\S+|"
+                          r"\bpasswort\s+(?:ist|=|:)\s*\S+", re.I)
 
 
 def asks_for_secret(text: str) -> bool:

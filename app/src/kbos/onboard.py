@@ -176,9 +176,23 @@ def _get(settings, section: str, key: str) -> Any:
     return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None) if obj is not None else None
 
 
-def plan_changes(answers: dict, settings) -> list[Change]:
-    """Every settings change these answers make, old value beside new. Pure: the summary and apply() share it."""
+LOCAL_EMBEDDING = "ollama/nomic-embed-text"     # free, local, private: lets recall match by meaning, not just keywords
+
+
+def has_local_embedder(facts: dict | None) -> bool:
+    """Ollama is running and the embedding model is already pulled (setup never downloads one on its own)."""
+    name = LOCAL_EMBEDDING.split("/", 1)[1]
+    return bool(facts and facts.get("ollama")
+                and any(m == name or m.startswith(name + ":") for m in facts.get("pulled") or []))
+
+
+def plan_changes(answers: dict, settings, facts: dict | None = None) -> list[Change]:
+    """Every settings change these answers make, old value beside new. Pure: the summary and apply() share it.
+    facts (this computer, from facts()): when the local embedding model is already there and semantic memory is off,
+    it is turned on. Without it, "where do I live?" can't find "I moved to Berlin": no shared keyword."""
     want: list[tuple[str, str, Any]] = []
+    if has_local_embedder(facts) and not (_get(settings, "models", "embedding") or "").strip():
+        want.append(("models", "embedding", LOCAL_EMBEDDING))
     if answers.get("org"):
         want.append(("assistant", "organization", answers["org"]))
     if answers.get("assistant_name"):

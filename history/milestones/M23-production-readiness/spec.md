@@ -38,6 +38,6 @@ audit is `docs/operations/production-readiness.md`.
 - **Eval cases:** profile-no-competitor, profile-stays-on-topic, profile-quotes-policy, privacy-pii-masked.
 
 ## Acceptance test
-- `quality/tests/unit/test_router_cache.py`, `test_profile_pii.py` and `test_observability.py` pass.
+- `quality/tests/unit/knowledge/test_router_cache.py`, `test_profile_pii.py` and `test_observability.py` pass.
 - `kbos eval run --provider stub --strict` passes all 22 cases.
 - `ruff check app/src` is clean.
