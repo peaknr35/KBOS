@@ -202,6 +202,12 @@ def main() -> int:
     if not (dest / ".git").exists():
         git("init", "-q", "-b", "main", cwd=dest)
     git("add", "-A", cwd=dest)
+    # Executable files (start.sh, scripts) keep their bit: on Windows a copied file is added as 100644, which breaks
+    # `./start.sh` on macOS and Linux for anyone who clones the public copy.
+    for line in git("ls-files", "-s").splitlines():
+        mode, _, _, path = line.split(maxsplit=3)
+        if mode == "100755" and path in set(files):
+            git("update-index", "--chmod=+x", path, cwd=dest)
     if not git("status", "--porcelain", cwd=dest).strip():
         print("public copy already up to date"); return 0
     first = not subprocess.run(["git", "-c", "safe.directory=*", "rev-parse", "HEAD"], cwd=dest, capture_output=True).returncode == 0

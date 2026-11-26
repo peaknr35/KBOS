@@ -1,3 +1,7 @@
+import os
+
+import pytest
+
 from kbos.knowledge.evidence import build_packet
 
 
@@ -200,6 +204,7 @@ def test_sync_command_imports_configured_folders(tmp_path, monkeypatch, capsys):
     assert "1 new" in out and "not found, skipped" in out
 
 
+@pytest.mark.skipif(os.name != "nt", reason="drive letters (E:\, 'E drive (loose files)') exist only on Windows")
 def test_project_labels_from_folders():
     from pathlib import Path
     from kbos.knowledge import project_for
