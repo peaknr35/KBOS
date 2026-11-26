@@ -5,6 +5,19 @@
 memory they all share, and the guard that keeps them out of my secrets and my clients' folders. Next receivers: owners
 who run several companies or serve several clients (see [the ask](the-ask.md)).
 
+## The first outside receiver
+**`[Role: owner of five companies]`**, tested on `[one company]` on `[date]`. Data:
+`[their files, with written permission / a stand-in copy with the same structure]`.
+
+| | Today, without KBOS | With KBOS |
+|---|---|---|
+| "`[question 1]`" | `[N min]` | `[M s]`, with the source |
+| "`[question 2]`" | `[N min]` | `[M s]`, with the source |
+| "`[question 3]`" | `[N min]` | `[M s]`, or "I don't know" |
+
+`[They / their staff]` ran a question without me. In their words: "`[quote]`". Next step agreed:
+`[two-week pilot from <date> / thinking about it / no, because …]`.
+
 ## Evidence that it is used
 From my own KBOS install, **24 October to 11 November 2026** (counts only, read from the database; no content shown):
 
@@ -30,5 +43,6 @@ passages.**
 
 ## What isn't proven yet (said plainly)
 - **Stale facts are the weak spot:** 3/8 on the held-out cases, the same as the baseline.
-- **No outside pilot yet.** The receiver so far is me; the first outside pilot is [the ask](the-ask.md).
+- **One outside session, no multi-week pilot yet.** The first outside receiver is above; the pilot is
+  [the ask](the-ask.md).
 - **Not yet measured against Mem0 or Letta** on the same cases; that comes once they can be run fairly.

@@ -1,5 +1,16 @@
 # The ask
 
+## My next yes
+**`[The owner of five companies]`**, who has no single place where the answers live across `[construction, renovation,
+cleaning, drywall]`. To say yes, they need to see their own questions answered from their own documents, with the
+source, without me in the room.
+
+**The ask:** a free two-week pilot on **one** company, `[the most profitable one]`, starting `[date]`. Week one, I set
+it up and bring in that company's files. Week two, the team uses it, and we time the slowest question before and
+after. Today that question takes `[N minutes]`. If the pilot saves what it costs them now, `[their number, in their
+words]`, the next step is the other four companies. **Decision by `[date]`.**
+
+## The same offer, for anyone like them
 **I'm looking for owners who run several companies or serve several clients to try KBOS Starter in a free two-week
 pilot.**
 
